@@ -1,5 +1,6 @@
 import { Component, effect, inject } from '@angular/core';
 import { TextViewService } from './services/text-view.service';
+import { TyraNarratorService } from './services/tyra-narrator.service';
 import { PlayerSearchComponent } from './components/player-search/player-search.component';
 import { PerformanceMonitorComponent } from './components/performance-monitor/performance-monitor.component';
 import { BrowserCompatibilityWarningComponent } from './components/browser-compatibility-warning/browser-compatibility-warning.component';
@@ -22,6 +23,7 @@ import { DecryptLandingService } from './services/decrypt-landing.service';
 export class AppComponent {
   title = 'Destiny Chronicle';
   readonly textView = inject(TextViewService);
+  readonly tyra = inject(TyraNarratorService);
   readonly decryptLanding = inject(DecryptLandingService);
 
   constructor(
@@ -48,10 +50,15 @@ export class AppComponent {
     effect(() => {
       const hard = this.decryptLanding.hardlightEnabled();
       const text = this.textView.enabled();
+      const tyraOn = this.tyra.enabled();
       if (typeof document === 'undefined') return;
       const root = document.documentElement;
       root.classList.toggle('dc-hardlight', hard);
       root.classList.toggle('dc-text-view', text);
+      root.classList.toggle('dc-tyra-narrator', tyraOn);
     });
+    if (this.tyra.enabled()) {
+      void this.tyra.ensureVendorIcon();
+    }
   }
 }

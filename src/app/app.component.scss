@@ -16,12 +16,21 @@
   border-color: rgb(51, 65, 85);
 }
 
+.header-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
 .text-view-toggle {
   border: 1px solid rgba(201, 162, 39, 0.45);
   background: transparent;
   color: #d8e4ee;
   font: 14px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   padding: 8px 12px;
+  min-height: 44px;
   cursor: pointer;
 }
 

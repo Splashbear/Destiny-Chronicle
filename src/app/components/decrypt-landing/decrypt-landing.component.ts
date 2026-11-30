@@ -11,9 +11,13 @@ import {
   OnInit,
   Output,
   SimpleChanges,
+  inject,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Engram3dComponent, EngramUnzipTarget } from '../engram-3d/engram-3d.component';
+import { TyraLineComponent } from '../tyra-line/tyra-line.component';
+import { TyraNarratorService } from '../../services/tyra-narrator.service';
+import { selectTyraLoadingLine, selectTyraLoadingSubline } from '../../utils/tyra-select-line';
 
 const BODY_LOCK_CLASS = 'dc-engram-gate-open';
 
@@ -24,7 +28,7 @@ const BODY_LOCK_CLASS = 'dc-engram-gate-open';
 @Component({
   selector: 'dc-decrypt-landing',
   standalone: true,
-  imports: [CommonModule, FormsModule, Engram3dComponent],
+  imports: [CommonModule, FormsModule, Engram3dComponent, TyraLineComponent],
   template: `
     <div class="dc-engram-gate"
          [class.dc-engram-gate--open]="searchOpen"
@@ -57,8 +61,19 @@ const BODY_LOCK_CLASS = 'dc-engram-gate-open';
         </dc-engram-3d>
 
         <ng-container *ngIf="!unzipping">
-          <div id="dc-engram-cap" class="dc-engram-gate__cap">{{ displayCaption }}</div>
-          <div class="dc-engram-gate__sub">{{ displaySubline }}</div>
+          <div id="dc-engram-cap" class="dc-engram-gate__cap">
+            <dc-tyra-line *ngIf="tyraCaption as tCap; else plainCap"
+                          [text]="tCap"
+                          [iconUrl]="tyra.iconUrl()"
+                          size="caption"></dc-tyra-line>
+            <ng-template #plainCap>{{ displayCaption }}</ng-template>
+          </div>
+          <div class="dc-engram-gate__sub">
+            <dc-tyra-line *ngIf="tyraSubline as tSub; else plainSub"
+                          [text]="tSub"
+                          size="body"></dc-tyra-line>
+            <ng-template #plainSub>{{ displaySubline }}</ng-template>
+          </div>
 
           <ul class="dc-engram-gate__accounts" *ngIf="mode === 'loading' && accountLines.length">
             <li *ngFor="let line of accountLines"
@@ -541,6 +556,11 @@ export class DecryptLandingComponent implements OnInit, OnDestroy, OnChanges {
   @Input() errorMessage = '';
   /** When true, run facet fly-out into dossier targets. */
   @Input() unzipping = false;
+  /**
+   * Dossier is ready to hand off (isDecryptDossierReady).
+   * Tyra uses this for the “Opening the ledger” line — no added delay.
+   */
+  @Input() dossierReady = false;
   /** Accounts finished (complete or error) — lights that many facets. */
   @Input() litAccounts = 0;
   /** Total accounts in this decrypt batch. */
@@ -570,12 +590,14 @@ export class DecryptLandingComponent implements OnInit, OnDestroy, OnChanges {
   searchOpen = false;
   unzipTargets: EngramUnzipTarget[] = [];
 
+  readonly tyra = inject(TyraNarratorService);
   private bodyLocked = false;
 
   constructor(private readonly cdr: ChangeDetectorRef) {}
 
   ngOnInit(): void {
     this.lockBodyScroll();
+    if (this.tyra.enabled()) void this.tyra.ensureVendorIcon();
   }
 
   ngOnDestroy(): void {
@@ -600,6 +622,51 @@ export class DecryptLandingComponent implements OnInit, OnDestroy, OnChanges {
       );
     }
     return Math.max(0, Math.min(100, this.progress));
+  }
+
+  /** Tyra caption when toggle is on and a line fills; otherwise null → generic. */
+  get tyraCaption(): string | null {
+    if (!this.tyra.enabled()) return null;
+    return selectTyraLoadingLine(this.tyraSnapshot)?.text ?? null;
+  }
+
+  get tyraSubline(): string | null {
+    if (!this.tyra.enabled()) return null;
+    return selectTyraLoadingSubline(this.tyraSnapshot)?.text ?? null;
+  }
+
+  private get tyraSnapshot() {
+    const total = this.totalAccounts || this.accountStatuses.length;
+    const ready = (this.accountStatuses || []).filter(
+      s => s.status === 'complete' || s.status === 'error'
+    ).length;
+    const name = String(this.guardianLabel || '')
+      .split('#')[0]
+      .trim();
+    const guardianCount = Math.max(
+      this.selectedNames.length,
+      this.accountStatuses.length,
+      total
+    );
+    if (this.mode === 'idle') {
+      return {
+        name,
+        lit: 0,
+        total: 0,
+        guardianCount: this.selectedNames.length,
+        allTerminal: false,
+        opening: false,
+        idle: this.searchOpen ? ('search' as const) : ('sealed' as const),
+      };
+    }
+    return {
+      name,
+      lit: this.litAccounts,
+      total,
+      guardianCount,
+      allTerminal: total > 0 && ready >= total,
+      opening: this.unzipping || this.dossierReady,
+    };
   }
 
   get displayCaption(): string {
