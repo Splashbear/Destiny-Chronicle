@@ -1,4 +1,6 @@
 import {
+  ACTIVITY_COLLAPSE_YEARS_KEY,
+  hasStoredCollapsedActivityYears,
   loadActivitiesViewPreferences,
   loadCollapsedActivityGames,
   persistActivitiesViewPreferences,
@@ -15,8 +17,11 @@ describe('activities-view-prefs', () => {
       },
     } as Storage;
 
+    expect(hasStoredCollapsedActivityYears(storage)).toBe(false);
     persistActivityCollapseState(storage, new Set(['D1']), new Set(['D2|2020']));
     expect([...loadCollapsedActivityGames(storage)]).toEqual(['D1']);
+    expect(hasStoredCollapsedActivityYears(storage)).toBe(true);
+    expect(store[ACTIVITY_COLLAPSE_YEARS_KEY]).toContain('D2|2020');
 
     persistActivitiesViewPreferences(storage, 'chronological', 'oldest');
     expect(loadActivitiesViewPreferences(storage)).toEqual({

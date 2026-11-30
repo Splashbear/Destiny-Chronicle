@@ -29,6 +29,16 @@ export function loadCollapsedActivityYears(storage: Storage | undefined): Set<st
   }
 }
 
+/** True when the user (or a prior default collapse) has written the years key. */
+export function hasStoredCollapsedActivityYears(storage: Storage | undefined): boolean {
+  if (!storage) return false;
+  try {
+    return storage.getItem(ACTIVITY_COLLAPSE_YEARS_KEY) != null;
+  } catch {
+    return false;
+  }
+}
+
 export function persistActivityCollapseState(
   storage: Storage | undefined,
   games: Set<'D1' | 'D2'>,
