@@ -30,6 +30,10 @@ export class DestinyManifestService {
   private collectibleDefs: { [key: string]: any } = {};
   private collectibleDefsLoaded = false;
   private collectibleDefsPromise: Promise<void> | null = null;
+  /** Lazy — Tyra narrator (and any later vendor icon) only. */
+  private vendorDefs: { [key: string]: any } = {};
+  private vendorDefsLoaded = false;
+  private vendorDefsPromise: Promise<void> | null = null;
   private manifestLoaded = new BehaviorSubject<boolean>(false);
   /** True after a loadManifest attempt finishes, whether it succeeded or failed. */
   private manifestLoadSettled = new BehaviorSubject<boolean>(false);
@@ -138,6 +142,9 @@ export class DestinyManifestService {
       this.collectibleDefsLoaded = false;
       this.collectibleDefsPromise = null;
       this.collectibleDefs = {};
+      this.vendorDefsLoaded = false;
+      this.vendorDefsPromise = null;
+      this.vendorDefs = {};
       (window as any).titleDefs = this.titleDefs; // Expose for browser debugging
       (window as any).presentationNodes = this.presentationNodes; // Expose for browser debugging
       this.loadedCulture = culture;
@@ -888,6 +895,71 @@ export class DestinyManifestService {
 
   getCollectibleDef(hash: string | number): any | null {
     return this.collectibleDefs[String(hash)] || null;
+  }
+
+  /**
+   * Lazy-load DestinyVendorDefinition via the cached manifest CDN component
+   * (same path as activity / collectible icons — not the Platform entity API).
+   */
+  async ensureVendorDefs(): Promise<Record<string, any>> {
+    if (this.vendorDefsLoaded && Object.keys(this.vendorDefs).length > 0) {
+      return this.vendorDefs;
+    }
+    if (!this.manifestLoaded.value) {
+      await firstValueFrom(this.isLoaded().pipe(filter((v) => !!v)));
+    }
+    if (!this.vendorDefsPromise) {
+      this.vendorDefsPromise = (async () => {
+        let meta = this.lastManifestMeta;
+        if (!meta?.culturePath?.DestinyVendorDefinition) {
+          const manifestMeta: any = await firstValueFrom(this.http.get(this.buildUrl('https://www.bungie.net/Platform/Destiny2/Manifest/')));
+          const contentPaths = manifestMeta.Response?.jsonWorldComponentContentPaths ?? {};
+          const culture = this.locale.culture;
+          const culturePath = contentPaths[culture] ?? contentPaths.en;
+          meta = {
+            version: String(manifestMeta.Response?.version ?? 'unknown'),
+            culture,
+            culturePath,
+          };
+          this.lastManifestMeta = meta;
+        }
+        const path = meta!.culturePath.DestinyVendorDefinition;
+        if (!path) {
+          throw new Error('DestinyVendorDefinition path missing from manifest metadata');
+        }
+        const raw = await this.fetchDefinition(meta!.version, meta!.culture, 'DestinyVendorDefinition', path);
+        this.vendorDefs = (raw as any).DestinyVendorDefinition || raw || {};
+        this.vendorDefsLoaded = true;
+      })().catch((err) => {
+        this.vendorDefsPromise = null;
+        throw err;
+      });
+    }
+    await this.vendorDefsPromise;
+    return this.vendorDefs;
+  }
+
+  getVendorDef(hash: string | number): any | null {
+    return this.vendorDefs[String(hash)] || null;
+  }
+
+  /**
+   * Bungie content-path icon for a vendor hash, or null when missing / unusable.
+   * Requires `ensureVendorDefs()` first. Resolves through AssetUrlService.
+   */
+  getVendorIconUrl(hash: string | number): string | null {
+    const def = this.getVendorDef(hash);
+    if (!def) return null;
+    const raw =
+      def.displayProperties?.icon ||
+      def.displayProperties?.originalIcon ||
+      def.vendorPortrait ||
+      null;
+    if (!def.displayProperties?.hasIcon && !raw) return null;
+    const usable = usableBungieIconPath(raw);
+    if (!usable) return null;
+    if (!/^\/(common\/destiny2_content|img\/destiny_content)\//i.test(usable)) return null;
+    return this.assetUrl.resolve(usable) || null;
   }
 
   /**

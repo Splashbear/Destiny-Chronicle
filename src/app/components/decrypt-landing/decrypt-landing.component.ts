@@ -597,7 +597,6 @@ export class DecryptLandingComponent implements OnInit, OnDestroy, OnChanges {
 
   ngOnInit(): void {
     this.lockBodyScroll();
-    if (this.tyra.enabled()) void this.tyra.ensureVendorIcon();
   }
 
   ngOnDestroy(): void {

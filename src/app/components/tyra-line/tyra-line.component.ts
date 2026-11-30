@@ -24,6 +24,7 @@ import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
   styles: [`
     .dc-tyra-line {
       display: inline-flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: center;
       gap: 0.55rem;
@@ -40,7 +41,11 @@ import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
     }
     .dc-tyra-line__text {
       min-width: 0;
+      max-width: 100%;
       line-height: 1.35;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
     .dc-tyra-line--caption .dc-tyra-line__text {
       letter-spacing: 0.08em;
