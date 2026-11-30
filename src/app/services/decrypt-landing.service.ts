@@ -120,6 +120,7 @@ export class DecryptLandingService {
     this.materializeTimer = setTimeout(() => {
       this.materialize.set(false);
       this.materializeTimer = null;
-    }, 320);
+      // ≤300ms so the post-dismiss fade never blocks interaction (MOBILE_UX Phase 0).
+    }, 280);
   }
 }

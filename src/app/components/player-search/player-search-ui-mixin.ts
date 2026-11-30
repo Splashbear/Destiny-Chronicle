@@ -706,26 +706,15 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     );
   }
 
-  private decryptUnzipTimer: ReturnType<typeof setTimeout> | null = null;
-
-  /** Reveal hard-light dossier only when the wait is truly over. */
+  /**
+   * Reveal hard-light dossier as soon as the wait is over.
+   * No artificial hold after isDecryptDossierReady() (MOBILE_UX Phase 0).
+   */
   public tryRevealDecryptLanding(): void {
     if (!this.isDecryptDossierReady()) return;
     if (this.decryptLanding.phase() !== 'loading') return;
-    this.scheduleDecryptUnzip();
-  }
-
-  /** Delay unzip so the full lit engram reads before facets fly out. */
-  protected scheduleDecryptUnzip(): void {
-    if (this.decryptUnzipTimer) clearTimeout(this.decryptUnzipTimer);
-    this.decryptUnzipTimer = setTimeout(() => {
-      this.decryptUnzipTimer = null;
-      if (!this.isDecryptDossierReady() || this.decryptLanding.phase() !== 'loading') {
-        return;
-      }
-      this.decryptLanding.complete();
-      this.cdr.markForCheck();
-    }, 650);
+    this.decryptLanding.complete();
+    this.cdr.markForCheck();
   }
 
   public onDecryptLandingSkip(): void {

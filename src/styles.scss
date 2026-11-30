@@ -72,6 +72,13 @@ html, body {
   height: 100%;
 }
 
+/* Engram gate / loading overlay: lock page scroll behind the fixed overlay (MOBILE_UX Phase 0). */
+html.dc-engram-gate-open,
+html.dc-engram-gate-open body {
+  overflow: hidden !important;
+  overscroll-behavior: none;
+}
+
 /* Make media responsive by default */
 img, video, canvas, svg {
   max-width: 100%;

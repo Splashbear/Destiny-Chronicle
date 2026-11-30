@@ -96,11 +96,19 @@ export interface EngramUnzipTarget {
       width: min(72vw, 22rem);
       height: min(72vw, 22rem);
     }
+    /* Short phone viewports (e.g. 375×667): leave room for caption + search panel. */
+    @media (max-width: 767px) and (max-height: 740px) {
+      .dc-engram-3d--hero {
+        width: min(42vw, 10.5rem);
+        height: min(42vw, 10.5rem);
+      }
+    }
     .dc-engram-3d--hero.dc-engram-3d--unzip {
       position: fixed;
       inset: 0;
       width: 100vw;
       height: 100vh;
+      height: 100dvh;
       z-index: 95;
       pointer-events: none;
     }
@@ -222,12 +230,17 @@ export class Engram3dComponent implements AfterViewInit, OnChanges, OnDestroy {
       // Only update targets — the render loop eases illumination in.
       this.syncLitTargets();
     }
-    if (changes['unzipping'] && this.unzipping && this.use3d) {
-      // Let Angular apply unzipTargets + full-viewport class before measuring.
-      requestAnimationFrame(() => {
-        this.resize();
-        this.beginUnzip();
-      });
+    if (changes['unzipping'] && this.unzipping) {
+      if (this.use3d) {
+        // Let Angular apply unzipTargets + full-viewport class before measuring.
+        requestAnimationFrame(() => {
+          this.resize();
+          this.beginUnzip();
+        });
+      } else {
+        // 2D / phone: hand off immediately — no artificial unzip delay.
+        this.emitUnzipCompleteNow();
+      }
     }
     if (changes['unzipping'] && !this.unzipping) {
       this.unzipT = -1;
@@ -291,14 +304,17 @@ export class Engram3dComponent implements AfterViewInit, OnChanges, OnDestroy {
     return Math.max(0, Math.min(100, n));
   }
 
+  private emitUnzipCompleteNow(): void {
+    if (this.unzipEmitted) return;
+    this.unzipEmitted = true;
+    this.zone.run(() => this.unzipComplete.emit());
+  }
+
   private fallback2d(): void {
     this.teardown();
     this.use3d = false;
     this.cdr.markForCheck();
-    if (this.unzipping && !this.unzipEmitted) {
-      this.unzipEmitted = true;
-      setTimeout(() => this.unzipComplete.emit(), 280);
-    }
+    if (this.unzipping) this.emitUnzipCompleteNow();
   }
 
   private async boot(): Promise<void> {
@@ -761,10 +777,7 @@ export class Engram3dComponent implements AfterViewInit, OnChanges, OnDestroy {
 
   private beginUnzip(): void {
     if (!this.three || !this.scene || !this.camera || !this.group || !this.faces.length) {
-      if (!this.unzipEmitted) {
-        this.unzipEmitted = true;
-        this.zone.run(() => this.unzipComplete.emit());
-      }
+      this.emitUnzipCompleteNow();
       return;
     }
     const THREE = this.three;
@@ -910,9 +923,8 @@ export class Engram3dComponent implements AfterViewInit, OnChanges, OnDestroy {
       if (this.unzipT < 1.05) {
         this.unzipT += 0.008;
         this.stepUnzip(this.unzipT);
-      } else if (!this.unzipEmitted) {
-        this.unzipEmitted = true;
-        this.zone.run(() => this.unzipComplete.emit());
+      } else {
+        this.emitUnzipCompleteNow();
       }
     } else if (this.group) {
       this.stepLitEase();
