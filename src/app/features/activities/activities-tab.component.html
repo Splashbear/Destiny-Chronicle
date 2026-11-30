@@ -78,10 +78,10 @@
           <div *ngIf="ps.headerOnThisDayYears.length"
                class="dc-today-card__chips"
                aria-label="Jump to year">
-            <button *ngFor="let card of ps.headerOnThisDayYears; let i = index"
+            <button *ngFor="let card of ps.headerOnThisDayYears"
                     type="button"
                     class="dc-today-card__chip"
-                    [class.is-on]="i === 0"
+                    [class.is-on]="ps.isTodayCardYearSelected(card.game, card.year)"
                     (click)="ps.scrollToActivityYear(card.game, card.year)">
               {{ card.year }}
             </button>
@@ -238,11 +238,11 @@
               </svg>
             </button>
             <div *ngIf="!ps.isActivityGameCollapsed('D2')">
-            <div *ngFor="let gameGroup of ps.getDisplayedAccountGroupsForGame('D2'); trackBy: ps.trackByAccountGroup" class="destiny-surface-panel p-4">
-              <div *ngFor="let yearGroup of gameGroup.yearGroups; trackBy: ps.trackByYearGroup"
+            <div *ngFor="let gameGroup of ps.getDisplayedAccountGroupsForGame('D2'); trackBy: ps.trackByAccountGroup; let gi = index" class="destiny-surface-panel p-4">
+              <div *ngFor="let yearGroup of gameGroup.yearGroups; trackBy: ps.trackByYearGroup; let yi = index"
                    class="destiny-year-block mb-8 p-4"
                    [attr.data-activity-year]="'D2-' + yearGroup.year"
-                   [attr.id]="'activity-year-D2-' + yearGroup.year">
+                   [attr.id]="'activity-year-D2-' + yearGroup.year + '-' + gi + '-' + yi">
                 <button type="button"
                         class="activity-collapse-toggle activity-year-heading flex items-center mb-4 w-full text-left group"
                         (click)="ps.toggleActivityYearCollapsed('D2', yearGroup.year)"
@@ -285,11 +285,11 @@
               </svg>
             </button>
             <div *ngIf="!ps.isActivityGameCollapsed('D1')">
-            <div *ngFor="let gameGroup of ps.getDisplayedAccountGroupsForGame('D1'); trackBy: ps.trackByAccountGroup" class="destiny-surface-panel p-4">
-              <div *ngFor="let yearGroup of gameGroup.yearGroups; trackBy: ps.trackByYearGroup"
+            <div *ngFor="let gameGroup of ps.getDisplayedAccountGroupsForGame('D1'); trackBy: ps.trackByAccountGroup; let gi = index" class="destiny-surface-panel p-4">
+              <div *ngFor="let yearGroup of gameGroup.yearGroups; trackBy: ps.trackByYearGroup; let yi = index"
                    class="destiny-year-block mb-8 p-4"
                    [attr.data-activity-year]="'D1-' + yearGroup.year"
-                   [attr.id]="'activity-year-D1-' + yearGroup.year">
+                   [attr.id]="'activity-year-D1-' + yearGroup.year + '-' + gi + '-' + yi">
                 <button type="button"
                         class="activity-collapse-toggle activity-year-heading flex items-center mb-4 w-full text-left group"
                         (click)="ps.toggleActivityYearCollapsed('D1', yearGroup.year)"

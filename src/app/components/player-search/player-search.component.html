@@ -258,14 +258,24 @@
           </div>
         </div>
 
-        <div class="dc-dossier-hdr__accounts">
-          <p class="dc-dossier-hdr__accounts-hint">Click a card to filter the whole dossier. Click again to include it again. No selection = all accounts.</p>
-          <app-account-card-grid
-            [perPlatformStats]="perPlatformStats"
-            [selectedAccountKeys]="selectedAccountKeysForActivities"
-            [statsPending]="accountStatsPending"
-            (accountKeyToggle)="onSiteAccountCardToggle($event)">
-          </app-account-card-grid>
+        <div class="dc-dossier-hdr__accounts"
+             [class.is-expanded]="mobileAccountsExpanded">
+          <button type="button"
+                  class="dc-dossier-hdr__accounts-toggle"
+                  (click)="toggleMobileAccountsExpanded()"
+                  [attr.aria-expanded]="mobileAccountsExpanded"
+                  aria-controls="dc-mobile-accounts-body">
+            Accounts
+          </button>
+          <div id="dc-mobile-accounts-body" class="dc-dossier-hdr__accounts-body">
+            <p class="dc-dossier-hdr__accounts-hint">Click a card to filter the whole dossier. Click again to include it again. No selection = all accounts.</p>
+            <app-account-card-grid
+              [perPlatformStats]="perPlatformStats"
+              [selectedAccountKeys]="selectedAccountKeysForActivities"
+              [statsPending]="accountStatsPending"
+              (accountKeyToggle)="onSiteAccountCardToggle($event)">
+            </app-account-card-grid>
+          </div>
         </div>
 
         <div *ngIf="searchPanelExpanded" class="dc-dossier-hdr__search">

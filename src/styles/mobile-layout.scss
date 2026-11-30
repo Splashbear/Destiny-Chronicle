@@ -381,9 +381,32 @@ body {
     grid-template-columns: 1fr;
   }
 
-  /* Off the first screen until Phase 3 account chips / menu */
-  .dc-dossier-hdr__accounts {
-    display: none !important;
+  /* Collapsed by default — still reachable (not display:none) */
+  .dc-dossier-hdr__accounts-toggle {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 44px;
+    padding: 0.5rem 0;
+    margin: 0 0 0.35rem;
+    text-align: left;
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--destiny-gold, #e2a868);
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid rgba(201, 138, 75, 0.18);
+    cursor: pointer;
+  }
+
+  .dc-dossier-hdr__accounts:not(.is-expanded) .dc-dossier-hdr__accounts-body {
+    display: none;
+  }
+
+  .dc-dossier-hdr__accounts.is-expanded .dc-dossier-hdr__accounts-body {
+    display: block;
   }
 
   .dc-today-card {
@@ -557,6 +580,16 @@ body {
 
   .dc-breakdown-career__value--sm {
     font-size: 1.05rem;
+  }
+}
+
+@media (min-width: 1025px) {
+  .dc-dossier-hdr__accounts-toggle {
+    display: none !important;
+  }
+
+  .dc-dossier-hdr__accounts-body {
+    display: block !important;
   }
 }
 

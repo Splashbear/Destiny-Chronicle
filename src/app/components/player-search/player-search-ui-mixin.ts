@@ -863,11 +863,26 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       hoursLabel: this.dossierHeaderActiveTimeLabel,
       gamesLabel: this.dossierHeaderActivityCount,
       sealsLabel: this.dossierHeaderSealCount,
+      statsPending: !!this.accountStatsPending || !!this.timeStorySyncInProgress,
     });
   }
 
   toggleMobileCareerExpanded(): void {
     this.mobileCareerExpanded = !this.mobileCareerExpanded;
+  }
+
+  toggleMobileAccountsExpanded(): void {
+    this.mobileAccountsExpanded = !this.mobileAccountsExpanded;
+  }
+
+  /** Today-card year chip selected state (tapped year, else newest). */
+  isTodayCardYearSelected(game: 'D1' | 'D2', year: number | string): boolean {
+    const y = String(year);
+    if (this.mobileFocusedActivityYear) {
+      return this.mobileFocusedActivityYear.game === game && this.mobileFocusedActivityYear.year === y;
+    }
+    const first = (this.headerOnThisDayYears || [])[0];
+    return !!first && first.game === game && String(first.year) === y;
   }
 
   /** Today-card summary for the selected On This Day date (not career time). */
@@ -890,11 +905,25 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       this.dossierHeaderTitle ||
       this.selectedPlayers?.[0]?.displayName ||
       '';
+    const anniversaryIds = new Set(
+      (this.anniversaryFirsts || [])
+        .map((f: { instanceId?: string }) => String(f?.instanceId || ''))
+        .filter(Boolean)
+    );
     return pickTodayFeaturedMoment(this.groupedActivitiesByAccount, {
       getActivityName: (a, isD1) => this.getActivityName(a, isD1),
-      getActivityType: () => '',
+      getActivityType: (a, isD1) => {
+        const ref = a?.activityDetails?.referenceId;
+        const mode = a?.activityDetails?.mode;
+        return this.manifest?.getActivityType?.(ref, mode, isD1) || '';
+      },
       formatTime: (period) => this.formatTime(period),
       resolveThumb: (a, isD1) => this.getActivityImage(a, isD1),
+      isFirstOrFlawless: (a) => {
+        const id = String(a?.activityDetails?.instanceId || '');
+        if (id && anniversaryIds.has(id)) return true;
+        return !!(a?.isFlawless || a?.firstFlawless || a?.isSoloFlawless || a?.isFirst);
+      },
       playerName,
     });
   }
@@ -993,6 +1022,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
   /** Jump to a year section from today-card chips (mobile Phase 1). */
   scrollToActivityYear(game: 'D1' | 'D2', year: number | string): void {
     const yearKey = String(year);
+    this.mobileFocusedActivityYear = { game, year: yearKey };
     if (this.activeTab !== 'activities') {
       this.onTabChange('activities');
     }
@@ -1003,9 +1033,11 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       this.toggleActivityYearCollapsed?.(game, yearKey);
     }
     const sel = `[data-activity-year="${game}-${yearKey}"]`;
+    const prefersReduce =
+      typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     setTimeout(() => {
       document.querySelector(sel)?.scrollIntoView({
-        behavior: 'smooth',
+        behavior: prefersReduce ? 'auto' : 'smooth',
         block: 'start',
       });
     }, 80);

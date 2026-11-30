@@ -24,7 +24,7 @@ export interface TodayFeaturedMoment {
 
 type YearGroup = {
   year: number | string;
-  typeGroups?: Array<{ name?: string; activities?: any[] }>;
+  typeGroups?: Array<{ name?: string; type?: string; activities?: any[] }>;
 };
 
 type GameGroup = {
@@ -55,8 +55,12 @@ export function summarizeTodayCard(
   };
 }
 
+function typeLooksLikeRaid(typeLabel: string): boolean {
+  return /raid/i.test(typeLabel);
+}
+
 /**
- * Prefer a raid (then first/flawless-ish type names), else the newest year's first activity.
+ * Prefer a raid, then a first/flawless already in that day’s list, else newest activity.
  * Thumbnail comes from the caller via resolveThumb.
  */
 export function pickTodayFeaturedMoment(
@@ -66,6 +70,8 @@ export function pickTodayFeaturedMoment(
     getActivityType: (activity: any, isD1: boolean) => string;
     formatTime: (period: string) => string;
     resolveThumb: (activity: any, isD1: boolean) => string | null;
+    /** True when this PGCR is a first clear or flawless already known for the day. */
+    isFirstOrFlawless?: (activity: any, isD1: boolean) => boolean;
     playerName?: string;
   }
 ): TodayFeaturedMoment | null {
@@ -74,20 +80,35 @@ export function pickTodayFeaturedMoment(
     activity: any;
     year: number | string;
     isD1: boolean;
-    typeName: string;
+    typeLabel: string;
+    kindBoost: 'FIRST' | 'FLAWLESS' | null;
   }> = [];
   for (const game of groups || []) {
     const isD1 = game.game === 'D1';
     for (const yg of game.yearGroups || []) {
       for (const tg of yg.typeGroups || []) {
-        const typeName = String(tg.name || '');
-        const typeScore = /raid/i.test(typeName)
-          ? 3
-          : /dungeon|nightfall|trial|flawless|first/i.test(typeName)
-            ? 2
-            : 1;
+        const groupType = String(tg.type || '');
         for (const activity of tg.activities || []) {
-          ranked.push({ score: typeScore, activity, year: yg.year, isD1, typeName });
+          const resolvedType = String(opts.getActivityType(activity, isD1) || groupType || '').trim();
+          const typeLabel = resolvedType || String(tg.name || 'Activity');
+          const firstOrFlawless = !!opts.isFirstOrFlawless?.(activity, isD1);
+          let kindBoost: 'FIRST' | 'FLAWLESS' | null = null;
+          if (firstOrFlawless) {
+            const flag =
+              activity?.isFlawless ||
+              activity?.firstFlawless ||
+              activity?.isSoloFlawless ||
+              /flawless/i.test(String(activity?.type || ''));
+            kindBoost = flag ? 'FLAWLESS' : 'FIRST';
+          }
+          // Raid > first/flawless > dungeon/nightfall/trials > other
+          let score = 1;
+          if (typeLooksLikeRaid(typeLabel) || typeLooksLikeRaid(groupType)) score = 4;
+          else if (firstOrFlawless) score = 3;
+          else if (/dungeon|nightfall|trial/i.test(typeLabel) || /dungeon|nightfall|trial/i.test(groupType)) {
+            score = 2;
+          }
+          ranked.push({ score, activity, year: yg.year, isD1, typeLabel, kindBoost });
         }
       }
     }
@@ -99,12 +120,12 @@ export function pickTodayFeaturedMoment(
   });
   const best = ranked[0];
   const name = opts.getActivityName(best.activity, best.isD1) || 'Activity';
-  const kind = /raid/i.test(best.typeName)
+  const kind = typeLooksLikeRaid(best.typeLabel)
     ? 'RAID'
-    : (opts.getActivityType(best.activity, best.isD1) || best.typeName || 'ACTIVITY').toUpperCase();
+    : best.kindBoost || (best.typeLabel || 'ACTIVITY').toUpperCase();
   const when = best.activity?.period ? opts.formatTime(best.activity.period) : '';
   const who = (opts.playerName || '').trim();
-  const detail = [when, who].filter(Boolean).join(' · ') || best.typeName || '';
+  const detail = [when, who].filter(Boolean).join(' · ') || best.typeLabel || '';
   return {
     name,
     year: best.year,
@@ -124,15 +145,30 @@ export function compactCareerHoursLabel(activeLabel: string): string {
   return `${m[1] || ''}${m[2]}h`;
 }
 
-/** `5,993h · 21,275 games · 148 seals` — use — while still loading. */
+/**
+ * `5,993h · 21,275 games · 148 seals` — use — while still loading.
+ * Never flashes `0 games` while stats are pending.
+ */
 export function buildCareerCompactLine(input: {
   hoursLabel: string;
   gamesLabel: string;
   sealsLabel: string;
+  /** True while account/history stats are still loading. */
+  statsPending?: boolean;
 }): string {
   const hours = compactCareerHoursLabel(input.hoursLabel);
-  const games = String(input.gamesLabel || '—').trim() || '—';
-  const seals = String(input.sealsLabel || '—').trim() || '—';
+  let games = String(input.gamesLabel || '—').trim() || '—';
+  let seals = String(input.sealsLabel || '—').trim() || '—';
+  // Mid-load: never flash "0 games" — show — until stats settle.
+  if (input.statsPending) {
+    games = '—';
+    if (hours === '—') seals = seals === '0' ? '—' : seals;
+  } else if (games === '0' && hours === '—') {
+    games = '—';
+  }
+  if (hours === '—' && games === '—' && (seals === '—' || seals === '0') && input.statsPending) {
+    return '—';
+  }
   if (hours === '—' && games === '—' && seals === '—') return '—';
   return `${hours} · ${games} games · ${seals} seals`;
 }

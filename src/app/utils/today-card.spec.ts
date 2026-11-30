@@ -22,12 +22,29 @@ describe('today-card helpers', () => {
     ).toBe('5993h · 21,275 games · 148 seals');
   });
 
-  it('buildCareerCompactLine stays — while loading', () => {
+  it('buildCareerCompactLine stays — while loading and never flashes 0 games', () => {
     expect(
       buildCareerCompactLine({
         hoursLabel: '—',
         gamesLabel: '—',
         sealsLabel: '—',
+        statsPending: true,
+      })
+    ).toBe('—');
+    expect(
+      buildCareerCompactLine({
+        hoursLabel: '—',
+        gamesLabel: '0',
+        sealsLabel: '0',
+        statsPending: true,
+      })
+    ).toBe('—');
+    expect(
+      buildCareerCompactLine({
+        hoursLabel: '—',
+        gamesLabel: '0',
+        sealsLabel: '—',
+        statsPending: false,
       })
     ).toBe('—');
   });
@@ -40,11 +57,11 @@ describe('today-card helpers', () => {
           yearGroups: [
             {
               year: 2025,
-              typeGroups: [{ name: 'Raid', activities: [{}, {}] }],
+              typeGroups: [{ name: 'Last Wish', type: 'Raid', activities: [{}, {}] }],
             },
             {
               year: 2024,
-              typeGroups: [{ name: 'Strike', activities: [{}] }],
+              typeGroups: [{ name: 'Strike', type: 'Strike', activities: [{}] }],
             },
           ],
         },
@@ -57,7 +74,7 @@ describe('today-card helpers', () => {
     expect(summary.durationLabel).toContain('13h');
   });
 
-  it('pickTodayFeaturedMoment prefers raids', () => {
+  it('pickTodayFeaturedMoment prefers raids over patrols', () => {
     const featured = pickTodayFeaturedMoment(
       [
         {
@@ -66,10 +83,17 @@ describe('today-card helpers', () => {
             {
               year: 2025,
               typeGroups: [
-                { name: 'Patrol', activities: [{ period: '2025-01-01T00:00:00Z' }] },
                 {
-                  name: 'Raid',
-                  activities: [{ period: '2025-01-01T05:34:00Z', activityDetails: { referenceId: 1 } }],
+                  name: 'Cosmodrome',
+                  type: 'Patrol',
+                  activities: [{ period: '2025-01-01T00:00:00Z' }],
+                },
+                {
+                  name: 'Last Wish',
+                  type: 'Raid',
+                  activities: [
+                    { period: '2025-01-01T05:34:00Z', activityDetails: { referenceId: 1 } },
+                  ],
                 },
               ],
             },
@@ -78,7 +102,7 @@ describe('today-card helpers', () => {
       ],
       {
         getActivityName: () => 'Last Wish',
-        getActivityType: () => 'Raid',
+        getActivityType: (_a, _d1) => 'Raid',
         formatTime: () => '12:34 AM',
         resolveThumb: () => 'https://example.com/lw.jpg',
         playerName: 'splashbear',
@@ -88,5 +112,44 @@ describe('today-card helpers', () => {
     expect(featured?.kind).toBe('RAID');
     expect(featured?.game).toBe('D2');
     expect(featured?.thumbUrl).toContain('lw.jpg');
+  });
+
+  it('pickTodayFeaturedMoment prefers first/flawless when no raid', () => {
+    const featured = pickTodayFeaturedMoment(
+      [
+        {
+          game: 'D2',
+          yearGroups: [
+            {
+              year: 2024,
+              typeGroups: [
+                {
+                  name: 'Strike',
+                  type: 'Strike',
+                  activities: [
+                    { period: '2024-01-01T01:00:00Z', activityDetails: { instanceId: 'a' } },
+                    {
+                      period: '2024-01-01T02:00:00Z',
+                      activityDetails: { instanceId: 'b' },
+                      isFlawless: true,
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      {
+        getActivityName: (a) =>
+          a.activityDetails?.instanceId === 'b' ? 'Flawless Strike' : 'Strike',
+        getActivityType: () => 'Strike',
+        formatTime: () => '2:00 AM',
+        resolveThumb: () => null,
+        isFirstOrFlawless: (a) => !!a.isFlawless || a.activityDetails?.instanceId === 'b',
+      }
+    );
+    expect(featured?.name).toBe('Flawless Strike');
+    expect(featured?.kind).toBe('FLAWLESS');
   });
 });

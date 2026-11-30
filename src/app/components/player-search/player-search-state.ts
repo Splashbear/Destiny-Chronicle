@@ -221,6 +221,10 @@ export abstract class PlayerSearchState {
   onThisDayExpanded = false;
   /** Mobile Phase 1: career compact line expands to full stats panel (≤1024px). */
   mobileCareerExpanded = false;
+  /** Mobile Phase 1: account cards collapsed behind Accounts control (≤1024px). */
+  mobileAccountsExpanded = false;
+  /** Today-card year chip last tapped (or null → newest year looks selected). */
+  mobileFocusedActivityYear: { game: 'D1' | 'D2'; year: string } | null = null;
   /** Mobile date-row overflow for Share & Archive */
   showDateOverflow = false;
   /** Activity breakdown: counts per specific activity (e.g. per raid, per playlist). */
