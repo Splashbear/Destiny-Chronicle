@@ -219,6 +219,8 @@ export abstract class PlayerSearchState {
   accountFilterEpoch = 0;
   /** On This Day panel open/closed (session). Default collapsed per MOBILE_SPEC. */
   onThisDayExpanded = false;
+  /** Mobile Phase 1: career compact line expands to full stats panel (≤1024px). */
+  mobileCareerExpanded = false;
   /** Mobile date-row overflow for Share & Archive */
   showDateOverflow = false;
   /** Activity breakdown: counts per specific activity (e.g. per raid, per playlist). */

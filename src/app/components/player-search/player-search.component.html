@@ -114,6 +114,14 @@
           <div class="dc-dossier-hdr__title">
             <h1>{{ dossierHeaderTitle }}</h1>
             <div class="dc-dossier-hdr__label">{{ dossierHeaderSubtitle }}</div>
+            <button type="button"
+                    class="dc-dossier-hdr__career-line"
+                    (click)="toggleMobileCareerExpanded()"
+                    [attr.aria-expanded]="mobileCareerExpanded"
+                    [attr.aria-controls]="'dc-mobile-career-panel'"
+                    [attr.title]="'Career totals. Tap to ' + (mobileCareerExpanded ? 'collapse' : 'expand')">
+              {{ dossierCareerCompactLine }}
+            </button>
           </div>
           <button type="button"
                   class="dc-dossier-hdr__chip dc-dossier-hdr__chip-add"
@@ -125,6 +133,45 @@
                   class="chronicle-toolbar-btn chronicle-toolbar-btn--primary text-xs px-3 py-1.5 shrink-0">
             ★ Favorites
           </button>
+        </div>
+
+        <div id="dc-mobile-career-panel"
+             class="dc-dossier-hdr__career-panel"
+             *ngIf="mobileCareerExpanded"
+             role="region"
+             aria-label="Career totals">
+          <div class="dc-dossier-hdr__stats dc-dossier-hdr__stats--primary">
+            <div class="dc-dossier-hdr__stat" [attr.title]="dossierHeaderActiveTitle">
+              <span class="dc-dossier-hdr__label">Active time</span>
+              <div class="dc-dossier-hdr__stat-v">{{ dossierHeaderActiveTimeLabel }}</div>
+            </div>
+            <div class="dc-dossier-hdr__stat" [attr.title]="dossierHeaderSocialTitle">
+              <span class="dc-dossier-hdr__label">Orbit &amp; social</span>
+              <div class="dc-dossier-hdr__stat-v">{{ dossierHeaderSocialTimeLabel }}</div>
+            </div>
+            <div class="dc-dossier-hdr__stat">
+              <span class="dc-dossier-hdr__label">Activities</span>
+              <div class="dc-dossier-hdr__stat-v">{{ dossierHeaderActivityCount }}</div>
+            </div>
+            <div class="dc-dossier-hdr__stat">
+              <span class="dc-dossier-hdr__label">Seals</span>
+              <div class="dc-dossier-hdr__stat-v">{{ dossierHeaderSealCount }}</div>
+            </div>
+          </div>
+          <div class="dc-dossier-hdr__stats dc-dossier-hdr__stats--classes"
+               [attr.title]="dossierHeaderClassTimesTitle">
+            <div class="dc-dossier-hdr__stat" *ngFor="let cls of dossierHeaderClassTimes">
+              <span class="dc-dossier-hdr__label dc-dossier-hdr__label--class">
+                <img *ngIf="getClassIconUrl(cls.name) as icon"
+                     [src]="icon"
+                     class="dc-dossier-hdr__class-icon"
+                     [alt]="cls.name"
+                     [title]="cls.name" />
+                {{ cls.name }}
+              </span>
+              <div class="dc-dossier-hdr__stat-v dc-dossier-hdr__stat-v--sm">{{ cls.label }}</div>
+            </div>
+          </div>
         </div>
 
         <div class="dc-dossier-hdr__row2">

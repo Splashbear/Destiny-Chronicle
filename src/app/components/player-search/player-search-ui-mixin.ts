@@ -16,6 +16,12 @@ import { anniversaryCardFlavor } from '../../utils/anniversary-share-flavor';
 import { formatSelectedDateLabel as formatDateLabel } from '../../utils/format-selected-date-label';
 import { sumTotalTimeForSelectedDate } from '../../utils/total-time-for-date';
 import {
+  buildCareerCompactLine,
+  pickTodayFeaturedMoment,
+  summarizeTodayCard,
+  type TodayFeaturedMoment,
+} from '../../utils/today-card';
+import {
   getCachedPlayedWithAccounts,
   getCachedHeatmapMembershipIds,
   getCachedHeatmapCharacterMeta,
@@ -851,6 +857,48 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     return this.dossierHeaderStatsSnapshot().classTimesTitle;
   }
 
+  /** Compact career line under the account name (mobile Phase 1). */
+  get dossierCareerCompactLine(): string {
+    return buildCareerCompactLine({
+      hoursLabel: this.dossierHeaderActiveTimeLabel,
+      gamesLabel: this.dossierHeaderActivityCount,
+      sealsLabel: this.dossierHeaderSealCount,
+    });
+  }
+
+  toggleMobileCareerExpanded(): void {
+    this.mobileCareerExpanded = !this.mobileCareerExpanded;
+  }
+
+  /** Today-card summary for the selected On This Day date (not career time). */
+  get todayCardSummary(): { activityCount: number; yearCount: number; durationLabel: string } {
+    const loading = !!this.loadingActivities?.[this.selectedDate] || !!this.profileLoadInProgress;
+    if (loading) {
+      return { activityCount: 0, yearCount: 0, durationLabel: '—' };
+    }
+    return summarizeTodayCard(
+      this.groupedActivitiesByAccount,
+      this.totalTimeForSelectedDate || 0,
+      (s) => this.formatSecondsToHoursMinutes(s)
+    );
+  }
+
+  get todayFeaturedMoment(): TodayFeaturedMoment | null {
+    const loading = !!this.loadingActivities?.[this.selectedDate] || !!this.profileLoadInProgress;
+    if (loading) return null;
+    const playerName =
+      this.dossierHeaderTitle ||
+      this.selectedPlayers?.[0]?.displayName ||
+      '';
+    return pickTodayFeaturedMoment(this.groupedActivitiesByAccount, {
+      getActivityName: (a, isD1) => this.getActivityName(a, isD1),
+      getActivityType: () => '',
+      formatTime: (period) => this.formatTime(period),
+      resolveThumb: (a, isD1) => this.getActivityImage(a, isD1),
+      playerName,
+    });
+  }
+
   /** Flattened On This Day year cards for the header strip. */
   get headerOnThisDayYears(): Array<{
     year: number | string;
@@ -940,6 +988,27 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
         block: 'start',
       });
     }, 50);
+  }
+
+  /** Jump to a year section from today-card chips (mobile Phase 1). */
+  scrollToActivityYear(game: 'D1' | 'D2', year: number | string): void {
+    const yearKey = String(year);
+    if (this.activeTab !== 'activities') {
+      this.onTabChange('activities');
+    }
+    if (typeof this.isActivityGameCollapsed === 'function' && this.isActivityGameCollapsed(game)) {
+      this.toggleActivityGameCollapsed?.(game);
+    }
+    if (typeof this.isActivityYearCollapsed === 'function' && this.isActivityYearCollapsed(game, yearKey)) {
+      this.toggleActivityYearCollapsed?.(game, yearKey);
+    }
+    const sel = `[data-activity-year="${game}-${yearKey}"]`;
+    setTimeout(() => {
+      document.querySelector(sel)?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    }, 80);
   }
 
   /**
