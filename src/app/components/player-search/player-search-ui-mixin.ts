@@ -21,6 +21,7 @@ import {
   summarizeTodayCard,
   type TodayFeaturedMoment,
 } from '../../utils/today-card';
+import { beginDaySwipe, resolveDaySwipe } from '../../utils/mobile-day-swipe';
 import {
   getCachedPlayedWithAccounts,
   getCachedHeatmapMembershipIds,
@@ -875,6 +876,106 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     this.mobileAccountsExpanded = !this.mobileAccountsExpanded;
   }
 
+  toggleMobileAccountMenu(): void {
+    if (typeof matchMedia === 'function' && !matchMedia('(max-width: 1024px)').matches) {
+      return;
+    }
+    this.mobileAccountMenuOpen = !this.mobileAccountMenuOpen;
+    if (this.mobileAccountMenuOpen) this.mobileMoreOpen = false;
+  }
+
+  closeMobileAccountMenu(): void {
+    this.mobileAccountMenuOpen = false;
+  }
+
+  toggleMobileMore(): void {
+    this.mobileMoreOpen = !this.mobileMoreOpen;
+    if (this.mobileMoreOpen) this.mobileAccountMenuOpen = false;
+  }
+
+  closeMobileMore(): void {
+    this.mobileMoreOpen = false;
+  }
+
+  /** Native date input value (YYYY-MM-DD) for the sticky mobile date bar. */
+  get mobileDateInputValue(): string {
+    const y = this.selectedYear ?? new Date().getFullYear();
+    const m = String(this.selectedMonth || 1).padStart(2, '0');
+    const d = String(this.selectedDay || 1).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  onMobileDateInputChange(raw: string): void {
+    const m = String(raw || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return;
+    this.selectedYear = Number(m[1]);
+    this.selectedMonth = Number(m[2]);
+    this.selectedDay = Number(m[3]);
+    this.onDateSearch();
+  }
+
+  /** Short chip label: `PS · D2`, `Steam`, `D1 · PS`, etc. */
+  mobileAccountChipLabel(plat: {
+    platform?: string;
+    game?: string;
+    displayName?: string;
+  }): string {
+    const short = this.shortPlatformLabel(plat.platform || '');
+    if (plat.game === 'D1') return short ? `D1 · ${short}` : 'D1';
+    if (!short) return 'D2';
+    if (short === 'PS' || short === 'XB') return `${short} · D2`;
+    return short;
+  }
+
+  isMobileAccountChipSelected(accountKey: string): boolean {
+    const sel = this.selectedAccountKeysForActivities;
+    if (!sel || sel.size === 0) return false;
+    return sel.has(accountKey);
+  }
+
+  get isMobileAllAccountsSelected(): boolean {
+    return !this.selectedAccountKeysForActivities || this.selectedAccountKeysForActivities.size === 0;
+  }
+
+  clearMobileAccountFilter(): void {
+    this.selectedAccountKeysForActivities = new Set();
+    this.accountFilterEpoch = (this.accountFilterEpoch || 0) + 1;
+    this.refreshActivitiesTabView?.();
+    this.cdr?.markForCheck?.();
+  }
+
+  onMobileAccountChipTap(accountKey: string): void {
+    this.onSiteAccountCardToggle(accountKey);
+  }
+
+  onMobileDaySwipeStart(ev: TouchEvent | PointerEvent, fromChipRow = false): void {
+    const pt = 'touches' in ev ? ev.touches[0] : ev;
+    if (!pt) return;
+    this.mobileDaySwipe = beginDaySwipe(pt.clientX, pt.clientY, fromChipRow);
+  }
+
+  onMobileDaySwipeEnd(ev: TouchEvent | PointerEvent): void {
+    const pt = 'changedTouches' in ev ? ev.changedTouches[0] : ev;
+    const dir = resolveDaySwipe(this.mobileDaySwipe, pt?.clientX ?? 0, pt?.clientY ?? 0);
+    this.mobileDaySwipe = null;
+    if (!dir) return;
+    this.nudgeHeaderDate(dir);
+  }
+
+  isMobilePrimaryTab(tab: string): boolean {
+    return tab === 'activities' || tab === 'firsts' || tab === 'breakdown' || tab === 'titles';
+  }
+
+  onMobileBottomTab(tab: string): void {
+    this.mobileMoreOpen = false;
+    this.onTabChange(tab);
+  }
+
+  onMobileMoreTab(tab: string): void {
+    this.mobileMoreOpen = false;
+    this.onTabChange(tab);
+  }
+
   /** Today-card year chip selected state (tapped year, else newest). */
   isTodayCardYearSelected(game: 'D1' | 'D2', year: number | string): boolean {
     const y = String(year);
@@ -1002,6 +1103,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
 
   goHeaderToday(): void {
     const n = new Date();
+    this.selectedYear = n.getFullYear();
     this.selectedMonth = n.getMonth() + 1;
     this.selectedDay = n.getDate();
     this.onDateSearch();

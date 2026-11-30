@@ -3,7 +3,9 @@
 import {
   loadCollapsedActivityGames,
   loadCollapsedActivityYears,
+  loadExpandedActivityYears,
   persistActivityCollapseState,
+  persistExpandedActivityYears,
   loadActivitiesViewPreferences,
   persistActivitiesViewPreferences,
 } from '../../utils/activities-view-prefs';
@@ -13,14 +15,13 @@ export function loadActivityCollapseState(c: any): void {
   const storage = typeof localStorage !== 'undefined' ? localStorage : undefined;
   c.collapsedActivityGames = loadCollapsedActivityGames(storage);
   c.collapsedActivityYears = loadCollapsedActivityYears(storage);
+  c.mobileUserExpandedYears = loadExpandedActivityYears(storage);
 }
 
 export function persistActivityCollapseStateFn(c: any): void {
-  persistActivityCollapseState(
-    typeof localStorage !== 'undefined' ? localStorage : undefined,
-    c.collapsedActivityGames,
-    c.collapsedActivityYears
-  );
+  const storage = typeof localStorage !== 'undefined' ? localStorage : undefined;
+  persistActivityCollapseState(storage, c.collapsedActivityGames, c.collapsedActivityYears);
+  persistExpandedActivityYears(storage, c.mobileUserExpandedYears || new Set());
 }
 
 export function loadActivitiesViewPreferencesFn(c: any): void {

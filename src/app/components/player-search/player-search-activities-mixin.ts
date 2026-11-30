@@ -35,7 +35,7 @@ import {
   collapseAllActivityYears as collapseAllActivityYearsFn,
   expandAllActivityYears as expandAllActivityYearsFn,
 } from './player-search-activities-view';
-import { hasStoredCollapsedActivityYears } from '../../utils/activities-view-prefs';
+import { syncMobileCollapsedYears } from '../../utils/activities-view-prefs';
 import { summarizeActivityYearHeading } from '../../utils/today-card';
 import { PlayerSearchBreakdownMixin } from './player-search-breakdown-mixin';
 
@@ -152,51 +152,30 @@ export abstract class PlayerSearchActivitiesMixin extends PlayerSearchBreakdownM
   }
 
   /**
-   * Phase 2: at ≤1024px with no stored years preference, collapse all years once
-   * after year keys exist. Desktop empty-storage default stays expanded.
-   * If this session applied the default, newly arrived year keys stay collapsed
-   * unless the user explicitly expanded them.
+   * Phase 2/3: at ≤1024px, years the user has not explicitly expanded stay collapsed —
+   * including later visits and other dates. Desktop empty-storage default stays expanded.
    */
   maybeApplyMobileDefaultYearCollapse(): void {
     if (typeof window === 'undefined') return;
     const narrow =
       typeof matchMedia === 'function' && matchMedia('(max-width: 1024px)').matches;
     if (!narrow) return;
-    const storage = typeof localStorage !== 'undefined' ? localStorage : undefined;
-    const hasStored = hasStoredCollapsedActivityYears(storage);
     const keys = this.collectActivityYearKeys();
-
-    if (hasStored && !this.mobileAppliedDefaultCollapse) {
-      // Prior user preference — honor as-is.
-      this.mobileDefaultYearCollapseDone = true;
-      return;
-    }
-
     if (!keys.length) return;
-
-    if (!hasStored) {
-      this.collapseAllActivityYears();
-      this.mobileAppliedDefaultCollapse = true;
-      this.mobileDefaultYearCollapseDone = true;
-      return;
+    if (!this.mobileUserExpandedYears) {
+      this.mobileUserExpandedYears = new Set();
     }
-
-    // Default collapse already wrote the key; fold any late-arriving year keys.
-    if (this.mobileAppliedDefaultCollapse) {
-      let added = false;
-      for (const key of keys) {
-        if (this.collapsedActivityYears.has(key)) continue;
-        if (this.mobileUserExpandedYears.has(key)) continue;
-        this.collapsedActivityYears.add(key);
-        added = true;
-      }
-      if (added) {
-        this.collapsedActivityYears = new Set(this.collapsedActivityYears);
-        this.persistActivityCollapseState();
-        this.refreshActivitiesTabView?.();
-      }
-      this.mobileDefaultYearCollapseDone = true;
-    }
+    const { collapsed, changed } = syncMobileCollapsedYears({
+      yearKeys: keys,
+      collapsed: this.collapsedActivityYears || new Set(),
+      userExpanded: this.mobileUserExpandedYears,
+    });
+    this.mobileAppliedDefaultCollapse = true;
+    this.mobileDefaultYearCollapseDone = true;
+    if (!changed) return;
+    this.collapsedActivityYears = collapsed;
+    this.persistActivityCollapseState();
+    this.refreshActivitiesTabView?.();
   }
 
   /** Year / season / count / type line for collapsed On This Day headings. */

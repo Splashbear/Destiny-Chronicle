@@ -112,7 +112,15 @@
         <div class="dc-dossier-hdr__row1">
           <div class="dc-dossier-hdr__badge" aria-hidden="true"></div>
           <div class="dc-dossier-hdr__title">
-            <h1>{{ dossierHeaderTitle }}</h1>
+            <button type="button"
+                    class="dc-dossier-hdr__name-btn"
+                    (click)="toggleMobileAccountMenu()"
+                    [attr.aria-expanded]="mobileAccountMenuOpen"
+                    aria-controls="dc-mobile-account-menu"
+                    [attr.aria-label]="'Account menu, ' + dossierHeaderTitle + '. Full account cards, Decrypt another, and Favorites are here.'">
+              <h1>{{ dossierHeaderTitle }}</h1>
+              <span class="dc-dossier-hdr__name-caret" aria-hidden="true">▾</span>
+            </button>
             <div class="dc-dossier-hdr__label">{{ dossierHeaderSubtitle }}</div>
             <button type="button"
                     class="dc-dossier-hdr__career-line"
@@ -124,15 +132,92 @@
             </button>
           </div>
           <button type="button"
-                  class="dc-dossier-hdr__chip dc-dossier-hdr__chip-add"
+                  class="dc-dossier-hdr__chip dc-dossier-hdr__chip-add dc-desktop-only-action"
                   (click)="searchPanelExpanded ? collapseSearchPanel() : expandSearchPanel()">
             {{ searchPanelExpanded ? 'Close search' : '+ Decrypt another' }}
           </button>
           <button type="button"
                   (click)="openFavoritesModal()"
-                  class="chronicle-toolbar-btn chronicle-toolbar-btn--primary text-xs px-3 py-1.5 shrink-0">
+                  class="chronicle-toolbar-btn chronicle-toolbar-btn--primary text-xs px-3 py-1.5 shrink-0 dc-desktop-only-action">
             ★ Favorites
           </button>
+        </div>
+
+        <!-- Phase 3: sticky date + account chips (≤1024px) -->
+        <div class="dc-mobile-sticky-chrome"
+             (touchstart)="onMobileDaySwipeStart($event, false)"
+             (touchend)="onMobileDaySwipeEnd($event)">
+          <div class="dc-mobile-datebar" role="group" aria-label="Choose a date">
+            <button type="button"
+                    class="dc-mobile-datebar__nav"
+                    (click)="nudgeHeaderDate(-1)"
+                    aria-label="Previous day">‹</button>
+            <label class="dc-mobile-datebar__date">
+              <span>{{ formatSelectedDateLabel() }}</span>
+              <input type="date"
+                     class="dc-mobile-datebar__input"
+                     [value]="mobileDateInputValue"
+                     (change)="onMobileDateInputChange($any($event.target).value)"
+                     aria-label="Choose a date" />
+            </label>
+            <button type="button"
+                    class="dc-mobile-datebar__nav"
+                    (click)="nudgeHeaderDate(1)"
+                    aria-label="Next day">›</button>
+            <button type="button"
+                    class="dc-mobile-datebar__today"
+                    (click)="goHeaderToday()">Today</button>
+          </div>
+          <div class="dc-mobile-acct-chips"
+               role="toolbar"
+               aria-label="Filter by account. All is selected when no chip is pressed."
+               (touchstart)="onMobileDaySwipeStart($event, true)"
+               (touchend)="$event.stopPropagation()">
+            <button type="button"
+                    class="dc-mobile-acct-chip"
+                    [class.is-on]="isMobileAllAccountsSelected"
+                    [attr.aria-pressed]="isMobileAllAccountsSelected"
+                    (click)="clearMobileAccountFilter()">All</button>
+            <button *ngFor="let plat of perPlatformStats"
+                    type="button"
+                    class="dc-mobile-acct-chip"
+                    [class.is-on]="isMobileAccountChipSelected(plat.accountKey)"
+                    [attr.aria-pressed]="isMobileAccountChipSelected(plat.accountKey)"
+                    (click)="onMobileAccountChipTap(plat.accountKey)">
+              {{ mobileAccountChipLabel(plat) }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Phase 3: account menu (cards + Decrypt + Favorites) -->
+        <div *ngIf="mobileAccountMenuOpen"
+             id="dc-mobile-account-menu"
+             class="dc-mobile-account-menu"
+             role="dialog"
+             aria-label="Account menu">
+          <div class="dc-mobile-account-menu__actions">
+            <button type="button"
+                    class="dc-dossier-hdr__chip dc-dossier-hdr__chip-add"
+                    (click)="searchPanelExpanded ? collapseSearchPanel() : expandSearchPanel(); closeMobileAccountMenu()">
+              {{ searchPanelExpanded ? 'Close search' : '+ Decrypt another' }}
+            </button>
+            <button type="button"
+                    (click)="openFavoritesModal(); closeMobileAccountMenu()"
+                    class="chronicle-toolbar-btn chronicle-toolbar-btn--primary text-xs px-3 py-1.5">
+              ★ Favorites
+            </button>
+            <button type="button"
+                    class="dc-mobile-account-menu__close"
+                    (click)="closeMobileAccountMenu()"
+                    aria-label="Close account menu">Close</button>
+          </div>
+          <p class="dc-dossier-hdr__accounts-hint">Tap a card to filter the whole dossier. Tap again to include it again. No selection = all accounts.</p>
+          <app-account-card-grid
+            [perPlatformStats]="perPlatformStats"
+            [selectedAccountKeys]="selectedAccountKeysForActivities"
+            [statsPending]="accountStatsPending"
+            (accountKeyToggle)="onSiteAccountCardToggle($event)">
+          </app-account-card-grid>
         </div>
 
         <div id="dc-mobile-career-panel"
@@ -215,7 +300,7 @@
                [class.is-open]="onThisDayExpanded"
                data-dc-engram-target="date">
             <div class="dc-dossier-hdr__otd-top">
-              <div *ngIf="dbReady" class="dc-dossier-hdr__date">
+              <div *ngIf="dbReady" class="dc-dossier-hdr__date dc-desktop-date-controls">
                 <button type="button" (click)="nudgeHeaderDate(-1)" aria-label="Previous day">‹</button>
                 <app-date-picker [selectedMonth]="selectedMonth"
                                  [selectedDay]="selectedDay"
@@ -258,24 +343,14 @@
           </div>
         </div>
 
-        <div class="dc-dossier-hdr__accounts"
-             [class.is-expanded]="mobileAccountsExpanded">
-          <button type="button"
-                  class="dc-dossier-hdr__accounts-toggle"
-                  (click)="toggleMobileAccountsExpanded()"
-                  [attr.aria-expanded]="mobileAccountsExpanded"
-                  aria-controls="dc-mobile-accounts-body">
-            Accounts
-          </button>
-          <div id="dc-mobile-accounts-body" class="dc-dossier-hdr__accounts-body">
-            <p class="dc-dossier-hdr__accounts-hint">Click a card to filter the whole dossier. Click again to include it again. No selection = all accounts.</p>
-            <app-account-card-grid
-              [perPlatformStats]="perPlatformStats"
-              [selectedAccountKeys]="selectedAccountKeysForActivities"
-              [statsPending]="accountStatsPending"
-              (accountKeyToggle)="onSiteAccountCardToggle($event)">
-            </app-account-card-grid>
-          </div>
+        <div class="dc-dossier-hdr__accounts dc-desktop-accounts">
+          <p class="dc-dossier-hdr__accounts-hint">Click a card to filter the whole dossier. Click again to include it again. No selection = all accounts.</p>
+          <app-account-card-grid
+            [perPlatformStats]="perPlatformStats"
+            [selectedAccountKeys]="selectedAccountKeysForActivities"
+            [statsPending]="accountStatsPending"
+            (accountKeyToggle)="onSiteAccountCardToggle($event)">
+          </app-account-card-grid>
         </div>
 
         <div *ngIf="searchPanelExpanded" class="dc-dossier-hdr__search">
@@ -332,7 +407,7 @@
           <div *ngIf="errorMessage" class="mt-2 text-sm text-red-400">{{ errorMessage }}</div>
         </div>
 
-        <div class="dc-dossier-hdr__tabs" id="dc-tab-panel-top">
+        <div class="dc-dossier-hdr__tabs dc-desktop-tab-nav" id="dc-tab-panel-top">
           <nav class="destiny-tab-nav md:gap-1 w-full" role="tablist" aria-label="Activity views"
                data-dc-engram-target="tabs">
             <button
@@ -488,7 +563,9 @@
       </div>
 
       <div class="dc-flow-main flex-1 min-w-0 w-full"
-           data-dc-engram-target="main">
+           data-dc-engram-target="main"
+           (touchstart)="onMobileDaySwipeStart($event, false)"
+           (touchend)="onMobileDaySwipeEnd($event)">
         <div *ngIf="(pgcrPrefetchProgress$ | async) as prefetch" class="mb-3">
           <div *ngIf="prefetch.inProgress"
                class="destiny-surface-panel text-center text-slate-400 py-3 px-4 flex flex-col sm:flex-row items-center justify-center gap-2">
@@ -571,6 +648,57 @@
             <p class="text-sm text-slate-400">{{ uiI18n.t('playedWith.d2Only') }}</p>
           }
         </div>
+      </div>
+
+      <!-- Phase 4 bottom tab bar (included with Phase 3 for first-screen space) -->
+      <nav class="dc-mobile-tabbar" role="tablist" aria-label="Activity views">
+        <button type="button"
+                role="tab"
+                class="dc-mobile-tabbar__btn"
+                [attr.aria-selected]="activeTab === 'activities'"
+                (click)="onMobileBottomTab('activities')">
+          <span class="dc-mobile-tabbar__icon" aria-hidden="true">📊</span>
+          <span>Today</span>
+        </button>
+        <button type="button"
+                role="tab"
+                class="dc-mobile-tabbar__btn"
+                [attr.aria-selected]="activeTab === 'firsts'"
+                (click)="onMobileBottomTab('firsts')">
+          <span class="dc-mobile-tabbar__icon" aria-hidden="true">🏆</span>
+          <span>Firsts</span>
+        </button>
+        <button type="button"
+                role="tab"
+                class="dc-mobile-tabbar__btn"
+                [attr.aria-selected]="activeTab === 'breakdown'"
+                (click)="onMobileBottomTab('breakdown')">
+          <span class="dc-mobile-tabbar__icon" aria-hidden="true">📋</span>
+          <span>Breakdown</span>
+        </button>
+        <button type="button"
+                role="tab"
+                class="dc-mobile-tabbar__btn"
+                [attr.aria-selected]="activeTab === 'titles'"
+                (click)="onMobileBottomTab('titles')">
+          <span class="dc-mobile-tabbar__icon" aria-hidden="true">🎖️</span>
+          <span>Titles</span>
+        </button>
+        <button type="button"
+                role="tab"
+                class="dc-mobile-tabbar__btn"
+                [attr.aria-selected]="mobileMoreOpen || activeTab === 'accomplishments' || activeTab === 'heatmap' || activeTab === 'playedWith'"
+                (click)="toggleMobileMore()"
+                [attr.aria-expanded]="mobileMoreOpen">
+          <span class="dc-mobile-tabbar__icon" aria-hidden="true">⋯</span>
+          <span>More</span>
+        </button>
+      </nav>
+      <div *ngIf="mobileMoreOpen" class="dc-mobile-more" role="menu" aria-label="More views">
+        <button type="button" role="menuitem" (click)="onMobileMoreTab('accomplishments')">Accomplishments</button>
+        <button type="button" role="menuitem" (click)="onMobileMoreTab('heatmap')">Heatmap</button>
+        <button *ngIf="enablePlayedWith" type="button" role="menuitem" (click)="onMobileMoreTab('playedWith')">Played With</button>
+        <button type="button" class="dc-mobile-more__close" (click)="closeMobileMore()">Close</button>
       </div>
     </div>
   </div>

@@ -174,8 +174,8 @@
         </div>
         <div *ngIf="!text.enabled() && !ps.loadingActivities[ps.selectedDate] && (ps.groupedActivitiesByAccount && ps.groupedActivitiesByAccount.length > 0)"
              class="space-y-6 w-full min-w-0 activities-glass-view">
-          <!-- Total time on the selected date for all activities -->
-          <div class="destiny-surface-panel p-4 flex flex-wrap items-center justify-between gap-2">
+          <!-- Total time on the selected date for all activities (desktop; mobile today card already shows duration) -->
+          <div class="destiny-surface-panel p-4 flex flex-wrap items-center justify-between gap-2 dc-otd-desktop-toolbar">
             <span class="text-slate-300">Total time on the selected date for all activities ({{ ps.formatSelectedDateLabel() }})<span *ngIf="ps.hasAccountFilterForActivities" class="block text-xs text-[var(--destiny-gold)]/90 mt-1">Showing selected accounts only</span></span>
             <div class="flex flex-wrap items-center gap-2">
               <button type="button"
