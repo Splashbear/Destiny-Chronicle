@@ -1,0 +1,181 @@
+/**
+ * Tyra Karn narrator line library (TYRA_NARRATOR_SPEC).
+ * Prewritten templates only — fill with dossier numbers/names. No AI.
+ */
+
+export type TyraSlot =
+  | 'greeting'
+  | 'loading'
+  | 'today'
+  | 'tab-firsts'
+  | 'tab-breakdown'
+  | 'tab-titles'
+  | 'tab-played-with'
+  | 'button'
+  | 'misc';
+
+export interface TyraLineDef {
+  id: number;
+  slot: TyraSlot;
+  template: string;
+}
+
+/** About 30 lines from the spec. English first. */
+export const TYRA_LINES: readonly TyraLineDef[] = [
+  // Greeting / return (today card) — T1+
+  {
+    id: 1,
+    slot: 'greeting',
+    template:
+      '{name}. The records show {count} entries for this date across {years} years. The oldest is from {oldestYear}. Shall I open them?',
+  },
+  {
+    id: 2,
+    slot: 'greeting',
+    template: 'Welcome back, {name}. {count} records for {date}, spanning {years} years.',
+  },
+  {
+    id: 3,
+    slot: 'greeting',
+    template: 'Guardian. On file for {date}: {count} entries. Time in activities: {duration}.',
+  },
+  {
+    id: 4,
+    slot: 'greeting',
+    template: 'The archive is in order. {count} entries for this date. Your highlight: {featured}.',
+  },
+  {
+    id: 5,
+    slot: 'greeting',
+    template: 'Good morning, {name}. The day’s ledger is ready.',
+  },
+  {
+    id: 6,
+    slot: 'greeting',
+    template: 'Good evening, {name}. The records for {date} are on the table.',
+  },
+
+  // Loading / decrypt (engram) — T0
+  {
+    id: 7,
+    slot: 'loading',
+    template: 'Searching the archive for {name}…',
+  },
+  {
+    id: 8,
+    slot: 'loading',
+    template: 'Decrypting the records. {lit} of {total} Guardians on file.',
+  },
+  {
+    id: 9,
+    slot: 'loading',
+    template: 'Records found. {guardianCount} Guardians.',
+  },
+  {
+    id: 10,
+    slot: 'loading',
+    template: 'Assembling the dossier. Almost there.',
+  },
+  {
+    id: 11,
+    slot: 'loading',
+    template: 'The records are in order. Opening the ledger.',
+  },
+
+  // Today: normal / first / raid / empty — T1+
+  {
+    id: 12,
+    slot: 'today',
+    template: 'The records show {count} entries across {years} years. Time in activities: {duration}.',
+  },
+  {
+    id: 13,
+    slot: 'today',
+    template: 'A first is on file for this date: {firstActivity}, {firstYear}.',
+  },
+  {
+    id: 14,
+    slot: 'today',
+    template: 'A raid is on file for this date: {raidName} ({raidYear}).',
+  },
+  {
+    id: 15,
+    slot: 'today',
+    template: 'No records for this date, Guardian. Try the day before?',
+  },
+  {
+    id: 16,
+    slot: 'today',
+    template: 'The archive is silent for {date}. I can turn the page back one day.',
+  },
+
+  // Tab intros — T1+
+  {
+    id: 17,
+    slot: 'tab-firsts',
+    template: 'Firsts. Your first Destiny 2 record: {activity}, {date}.',
+  },
+  {
+    id: 18,
+    slot: 'tab-firsts',
+    template: 'Firsts. The earliest Destiny 1 record I have is {activity}, {date}.',
+  },
+  {
+    id: 19,
+    slot: 'tab-breakdown',
+    template: 'Breakdown. {hours} on record in activities, across {games} games.',
+  },
+  {
+    id: 20,
+    slot: 'tab-titles',
+    template: 'Titles. {owned} seals on file. Earn dates are not recorded.',
+  },
+  {
+    id: 21,
+    slot: 'tab-played-with',
+    template: 'Played With. In Destiny 2, the records name the Guardians who stood with you.',
+  },
+  {
+    id: 22,
+    slot: 'tab-played-with',
+    template: 'Played With. Across Destiny 1 and 2, these are the Guardians on file with you.',
+  },
+
+  // Buttons & misc
+  { id: 23, slot: 'button', template: 'Open {year}' },
+  { id: 24, slot: 'button', template: 'Show my firsts' },
+  { id: 25, slot: 'button', template: 'Surprise me' },
+  { id: 26, slot: 'button', template: 'Tell me something' },
+  { id: 27, slot: 'button', template: 'Try the day before' },
+  {
+    id: 28,
+    slot: 'misc',
+    template: 'I’ve told you what this session’s records support. Ask again another day.',
+  },
+  {
+    id: 29,
+    slot: 'loading',
+    template: '{name}. Four Guardians are on this dossier.',
+  },
+  {
+    id: 30,
+    slot: 'misc',
+    template: 'Shall I decrypt more?',
+  },
+] as const;
+
+export function tyraLineById(id: number): TyraLineDef | undefined {
+  return TYRA_LINES.find(l => l.id === id);
+}
+
+/** Fill `{placeholders}` from a vars map. Missing keys leave the token as-is. */
+export function fillTyraTemplate(
+  template: string,
+  vars: Record<string, string | number | undefined | null>
+): string {
+  return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (_m, key: string) => {
+    const v = vars[key];
+    if (v == null || v === '') return `{${key}}`;
+    return String(v);
+  });
+}

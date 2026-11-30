@@ -30,6 +30,7 @@
     [totalAccounts]="decryptLandingAccountTotal"
     [accountStatuses]="accountLoadingStatuses"
     [unzipping]="decryptLanding.phase() === 'unzipping'"
+    [dossierReady]="isDecryptDossierReady()"
     (skip)="onDecryptLandingSkip()"
     (unzipComplete)="onDecryptLandingUnzipComplete()">
   </dc-decrypt-landing>
