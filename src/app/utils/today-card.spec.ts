@@ -2,6 +2,7 @@ import {
   buildCareerCompactLine,
   compactCareerHoursLabel,
   pickTodayFeaturedMoment,
+  summarizeActivityYearHeading,
   summarizeTodayCard,
 } from './today-card';
 
@@ -41,12 +42,25 @@ describe('today-card helpers', () => {
     ).toBe('—');
     expect(
       buildCareerCompactLine({
-        hoursLabel: '—',
+        hoursLabel: '10h 00m',
         gamesLabel: '0',
-        sealsLabel: '—',
+        sealsLabel: '1',
         statsPending: false,
       })
-    ).toBe('—');
+    ).toBe('10h · — games · 1 seals');
+  });
+
+  it('summarizeActivityYearHeading counts and summarizes type groups', () => {
+    const meta = summarizeActivityYearHeading({
+      year: 2017,
+      typeGroups: [
+        { name: '1AU', activities: [{}] },
+        { name: 'Larceny', activities: [{}, {}, {}] },
+        { name: 'Other', activities: [{}, {}, {}, {}, {}] },
+      ],
+    });
+    expect(meta.count).toBe(9);
+    expect(meta.line).toBe('1AU · Larceny ×3');
   });
 
   it('summarizeTodayCard counts activities and years', () => {

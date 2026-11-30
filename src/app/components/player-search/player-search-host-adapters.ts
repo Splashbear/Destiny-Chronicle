@@ -281,6 +281,7 @@ export function build_asDateActivityGroupingHost(c: any) {
     getFilteredActivitiesForDate: () => c.filteredActivitiesForDate,
     setGroupedActivitiesByAccount: (groups: any) => {
       c.groupedActivitiesByAccount = groups as GameGroup[];
+      c.maybeApplyMobileDefaultYearCollapse?.();
     },
     clearFirstEverActivity: () => {
       c.firstEverActivity = undefined;

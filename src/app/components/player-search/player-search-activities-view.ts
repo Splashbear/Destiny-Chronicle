@@ -73,6 +73,7 @@ export function setActivitiesChronologicalSort(c: any, sort: any): void {
 export function collapseAllActivityYears(c: any): void {
   for (const key of c.collectActivityYearKeys()) {
     c.collapsedActivityYears.add(key);
+    c.mobileUserExpandedYears?.delete?.(key);
   }
   persistActivityCollapseStateFn(c);
   c.refreshActivitiesTabView();
@@ -81,6 +82,7 @@ export function collapseAllActivityYears(c: any): void {
 export function expandAllActivityYears(c: any): void {
   for (const key of c.collectActivityYearKeys()) {
     c.collapsedActivityYears.delete(key);
+    c.mobileUserExpandedYears?.add?.(key);
   }
   persistActivityCollapseStateFn(c);
   c.refreshActivitiesTabView();

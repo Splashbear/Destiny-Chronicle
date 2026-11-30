@@ -225,6 +225,12 @@ export abstract class PlayerSearchState {
   mobileAccountsExpanded = false;
   /** Today-card year chip last tapped (or null → newest year looks selected). */
   mobileFocusedActivityYear: { game: 'D1' | 'D2'; year: string } | null = null;
+  /** Phase 2: mobile default collapseAll applied once when years key is missing. */
+  mobileDefaultYearCollapseDone = false;
+  /** Phase 2: this session applied the mobile default collapse (not a prior user pref). */
+  mobileAppliedDefaultCollapse = false;
+  /** Phase 2: years the user explicitly expanded after the mobile default collapse. */
+  mobileUserExpandedYears = new Set<string>();
   /** Mobile date-row overflow for Share & Archive */
   showDateOverflow = false;
   /** Activity breakdown: counts per specific activity (e.g. per raid, per playlist). */

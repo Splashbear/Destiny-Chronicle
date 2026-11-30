@@ -147,7 +147,7 @@ export function compactCareerHoursLabel(activeLabel: string): string {
 
 /**
  * `5,993h · 21,275 games · 148 seals` — use — while still loading.
- * Never flashes `0 games` while stats are pending.
+ * Never flash bare `0 games` — treat 0 as not-ready until a real count arrives.
  */
 export function buildCareerCompactLine(input: {
   hoursLabel: string;
@@ -159,16 +159,33 @@ export function buildCareerCompactLine(input: {
   const hours = compactCareerHoursLabel(input.hoursLabel);
   let games = String(input.gamesLabel || '—').trim() || '—';
   let seals = String(input.sealsLabel || '—').trim() || '—';
-  // Mid-load: never flash "0 games" — show — until stats settle.
-  if (input.statsPending) {
-    games = '—';
-    if (hours === '—') seals = seals === '0' ? '—' : seals;
-  } else if (games === '0' && hours === '—') {
+  // Bare 0 is never a settled career total for this line — show — instead.
+  if (input.statsPending || games === '0') {
     games = '—';
   }
-  if (hours === '—' && games === '—' && (seals === '—' || seals === '0') && input.statsPending) {
-    return '—';
+  if (input.statsPending && hours === '—' && seals === '0') {
+    seals = '—';
   }
   if (hours === '—' && games === '—' && seals === '—') return '—';
   return `${hours} · ${games} games · ${seals} seals`;
+}
+
+/** Count + one-line activity summary for a collapsed On This Day year heading. */
+export function summarizeActivityYearHeading(yearGroup: {
+  year?: number | string;
+  typeGroups?: Array<{ name?: string; activities?: any[] }>;
+}): { count: number; line: string } {
+  let count = 0;
+  const parts: string[] = [];
+  for (const tg of yearGroup?.typeGroups || []) {
+    const n = tg.activities?.length || 0;
+    if (!n) continue;
+    count += n;
+    const label = String(tg.name || '').trim() || 'Activity';
+    parts.push(n > 1 ? `${label} ×${n}` : label);
+  }
+  return {
+    count,
+    line: parts.slice(0, 2).join(' · ') || '—',
+  };
 }

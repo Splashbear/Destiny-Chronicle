@@ -248,9 +248,17 @@
                         (click)="ps.toggleActivityYearCollapsed('D2', yearGroup.year)"
                         [attr.aria-expanded]="!ps.isActivityYearCollapsed('D2', yearGroup.year)"
                         [attr.aria-label]="(ps.isActivityYearCollapsed('D2', yearGroup.year) ? ps.uiI18n.t('activities.expand') : ps.uiI18n.t('activities.collapse')) + ' ' + yearGroup.year">
-                  <span class="activity-year-label text-2xl font-bold text-[var(--destiny-gold)] mr-3">{{ yearGroup.year }}</span>
-                  <span *ngIf="ps.getSeasonForYear('D2', yearGroup.year) as season" class="text-[#f0e6c8]/80 text-lg">({{ season }})</span>
-                  <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 ml-auto text-slate-400 group-hover:text-slate-200 flex-shrink-0 transition-transform"
+                  <ng-container *ngIf="ps.getActivityYearHeadingMeta('D2', yearGroup) as meta">
+                    <span class="activity-year-heading__main">
+                      <span class="activity-year-label text-2xl font-bold text-[var(--destiny-gold)] mr-3">{{ yearGroup.year }}</span>
+                      <span *ngIf="meta.season" class="activity-year-season text-[#f0e6c8]/80 text-lg">({{ meta.season }})</span>
+                    </span>
+                    <span *ngIf="ps.isActivityYearCollapsed('D2', yearGroup.year)"
+                          class="activity-year-heading__count">{{ meta.count }} activities</span>
+                    <span *ngIf="ps.isActivityYearCollapsed('D2', yearGroup.year)"
+                          class="activity-year-heading__sum">{{ meta.line }}</span>
+                  </ng-container>
+                  <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 ml-auto text-slate-400 group-hover:text-slate-200 flex-shrink-0 transition-transform activity-year-heading__chevron"
                        fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"
                        [class.-rotate-90]="ps.isActivityYearCollapsed('D2', yearGroup.year)">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
@@ -295,9 +303,17 @@
                         (click)="ps.toggleActivityYearCollapsed('D1', yearGroup.year)"
                         [attr.aria-expanded]="!ps.isActivityYearCollapsed('D1', yearGroup.year)"
                         [attr.aria-label]="(ps.isActivityYearCollapsed('D1', yearGroup.year) ? ps.uiI18n.t('activities.expand') : ps.uiI18n.t('activities.collapse')) + ' ' + yearGroup.year">
-                  <span class="activity-year-label text-2xl font-bold text-d1-silver mr-3">{{ yearGroup.year }}</span>
-                  <span *ngIf="ps.getSeasonForYear('D1', yearGroup.year) as season" class="text-slate-300/80 text-lg">({{ season }})</span>
-                  <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 ml-auto text-slate-400 group-hover:text-slate-200 flex-shrink-0 transition-transform"
+                  <ng-container *ngIf="ps.getActivityYearHeadingMeta('D1', yearGroup) as meta">
+                    <span class="activity-year-heading__main">
+                      <span class="activity-year-label text-2xl font-bold text-d1-silver mr-3">{{ yearGroup.year }}</span>
+                      <span *ngIf="meta.season" class="activity-year-season text-slate-300/80 text-lg">({{ meta.season }})</span>
+                    </span>
+                    <span *ngIf="ps.isActivityYearCollapsed('D1', yearGroup.year)"
+                          class="activity-year-heading__count">{{ meta.count }} activities</span>
+                    <span *ngIf="ps.isActivityYearCollapsed('D1', yearGroup.year)"
+                          class="activity-year-heading__sum">{{ meta.line }}</span>
+                  </ng-container>
+                  <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 ml-auto text-slate-400 group-hover:text-slate-200 flex-shrink-0 transition-transform activity-year-heading__chevron"
                        fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"
                        [class.-rotate-90]="ps.isActivityYearCollapsed('D1', yearGroup.year)">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
