@@ -20,6 +20,7 @@ export class DecryptLandingService {
   /**
    * This Decrypt used the bronze theater — keep the legacy loading strip hidden
    * for the rest of the load even after the overlay unzips away.
+   * Cleared on early skip so the strip can take over while data is still loading.
    */
   readonly ownsLoad = signal(false);
 
@@ -31,6 +32,18 @@ export class DecryptLandingService {
   prefersReducedMotion(): boolean {
     if (typeof window === 'undefined' || !window.matchMedia) return false;
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  /**
+   * Same viewport rule as `engram-3d` (phones / coarse tablets / reduced motion → 2D).
+   * When false, `complete()` dismisses without entering the unzip phase.
+   */
+  uses3dEngram(): boolean {
+    if (typeof window === 'undefined' || !window.matchMedia) return true;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+    if (window.matchMedia('(max-width: 767px)').matches) return false;
+    if (window.matchMedia('(pointer: coarse) and (max-width: 1024px)').matches) return false;
+    return true;
   }
 
   private sessionFlag(key: string): boolean {
@@ -79,21 +92,28 @@ export class DecryptLandingService {
     }
   }
 
-  skip(): void {
+  /**
+   * Dismiss the theater for this session.
+   * Early skip (`dataReady: false`) clears `ownsLoad` so the legacy progress strip
+   * can show until the load finishes. Skip-after-ready keeps `ownsLoad` true.
+   */
+  skip(opts?: { dataReady?: boolean }): void {
     this.setSessionFlag(SESSION_SKIP_KEY);
     this.dismissWithMaterialize();
+    if (!opts?.dataReady) {
+      this.ownsLoad.set(false);
+    }
   }
 
   /**
-   * Load finished — run facet unzip (unless reduced motion / already hidden),
-   * then materialize the hard-light dossier.
+   * Load finished — run facet unzip on 3D desktops, otherwise dismiss immediately
+   * (2D / phone / reduced motion — no one-frame unzip flash).
    */
   complete(): void {
     if (!this.visible()) return;
-    if (this.prefersReducedMotion() || this.phase() === 'unzipping') {
-      if (this.phase() !== 'unzipping') {
-        this.dismissWithMaterialize();
-      }
+    if (this.phase() === 'unzipping') return;
+    if (this.prefersReducedMotion() || !this.uses3dEngram()) {
+      this.dismissWithMaterialize();
       return;
     }
     this.phase.set('unzipping');
@@ -114,12 +134,13 @@ export class DecryptLandingService {
   private dismissWithMaterialize(): void {
     this.visible.set(false);
     this.phase.set('done');
-    // Keep ownsLoad true so the legacy strip does not flash back mid-load.
+    // Keep ownsLoad true by default so the legacy strip does not flash after a ready handoff.
     this.materialize.set(true);
     if (this.materializeTimer) clearTimeout(this.materializeTimer);
     this.materializeTimer = setTimeout(() => {
       this.materialize.set(false);
       this.materializeTimer = null;
-    }, 320);
+      // ≤300ms so the post-dismiss fade never blocks interaction (MOBILE_UX Phase 0).
+    }, 280);
   }
 }

@@ -7,11 +7,15 @@ import {
   HostListener,
   Input,
   OnChanges,
+  OnDestroy,
+  OnInit,
   Output,
   SimpleChanges,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Engram3dComponent, EngramUnzipTarget } from '../engram-3d/engram-3d.component';
+
+const BODY_LOCK_CLASS = 'dc-engram-gate-open';
 
 /**
  * Bronze engram gate: sealed idle → open search panel → load progress on seams →
@@ -28,7 +32,8 @@ import { Engram3dComponent, EngramUnzipTarget } from '../engram-3d/engram-3d.com
          [class.dc-engram-gate--unzip]="unzipping"
          role="dialog"
          aria-modal="true"
-         aria-labelledby="dc-engram-cap">
+         aria-labelledby="dc-engram-cap"
+         (click)="onGateClick($event)">
       <div class="dc-engram-gate__stars" aria-hidden="true"></div>
 
       <div class="dc-engram-gate__stage" [class.dc-engram-gate__stage--unzip]="unzipping">
@@ -60,7 +65,7 @@ import { Engram3dComponent, EngramUnzipTarget } from '../engram-3d/engram-3d.com
                 [class.dc-engram-gate__accounts--on]="line.done"
                 [class.dc-engram-gate__accounts--err]="line.error">
               <s></s>
-              <span>{{ line.label }}</span>
+              <span class="dc-engram-gate__accounts-label">{{ line.label }}</span>
               <b>{{ line.detail }}</b>
             </li>
           </ul>
@@ -75,7 +80,8 @@ import { Engram3dComponent, EngramUnzipTarget } from '../engram-3d/engram-3d.com
       <aside class="dc-engram-gate__panel"
              *ngIf="mode === 'idle'"
              [class.dc-engram-gate__panel--open]="searchOpen"
-             aria-label="Decrypt user data">
+             aria-label="Decrypt user data"
+             (click)="$event.stopPropagation()">
         <div class="dc-engram-gate__panel-inner">
           <h4 class="dc-engram-gate__panel-title">Decrypt user data</h4>
           <input type="text"
@@ -83,7 +89,7 @@ import { Engram3dComponent, EngramUnzipTarget } from '../engram-3d/engram-3d.com
                  [ngModel]="searchUsername"
                  (ngModelChange)="searchUsernameChange.emit($event)"
                  (keydown.enter)="onSearchEnter($event)"
-                 placeholder="Type a name, Enter to save · e.g. Splashbear#1078"
+                 placeholder="Name#1234 · e.g. Splashbear#1078"
                  autocomplete="off"
                  autocorrect="off"
                  autocapitalize="off"
@@ -121,7 +127,7 @@ import { Engram3dComponent, EngramUnzipTarget } from '../engram-3d/engram-3d.com
 
       <button type="button"
               class="dc-engram-gate__skip"
-              (click)="skip.emit()"
+              (click)="onSkipClick($event)"
               *ngIf="mode === 'loading' || unzipping">
         Skip ›
       </button>
@@ -132,6 +138,17 @@ import { Engram3dComponent, EngramUnzipTarget } from '../engram-3d/engram-3d.com
       position: fixed;
       inset: 0;
       z-index: 90;
+      box-sizing: border-box;
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
+      max-height: 100vh;
+      max-height: 100dvh;
+      padding:
+        env(safe-area-inset-top, 0px)
+        env(safe-area-inset-right, 0px)
+        env(safe-area-inset-bottom, 0px)
+        env(safe-area-inset-left, 0px);
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -143,7 +160,10 @@ import { Engram3dComponent, EngramUnzipTarget } from '../engram-3d/engram-3d.com
         #08090a;
       color: #e8e2d0;
       overflow: hidden;
+      overscroll-behavior: none;
+      touch-action: manipulation;
     }
+    /* Pass clicks through to the dossier during 3D unzip; Skip stays tappable. */
     .dc-engram-gate--unzip {
       background: #08090aee;
       pointer-events: none;
@@ -172,6 +192,8 @@ import { Engram3dComponent, EngramUnzipTarget } from '../engram-3d/engram-3d.com
       align-items: center;
       padding: 1.5rem;
       max-width: 100%;
+      min-height: 0;
+      flex: 0 1 auto;
       transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
     }
     .dc-engram-gate__stage--unzip {
@@ -195,11 +217,17 @@ import { Engram3dComponent, EngramUnzipTarget } from '../engram-3d/engram-3d.com
     }
     .dc-engram-gate__accounts li {
       display: grid;
-      grid-template-columns: 12px 1fr auto;
+      grid-template-columns: 12px minmax(0, 1fr) auto;
       gap: 0.5rem;
       align-items: center;
       padding: 0.3rem 0;
       border-bottom: 1px solid #2a2618;
+    }
+    .dc-engram-gate__accounts-label {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .dc-engram-gate__accounts s {
       width: 10px;
@@ -223,6 +251,7 @@ import { Engram3dComponent, EngramUnzipTarget } from '../engram-3d/engram-3d.com
       font-weight: normal;
       color: #6b5a48;
       font-size: 0.65rem;
+      white-space: nowrap;
     }
     .dc-engram-gate__accounts--on b {
       color: #8fbf84;
@@ -297,7 +326,8 @@ import { Engram3dComponent, EngramUnzipTarget } from '../engram-3d/engram-3d.com
       border: 1px solid #c9a22788;
       color: #fff3c4;
       padding: 0.6rem 0.7rem;
-      font-size: 0.95rem;
+      /* ≥16px so iOS does not zoom the page on focus (MOBILE_UX Phase 0). */
+      font-size: 16px;
       outline: none;
     }
     .dc-engram-gate__input:focus {
@@ -355,6 +385,7 @@ import { Engram3dComponent, EngramUnzipTarget } from '../engram-3d/engram-3d.com
       text-transform: uppercase;
       font-size: 0.75rem;
       padding: 0.55rem 0.75rem;
+      min-height: 44px;
       clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
       cursor: pointer;
     }
@@ -372,6 +403,7 @@ import { Engram3dComponent, EngramUnzipTarget } from '../engram-3d/engram-3d.com
       font-size: 0.85rem;
       cursor: pointer;
       padding: 0.25rem;
+      min-height: 44px;
       text-align: center;
     }
     .dc-engram-gate__link:hover { color: #ffd56a; }
@@ -380,7 +412,7 @@ import { Engram3dComponent, EngramUnzipTarget } from '../engram-3d/engram-3d.com
     }
     .dc-engram-gate__tap-hint {
       position: absolute;
-      bottom: 18%;
+      bottom: max(18%, calc(env(safe-area-inset-bottom, 0px) + 4.5rem));
       left: 0;
       right: 0;
       z-index: 1;
@@ -397,41 +429,104 @@ import { Engram3dComponent, EngramUnzipTarget } from '../engram-3d/engram-3d.com
     }
     .dc-engram-gate__skip {
       position: absolute;
-      bottom: 1.5rem;
-      right: 1.75rem;
+      bottom: max(1.5rem, calc(env(safe-area-inset-bottom, 0px) + 8px));
+      right: max(1.75rem, calc(env(safe-area-inset-right, 0px) + 8px));
       z-index: 3;
       color: #a89b78;
       font-size: 0.8125rem;
       border: 1px solid #2a2618;
-      background: transparent;
+      background: #08090acc;
       padding: 0.4rem 0.75rem;
+      min-width: 44px;
+      min-height: 44px;
       border-radius: 4px;
       cursor: pointer;
+      pointer-events: auto;
     }
     .dc-engram-gate__skip:hover {
       color: #fff3c4;
       border-color: #c9a22788;
     }
-    @media (max-width: 720px) {
+    @media (prefers-reduced-motion: reduce) {
+      .dc-engram-gate__stage,
+      .dc-engram-gate__panel,
+      .dc-engram-gate__tap-hint,
+      .dc-engram-gate__ring i {
+        transition: none;
+      }
+    }
+    /* Phone / narrow: stack stage + panel so the open search does not cover the caption.
+       767px matches engram-3d's 2D cutoff and isPhoneViewport(). */
+    @media (max-width: 767px) {
+      .dc-engram-gate {
+        justify-content: flex-start;
+        padding-top: max(0.75rem, env(safe-area-inset-top, 0px));
+        padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+      }
+      .dc-engram-gate--open {
+        justify-content: space-between;
+      }
       .dc-engram-gate--open .dc-engram-gate__stage {
-        transform: translateY(-4rem);
+        transform: none;
+        padding: 0.75rem 1rem 0.35rem;
+        flex: 0 1 auto;
+      }
+      .dc-engram-gate__cap {
+        margin-top: 0.75rem;
+        letter-spacing: 0.1em;
+        font-size: clamp(0.8rem, 3.6vw, 1rem);
+      }
+      .dc-engram-gate__sub {
+        font-size: 0.75rem;
+        padding: 0 0.5rem;
       }
       .dc-engram-gate__panel {
-        left: 50%;
+        position: relative;
+        left: auto;
         top: auto;
-        bottom: 1.25rem;
-        transform: translateX(-50%);
-        height: auto;
-        max-height: 42vh;
+        bottom: auto;
+        transform: none;
+        width: 0;
+        height: 0;
+        max-height: none;
+        margin: 0 auto;
+        flex: 0 0 auto;
+        align-self: center;
       }
       .dc-engram-gate__panel--open {
-        width: min(380px, 92vw);
+        width: min(380px, calc(100vw - 1.5rem));
+        height: auto;
+        /* Gate already pads safe-area-inset-bottom — do not double-count. */
+        margin-bottom: 0.5rem;
+      }
+      .dc-engram-gate__panel-inner {
+        width: min(380px, calc(100vw - 1.5rem));
+        padding: 0.85rem 1rem;
+      }
+      .dc-engram-gate__panel-help {
+        display: none;
+      }
+      .dc-engram-gate__tap-hint {
+        bottom: max(1.25rem, calc(env(safe-area-inset-bottom, 0px) + 0.75rem));
+      }
+    }
+    @media (max-width: 767px) and (max-height: 700px) {
+      .dc-engram-gate__accounts {
+        margin-top: 0.5rem;
+        font-size: 0.68rem;
+        width: min(22rem, 94vw);
+      }
+      .dc-engram-gate__accounts li {
+        padding: 0.2rem 0;
+      }
+      .dc-engram-gate__ring {
+        margin-top: 0.65rem;
       }
     }
   `],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class DecryptLandingComponent implements OnChanges {
+export class DecryptLandingComponent implements OnInit, OnDestroy, OnChanges {
   /** idle = sealed gate + search panel; loading = seams light with real progress */
   @Input() mode: 'idle' | 'loading' = 'idle';
   @Input() progress = 0;
@@ -475,7 +570,17 @@ export class DecryptLandingComponent implements OnChanges {
   searchOpen = false;
   unzipTargets: EngramUnzipTarget[] = [];
 
+  private bodyLocked = false;
+
   constructor(private readonly cdr: ChangeDetectorRef) {}
+
+  ngOnInit(): void {
+    this.lockBodyScroll();
+  }
+
+  ngOnDestroy(): void {
+    this.unlockBodyScroll();
+  }
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['mode'] && this.mode === 'loading') {
@@ -519,9 +624,12 @@ export class DecryptLandingComponent implements OnChanges {
     if (this.mode === 'loading' && this.subline) return this.subline;
     const who = this.guardianLabel?.trim();
     if (who) return who;
-    return this.searchOpen
-      ? 'Same lookup as the site · multiple names supported'
-      : 'Drag to rotate · tap to open search';
+    if (this.searchOpen) {
+      return 'Same lookup as the site · multiple names supported';
+    }
+    // Phones already use the 2D fallback — no drag-to-rotate (MOBILE_UX Phase 0).
+    if (this.isPhoneViewport()) return 'Tap to open search';
+    return 'Drag to rotate · tap to open search';
   }
 
   get accountLines(): Array<{ label: string; detail: string; done: boolean; error: boolean }> {
@@ -529,7 +637,8 @@ export class DecryptLandingComponent implements OnChanges {
       const done = s.status === 'complete';
       const error = s.status === 'error';
       const found = !error && s.status !== 'fetching-profile';
-      const plat = s.platform ? ` · ${s.platform}` : '';
+      // Non-breaking spaces around · so the separator never wraps alone.
+      const plat = s.platform ? `\u00a0·\u00a0${s.platform}` : '';
       let detail = 'looking up…';
       if (done) detail = 'ready';
       else if (error) detail = 'error';
@@ -579,9 +688,45 @@ export class DecryptLandingComponent implements OnChanges {
     this.unzipComplete.emit();
   }
 
+  /**
+   * Loading only: tap the backdrop to dismiss.
+   * During unzip, the gate is pointer-events:none so dossier clicks pass through —
+   * do not call skip() (would set SESSION_SKIP_KEY). Escape / Skip button still work.
+   */
+  onGateClick(ev: MouseEvent): void {
+    if (this.mode !== 'loading' || this.unzipping) return;
+    const t = ev.target as HTMLElement | null;
+    if (t?.closest?.('.dc-engram-gate__skip')) return;
+    this.skip.emit();
+  }
+
+  onSkipClick(ev: MouseEvent): void {
+    ev.stopPropagation();
+    this.skip.emit();
+  }
+
   @HostListener('document:keydown.escape')
   onEscape(): void {
     if (this.mode === 'loading' || this.unzipping) this.skip.emit();
+  }
+
+  private isPhoneViewport(): boolean {
+    if (typeof window === 'undefined' || !window.matchMedia) return false;
+    return window.matchMedia('(max-width: 767px)').matches;
+  }
+
+  private lockBodyScroll(): void {
+    if (typeof document === 'undefined' || this.bodyLocked) return;
+    document.documentElement.classList.add(BODY_LOCK_CLASS);
+    document.body.classList.add(BODY_LOCK_CLASS);
+    this.bodyLocked = true;
+  }
+
+  private unlockBodyScroll(): void {
+    if (typeof document === 'undefined' || !this.bodyLocked) return;
+    document.documentElement.classList.remove(BODY_LOCK_CLASS);
+    document.body.classList.remove(BODY_LOCK_CLASS);
+    this.bodyLocked = false;
   }
 
   private collectTargets(): EngramUnzipTarget[] {
