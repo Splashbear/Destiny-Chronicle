@@ -335,3 +335,261 @@ body {
     display: none !important;
   }
 }
+
+/* ─── MOBILE_UX Phase 1: today card + demoted career/accounts (≤1024px) ─── */
+
+.dc-dossier-hdr__career-line,
+.dc-dossier-hdr__career-panel,
+.dc-today-card,
+.dc-breakdown-career {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  .dc-dossier-hdr__career-line {
+    display: block;
+    width: 100%;
+    margin-top: 0.35rem;
+    padding: 0.55rem 0.65rem;
+    min-height: 44px;
+    text-align: left;
+    font-size: 0.875rem;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    color: var(--destiny-gold, #e2a868);
+    background: rgba(0, 0, 0, 0.28);
+    border: 1px solid rgba(226, 168, 104, 0.28);
+    border-radius: 10px;
+    cursor: pointer;
+  }
+
+  .dc-dossier-hdr__career-panel {
+    display: block;
+    padding: 0.75rem 1.25rem;
+    border-bottom: 1px solid rgba(201, 138, 75, 0.18);
+  }
+
+  .dc-dossier-hdr__stats-col {
+    display: none !important;
+  }
+
+  .dc-dossier-hdr__yrs {
+    display: none !important;
+  }
+
+  .dc-dossier-hdr__row2 {
+    grid-template-columns: 1fr;
+  }
+
+  /* Collapsed by default — still reachable (not display:none) */
+  .dc-dossier-hdr__accounts-toggle {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 44px;
+    padding: 0.5rem 0;
+    margin: 0 0 0.35rem;
+    text-align: left;
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--destiny-gold, #e2a868);
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid rgba(201, 138, 75, 0.18);
+    cursor: pointer;
+  }
+
+  .dc-dossier-hdr__accounts:not(.is-expanded) .dc-dossier-hdr__accounts-body {
+    display: none;
+  }
+
+  .dc-dossier-hdr__accounts.is-expanded .dc-dossier-hdr__accounts-body {
+    display: block;
+  }
+
+  .dc-today-card {
+    display: block;
+    margin: 0 0 0.75rem;
+    padding: 10px 12px 8px;
+    background: linear-gradient(180deg, #1b1812 0%, #12131a 100%);
+    border: 1px solid rgba(226, 168, 104, 0.28);
+    border-radius: 14px;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+
+  .dc-today-card__kicker {
+    margin: 0 0 4px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--destiny-gold, #e2a868);
+  }
+
+  .dc-today-card__stats {
+    margin: 0 0 6px;
+    font-size: 16px;
+    font-weight: 650;
+    line-height: 1.3;
+    color: #e8e6e3;
+  }
+
+  .dc-today-card__stats em {
+    font-style: normal;
+    color: var(--destiny-gold, #e2a868);
+  }
+
+  .dc-today-card__feature {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    width: 100%;
+    text-align: left;
+    background: rgba(0, 0, 0, 0.28);
+    border: 1px solid rgba(226, 168, 104, 0.2);
+    border-radius: 10px;
+    padding: 6px;
+    min-height: 56px;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .dc-today-card__feature img {
+    width: 48px;
+    height: 48px;
+    object-fit: cover;
+    border-radius: 6px;
+    flex: none;
+  }
+
+  .dc-today-card__feature-lbl {
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--destiny-gold, #e2a868);
+    font-weight: 600;
+    margin: 0 0 2px;
+  }
+
+  .dc-today-card__feature-name {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 650;
+    line-height: 1.2;
+    color: #f5f2ea;
+  }
+
+  .dc-today-card__feature-detail {
+    margin: 2px 0 0;
+    font-size: 13px;
+    color: #a8a29a;
+  }
+
+  .dc-today-card__chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+  }
+
+  .dc-today-card__chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid rgba(226, 168, 104, 0.22);
+    background: #0d0f14;
+    color: #e8e6e3;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .dc-today-card__chip.is-on {
+    background: rgba(226, 168, 104, 0.18);
+    border-color: var(--destiny-gold, #e2a868);
+    color: var(--destiny-gold, #e2a868);
+  }
+
+  .dc-breakdown-career {
+    display: block;
+    margin-bottom: 0.75rem;
+    padding: 10px 12px;
+    background: linear-gradient(180deg, #1b1812 0%, #12131a 100%);
+    border: 1px solid rgba(226, 168, 104, 0.28);
+    border-radius: 14px;
+  }
+
+  .dc-breakdown-career__line {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    text-align: left;
+    font-size: 0.95rem;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    color: var(--destiny-gold, #e2a868);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    padding: 0.25rem 0;
+  }
+
+  .dc-breakdown-career__panel {
+    margin-top: 0.5rem;
+    padding-top: 0.65rem;
+    border-top: 1px solid rgba(226, 168, 104, 0.2);
+  }
+
+  .dc-breakdown-career__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem 1rem;
+  }
+
+  .dc-breakdown-career__classes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.25rem;
+    margin-top: 0.75rem;
+    padding-top: 0.65rem;
+    border-top: 1px solid rgba(226, 168, 104, 0.16);
+  }
+
+  .dc-breakdown-career__label {
+    display: block;
+    font-size: 0.7rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #a8a29a;
+    margin-bottom: 0.15rem;
+  }
+
+  .dc-breakdown-career__value {
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: var(--destiny-gold, #e2a868);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+  }
+
+  .dc-breakdown-career__value--sm {
+    font-size: 1.05rem;
+  }
+}
+
+@media (min-width: 1025px) {
+  .dc-dossier-hdr__accounts-toggle {
+    display: none !important;
+  }
+
+  .dc-dossier-hdr__accounts-body {
+    display: block !important;
+  }
+}
+

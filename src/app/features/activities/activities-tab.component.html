@@ -53,6 +53,40 @@
         </div>
 
         <!-- Headline stats + account cards live in the dossier header -->
+
+        <!-- Mobile Phase 1: today card leads On This Day -->
+        <section *ngIf="!text.enabled()"
+                 class="dc-today-card"
+                 aria-label="Today summary">
+          <p class="dc-today-card__kicker">On this day · {{ ps.formatSelectedDateLabel() }}</p>
+          <p class="dc-today-card__stats">
+            <em>{{ ps.loadingActivities[ps.selectedDate] || ps.profileLoadInProgress ? '—' : ps.todayCardSummary.activityCount }}</em> activities
+            · <em>{{ ps.loadingActivities[ps.selectedDate] || ps.profileLoadInProgress ? '—' : ps.todayCardSummary.yearCount }}</em> years
+            · <em>{{ ps.todayCardSummary.durationLabel }}</em>
+          </p>
+          <button *ngIf="ps.todayFeaturedMoment as feat"
+                  type="button"
+                  class="dc-today-card__feature"
+                  (click)="ps.scrollToActivityYear(feat.game, feat.year)">
+            <img *ngIf="feat.thumbUrl" [src]="feat.thumbUrl" alt="" width="48" height="48" />
+            <div class="dc-today-card__feature-body">
+              <div class="dc-today-card__feature-lbl">Featured · {{ feat.year }} {{ feat.kind | lowercase }}</div>
+              <div class="dc-today-card__feature-name">{{ feat.name }}</div>
+              <p *ngIf="feat.detail" class="dc-today-card__feature-detail">{{ feat.detail }}</p>
+            </div>
+          </button>
+          <div *ngIf="ps.headerOnThisDayYears.length"
+               class="dc-today-card__chips"
+               aria-label="Jump to year">
+            <button *ngFor="let card of ps.headerOnThisDayYears"
+                    type="button"
+                    class="dc-today-card__chip"
+                    [class.is-on]="ps.isTodayCardYearSelected(card.game, card.year)"
+                    (click)="ps.scrollToActivityYear(card.game, card.year)">
+              {{ card.year }}
+            </button>
+          </div>
+        </section>
         
         <!-- Anniversary Celebration Banner -->
         <app-anniversary-celebration-banner
@@ -204,8 +238,11 @@
               </svg>
             </button>
             <div *ngIf="!ps.isActivityGameCollapsed('D2')">
-            <div *ngFor="let gameGroup of ps.getDisplayedAccountGroupsForGame('D2'); trackBy: ps.trackByAccountGroup" class="destiny-surface-panel p-4">
-              <div *ngFor="let yearGroup of gameGroup.yearGroups; trackBy: ps.trackByYearGroup" class="destiny-year-block mb-8 p-4">
+            <div *ngFor="let gameGroup of ps.getDisplayedAccountGroupsForGame('D2'); trackBy: ps.trackByAccountGroup; let gi = index" class="destiny-surface-panel p-4">
+              <div *ngFor="let yearGroup of gameGroup.yearGroups; trackBy: ps.trackByYearGroup; let yi = index"
+                   class="destiny-year-block mb-8 p-4"
+                   [attr.data-activity-year]="'D2-' + yearGroup.year"
+                   [attr.id]="'activity-year-D2-' + yearGroup.year + '-' + gi + '-' + yi">
                 <button type="button"
                         class="activity-collapse-toggle activity-year-heading flex items-center mb-4 w-full text-left group"
                         (click)="ps.toggleActivityYearCollapsed('D2', yearGroup.year)"
@@ -248,8 +285,11 @@
               </svg>
             </button>
             <div *ngIf="!ps.isActivityGameCollapsed('D1')">
-            <div *ngFor="let gameGroup of ps.getDisplayedAccountGroupsForGame('D1'); trackBy: ps.trackByAccountGroup" class="destiny-surface-panel p-4">
-              <div *ngFor="let yearGroup of gameGroup.yearGroups; trackBy: ps.trackByYearGroup" class="destiny-year-block mb-8 p-4">
+            <div *ngFor="let gameGroup of ps.getDisplayedAccountGroupsForGame('D1'); trackBy: ps.trackByAccountGroup; let gi = index" class="destiny-surface-panel p-4">
+              <div *ngFor="let yearGroup of gameGroup.yearGroups; trackBy: ps.trackByYearGroup; let yi = index"
+                   class="destiny-year-block mb-8 p-4"
+                   [attr.data-activity-year]="'D1-' + yearGroup.year"
+                   [attr.id]="'activity-year-D1-' + yearGroup.year + '-' + gi + '-' + yi">
                 <button type="button"
                         class="activity-collapse-toggle activity-year-heading flex items-center mb-4 w-full text-left group"
                         (click)="ps.toggleActivityYearCollapsed('D1', yearGroup.year)"

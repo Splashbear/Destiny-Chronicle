@@ -32,6 +32,43 @@
 <dc-empty-state *ngIf="ps.selectedPlayers.length === 0">
   Search for and select at least one profile to see activity counts.
 </dc-empty-state>
+<!-- Mobile Phase 1: career totals lead Breakdown -->
+<section *ngIf="ps.selectedPlayers.length > 0"
+         class="dc-breakdown-career"
+         aria-label="Career totals">
+  <button type="button"
+          class="dc-breakdown-career__line"
+          (click)="ps.toggleMobileCareerExpanded()"
+          [attr.aria-expanded]="ps.mobileCareerExpanded">
+    {{ ps.dossierCareerCompactLine }}
+  </button>
+  <div *ngIf="ps.mobileCareerExpanded" class="dc-breakdown-career__panel">
+    <div class="dc-breakdown-career__grid">
+      <div>
+        <span class="dc-breakdown-career__label">Active time</span>
+        <div class="dc-breakdown-career__value">{{ ps.dossierHeaderActiveTimeLabel }}</div>
+      </div>
+      <div>
+        <span class="dc-breakdown-career__label">Orbit &amp; social</span>
+        <div class="dc-breakdown-career__value">{{ ps.dossierHeaderSocialTimeLabel }}</div>
+      </div>
+      <div>
+        <span class="dc-breakdown-career__label">Activities</span>
+        <div class="dc-breakdown-career__value">{{ ps.dossierHeaderActivityCount }}</div>
+      </div>
+      <div>
+        <span class="dc-breakdown-career__label">Seals</span>
+        <div class="dc-breakdown-career__value">{{ ps.dossierHeaderSealCount }}</div>
+      </div>
+    </div>
+    <div class="dc-breakdown-career__classes" [attr.title]="ps.dossierHeaderClassTimesTitle">
+      <div *ngFor="let cls of ps.dossierHeaderClassTimes" class="dc-breakdown-career__class">
+        <span class="dc-breakdown-career__label">{{ cls.name }}</span>
+        <div class="dc-breakdown-career__value dc-breakdown-career__value--sm">{{ cls.label }}</div>
+      </div>
+    </div>
+  </div>
+</section>
 <div *ngIf="ps.selectedPlayers.length > 0 && ps.loadingActivityBreakdown" class="flex items-center justify-center gap-2 py-8 text-slate-400">
   <app-destiny-loader size="sm"></app-destiny-loader>
   <span>Loading activity breakdown…</span>
