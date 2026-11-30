@@ -718,7 +718,9 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
   }
 
   public onDecryptLandingSkip(): void {
-    this.decryptLanding.skip();
+    // Early skip → release ownsLoad so the progress strip can take over.
+    // Skip-after-ready keeps ownsLoad so the strip does not flash back.
+    this.decryptLanding.skip({ dataReady: this.isDecryptDossierReady() });
     this.cdr.markForCheck();
   }
 

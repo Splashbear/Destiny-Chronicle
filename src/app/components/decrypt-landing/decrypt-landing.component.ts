@@ -142,6 +142,7 @@ const BODY_LOCK_CLASS = 'dc-engram-gate-open';
       width: 100%;
       height: 100vh;
       height: 100dvh;
+      max-height: 100vh;
       max-height: 100dvh;
       padding:
         env(safe-area-inset-top, 0px)
@@ -162,11 +163,13 @@ const BODY_LOCK_CLASS = 'dc-engram-gate-open';
       overscroll-behavior: none;
       touch-action: manipulation;
     }
+    /* Pass clicks through to the dossier during 3D unzip; Skip stays tappable. */
     .dc-engram-gate--unzip {
       background: #08090aee;
-    }
-    .dc-engram-gate--unzip .dc-engram-gate__stage {
       pointer-events: none;
+    }
+    .dc-engram-gate--unzip .dc-engram-gate__skip {
+      pointer-events: auto;
     }
     .dc-engram-gate__stars {
       position: absolute;
@@ -452,8 +455,9 @@ const BODY_LOCK_CLASS = 'dc-engram-gate-open';
         transition: none;
       }
     }
-    /* Phone / narrow: stack stage + panel so the open search does not cover the caption. */
-    @media (max-width: 720px) {
+    /* Phone / narrow: stack stage + panel so the open search does not cover the caption.
+       767px matches engram-3d's 2D cutoff and isPhoneViewport(). */
+    @media (max-width: 767px) {
       .dc-engram-gate {
         justify-content: flex-start;
         padding-top: max(0.75rem, env(safe-area-inset-top, 0px));
@@ -492,7 +496,8 @@ const BODY_LOCK_CLASS = 'dc-engram-gate-open';
       .dc-engram-gate__panel--open {
         width: min(380px, calc(100vw - 1.5rem));
         height: auto;
-        margin-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+        /* Gate already pads safe-area-inset-bottom — do not double-count. */
+        margin-bottom: 0.5rem;
       }
       .dc-engram-gate__panel-inner {
         width: min(380px, calc(100vw - 1.5rem));
@@ -505,7 +510,7 @@ const BODY_LOCK_CLASS = 'dc-engram-gate-open';
         bottom: max(1.25rem, calc(env(safe-area-inset-bottom, 0px) + 0.75rem));
       }
     }
-    @media (max-width: 720px) and (max-height: 700px) {
+    @media (max-width: 767px) and (max-height: 700px) {
       .dc-engram-gate__accounts {
         margin-top: 0.5rem;
         font-size: 0.68rem;
@@ -683,9 +688,13 @@ export class DecryptLandingComponent implements OnInit, OnDestroy, OnChanges {
     this.unzipComplete.emit();
   }
 
-  /** Loading / unzip: tap the backdrop (or Skip / Escape) to dismiss. */
+  /**
+   * Loading only: tap the backdrop to dismiss.
+   * During unzip, the gate is pointer-events:none so dossier clicks pass through —
+   * do not call skip() (would set SESSION_SKIP_KEY). Escape / Skip button still work.
+   */
   onGateClick(ev: MouseEvent): void {
-    if (this.mode !== 'loading' && !this.unzipping) return;
+    if (this.mode !== 'loading' || this.unzipping) return;
     const t = ev.target as HTMLElement | null;
     if (t?.closest?.('.dc-engram-gate__skip')) return;
     this.skip.emit();

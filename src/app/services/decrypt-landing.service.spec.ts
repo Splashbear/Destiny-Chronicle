@@ -7,6 +7,7 @@ describe('DecryptLandingService', () => {
     sessionStorage.clear();
     svc = new DecryptLandingService();
     spyOn(svc, 'prefersReducedMotion').and.returnValue(false);
+    spyOn(svc, 'uses3dEngram').and.returnValue(true);
   });
 
   it('offers on a fresh search', () => {
@@ -39,6 +40,22 @@ describe('DecryptLandingService', () => {
     expect(svc.shouldOffer({ fromUrlRestore: false })).toBe(false);
   });
 
+  it('early skip releases ownsLoad so the progress strip can show', () => {
+    svc.offerIfEligible({ fromUrlRestore: false });
+    svc.skip({ dataReady: false });
+    expect(svc.visible()).toBe(false);
+    expect(svc.ownsLoad()).toBe(false);
+    expect(svc.shouldOffer({ fromUrlRestore: false })).toBe(false);
+  });
+
+  it('skip after ready keeps ownsLoad so the strip does not flash', () => {
+    svc.offerIfEligible({ fromUrlRestore: false });
+    svc.skip({ dataReady: true });
+    expect(svc.visible()).toBe(false);
+    expect(svc.ownsLoad()).toBe(true);
+    expect(svc.shouldOffer({ fromUrlRestore: false })).toBe(false);
+  });
+
   it('enters unzipping on complete then dismisses after finishUnzip', () => {
     svc.offerIfEligible({ fromUrlRestore: false });
     svc.complete();
@@ -48,6 +65,15 @@ describe('DecryptLandingService', () => {
     expect(svc.visible()).toBe(false);
     expect(svc.phase()).toBe('done');
     expect(svc.materialize()).toBe(true);
+  });
+
+  it('complete dismisses immediately when 3D engram is off', () => {
+    (svc.uses3dEngram as jasmine.Spy).and.returnValue(false);
+    svc.offerIfEligible({ fromUrlRestore: false });
+    svc.complete();
+    expect(svc.visible()).toBe(false);
+    expect(svc.phase()).toBe('done');
+    expect(svc.ownsLoad()).toBe(true);
   });
 
   it('skips unzip when reduced motion', () => {
