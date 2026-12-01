@@ -204,7 +204,7 @@
             <span class="breakdown-mobile-card__name">{{ row.baseName }}</span>
             <span class="breakdown-mobile-card__game">{{ row.game }}</span>
           </div>
-          <div *ngIf="row.variantName" class="breakdown-mobile-card__variant">{{ row.variantName }}</div>
+          <div class="breakdown-mobile-card__variant">{{ row.variantName || '—' }}</div>
           <dl class="breakdown-mobile-card__stats">
             <div>
               <dt>{{ ps.uiI18n.t('breakdown.lastActivityDate') }}</dt>

@@ -371,11 +371,15 @@
               <img [src]="ps.getPlatformIconUrl(activity.membershipType || 0)" class="w-4 h-4 platform-icon" alt="platform" />
               <img *ngIf="activity.characterClass as cls" [src]="ps.getClassIconUrl(cls)" class="w-4 h-4 shrink-0" [title]="cls" alt="class" />
             </div>
-            <span *ngIf="ps.selectedPlayers.length > 1" class="activity-row-name text-xs font-medium">{{ ps.getActivityDisplayName(activity) }}</span>
-            <span *ngIf="ps.selectedPlayers.length <= 1" class="activity-row-name activity-row-name--compact">
+            <!-- Phone/tablet: always activity + version. Desktop multi-account: player label (compact lines hidden ≥1025). -->
+            <span class="activity-row-name activity-row-name--compact">
               <span class="activity-row-line1">{{ typeGroup.name }}<span *ngIf="typeGroup.type"> / {{ typeGroup.type | titlecase }}</span></span>
-              <span class="activity-row-line2">{{ versionGroup.version }}</span>
+              <span class="activity-row-line2">
+                {{ versionGroup.version }}<span *ngIf="ps.selectedPlayers.length > 1"> · {{ ps.getActivityDisplayName(activity) }}</span>
+              </span>
             </span>
+            <span *ngIf="ps.selectedPlayers.length > 1"
+                  class="activity-row-name activity-row-name--desktop-player text-xs font-medium">{{ ps.getActivityDisplayName(activity) }}</span>
             <button type="button"
                     [attr.data-instance-id]="activity.activityDetails?.instanceId"
                     [attr.data-d1]="(activity.game || gameGroup.game) === 'D1' ? '1' : '0'"

@@ -20,10 +20,19 @@ body {
   display: none;
 }
 
-/* Desktop OTD rows: compact name acts as spacer only */
+/* Desktop OTD rows: compact name acts as spacer; player label shows when multi-account */
 .activity-row-name--compact .activity-row-line1,
 .activity-row-name--compact .activity-row-line2 {
   display: none;
+}
+
+.activity-row-name--desktop-player {
+  display: inline;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dc-date-more {
@@ -653,8 +662,8 @@ body {
     height: 44px !important;
     min-height: 44px !important;
     max-height: 44px !important;
-    /* Extra left pad so “Collapse” is not clipped by the panel edge */
-    padding: 0 10px 0 12px !important;
+    /* Inset so “Collapse” clears the gold panel edge (12px was still clipping the C) */
+    padding: 0 12px 0 18px !important;
     gap: 6px !important;
     overflow-x: auto;
     overflow-y: hidden;
@@ -668,6 +677,7 @@ body {
       gap: 6px !important;
       flex: 1 1 auto;
       min-width: max-content;
+      padding-left: 2px;
     }
 
     .activity-toolbar-btn,
@@ -681,6 +691,10 @@ body {
       white-space: nowrap;
       flex: none;
       box-sizing: border-box;
+    }
+
+    .activity-toolbar-btn:first-child {
+      margin-left: 2px;
     }
 
     .activity-view-segment {
@@ -770,19 +784,23 @@ body {
     padding-right: 0.35rem;
   }
 
+  .activity-row-name--desktop-player {
+    display: none !important;
+  }
+
   .activity-row-name--compact .activity-row-line1,
   .activity-row-name--compact .activity-row-line2 {
     display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .activity-row-name--compact .activity-row-line1 {
     font-size: 0.8125rem;
     font-weight: 600;
     color: #e8e6e3;
-    line-height: 1.2;
+    line-height: 1.25;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   .activity-row-name--compact .activity-row-line2 {
@@ -790,14 +808,22 @@ body {
     font-weight: 500;
     color: #94a3b8;
     line-height: 1.2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .activity-cards-grid .activity-card-row {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 0.35rem;
     min-height: 44px;
-    padding: 0.15rem 0.1rem !important;
+    padding: 0.2rem 0.1rem !important;
+  }
+
+  .activity-cards-grid .activity-card-row .activity-row-meta,
+  .activity-cards-grid .activity-card-row .activity-pgcr-link--card {
+    align-self: center;
   }
 
   .activity-pgcr-link--card {

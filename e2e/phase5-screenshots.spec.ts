@@ -132,7 +132,7 @@ const OTD_YEAR_FN = () => {
 };
 
 test.describe('Phase 5 screenshots', () => {
-  test.setTimeout(25 * 60_000);
+  test.setTimeout(35 * 60_000);
 
   test('OTD cards + Breakdown cards + desktop + overflow', async ({ browser }) => {
     fs.mkdirSync(OUT, { recursive: true });
@@ -147,6 +147,7 @@ test.describe('Phase 5 screenshots', () => {
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(OUT, 'otd-430x932.png'), fullPage: false });
     allMetrics['otd-430x932'] = await page.evaluate(OTD_YEAR_FN);
+    fs.writeFileSync(path.join(OUT, 'metrics.json'), JSON.stringify(allMetrics, null, 2));
 
     await page.setViewportSize({ width: 375, height: 667 });
     await page.waitForTimeout(400);
@@ -156,8 +157,31 @@ test.describe('Phase 5 screenshots', () => {
     await page.setViewportSize({ width: 820, height: 1180 });
     await page.waitForTimeout(400);
     allMetrics['otd-820x1180'] = await page.evaluate(OVERFLOW_FN);
+    fs.writeFileSync(path.join(OUT, 'metrics.json'), JSON.stringify(allMetrics, null, 2));
 
-    // Expand first year for a compact card look sample, then collapse again for OTD shots already taken
+    // Chronological overflow while years stay collapsed (expanded chrono freezes the page)
+    await page.setViewportSize({ width: 430, height: 932 });
+    await page.waitForTimeout(200);
+    await page.evaluate(() => {
+      (window as any).__dcRegression?.host?.()?.setActivitiesViewMode?.('chronological');
+    }).catch(() => undefined);
+    await page.waitForTimeout(500);
+    for (const vp of [
+      { w: 430, h: 932, key: 'otd-chrono-430x932' },
+      { w: 375, h: 667, key: 'otd-chrono-375x667' },
+      { w: 820, h: 1180, key: 'otd-chrono-820x1180' },
+    ]) {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      await page.waitForTimeout(200);
+      allMetrics[vp.key] = await page.evaluate(OVERFLOW_FN);
+    }
+    await page.evaluate(() => {
+      (window as any).__dcRegression?.host?.()?.setActivitiesViewMode?.('cards');
+    }).catch(() => undefined);
+    await page.waitForTimeout(300);
+    fs.writeFileSync(path.join(OUT, 'metrics.json'), JSON.stringify(allMetrics, null, 2));
+
+    // Expand first year for a compact card look sample
     await page.setViewportSize({ width: 430, height: 932 });
     await page.waitForTimeout(200);
     const yearBtn = page.locator('.activity-year-heading').first();
@@ -170,7 +194,23 @@ test.describe('Phase 5 screenshots', () => {
       }).catch(() => undefined);
       await page.waitForTimeout(400);
       await page.screenshot({ path: path.join(OUT, 'otd-expanded-430x932.png'), fullPage: false });
-      allMetrics['otd-expanded-430x932'] = await page.evaluate(OVERFLOW_FN);
+      allMetrics['otd-expanded-430x932'] = await page.evaluate(() => {
+        const sw = document.documentElement.scrollWidth;
+        const iw = window.innerWidth;
+        const line1 = document.querySelector(
+          '.activity-row-name--compact .activity-row-line1'
+        ) as HTMLElement | null;
+        return {
+          scrollWidth: sw,
+          innerWidth: iw,
+          overflows: sw > iw,
+          compactActivityVisible:
+            !!line1 &&
+            getComputedStyle(line1).display !== 'none' &&
+            (line1.textContent || '').trim().length > 0,
+        };
+      });
+      fs.writeFileSync(path.join(OUT, 'metrics.json'), JSON.stringify(allMetrics, null, 2));
       await yearBtn.click({ force: true }).catch(() => undefined);
     }
 
