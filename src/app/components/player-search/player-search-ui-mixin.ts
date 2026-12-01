@@ -388,6 +388,8 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
    * Only triggers if both activities and firsts are loaded, and banner hasn't been dismissed.
    */
   checkAndShowAnniversaryBanner(): void {
+    // Phase 7: dossier content is on screen — arm scroll beacon (idempotent).
+    this.syncScrollDepthBeacon();
     const pre = anniversaryBannerPrecheck({
       loadingActivities: !!this.loadingActivities[this.selectedDate],
       loadingGuardianFirsts: this.loadingGuardianFirsts,
@@ -555,6 +557,24 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     });
   }
 
+  /**
+   * Phase 7: arm/disarm the ≤1024 scroll-depth beacon from dossier readiness
+   * (not only tab changes). Idempotent — sync does not re-fire buckets.
+   */
+  syncScrollDepthBeacon(): void {
+    const dossierActive = (this.selectedPlayers?.length || 0) > 0;
+    let tab = this.activeTab;
+    if (tab === 'timeStory') tab = 'breakdown';
+    const feature =
+      tab === 'activities' || tab === 'firsts' || tab === 'breakdown' || tab === 'titles'
+        ? tab
+        : null;
+    if (!this.scrollDepthBeacon) {
+      return;
+    }
+    this.scrollDepthBeacon.sync(feature, dossierActive);
+  }
+
   /** Fire account_lookup (+ per-error lookup_error) once when a load batch finishes. */
   protected maybeSendLookupAnalytics(): void {
     const payload = buildAccountLookupPayload({
@@ -570,6 +590,8 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     if (payload.errorCount > 0) {
       this.siteAnalytics.trackLookupError('account_load_failed');
     }
+    // Dossier has accounts — arm beacon on default On This Day without a tab click.
+    this.syncScrollDepthBeacon();
   }
   protected updateAccountLoadingStatus(
     accountKey: string,
@@ -718,6 +740,8 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
    * No artificial hold after isDecryptDossierReady() (MOBILE_UX Phase 0).
    */
   public tryRevealDecryptLanding(): void {
+    // Arm even when the engram already finished — share load stays on activities.
+    this.syncScrollDepthBeacon();
     if (!this.isDecryptDossierReady()) return;
     if (this.decryptLanding.phase() !== 'loading') return;
     this.decryptLanding.complete();
@@ -728,12 +752,14 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     // Early skip → release ownsLoad so the progress strip can take over.
     // Skip-after-ready keeps ownsLoad so the strip does not flash back.
     this.decryptLanding.skip({ dataReady: this.isDecryptDossierReady() });
+    this.syncScrollDepthBeacon();
     this.cdr.markForCheck();
   }
 
   /** Facet fly-out finished — reveal interactive hard-light dossier. */
   public onDecryptLandingUnzipComplete(): void {
     this.decryptLanding.finishUnzip();
+    this.syncScrollDepthBeacon();
     this.cdr.markForCheck();
   }
 

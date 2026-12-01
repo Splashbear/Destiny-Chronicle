@@ -60,7 +60,9 @@ export const ALLOWED_ANALYTICS_KEYS = [
   'source',
   'load_ms_bucket',
   'error_type',
-  'feature'
+  'feature',
+  'scroll_depth',
+  'viewport_class'
 ] as const;
 
 declare global {

@@ -26,7 +26,9 @@ function act(
   };
 }
 
-function classify(row: { group?: TimeStoryGroupId }): TimeStoryGroupId | null {
+function classify(
+  row: { period?: string; game?: 'D1' | 'D2'; group?: TimeStoryGroupId }
+): TimeStoryGroupId | null {
   return row.group ?? null;
 }
 
