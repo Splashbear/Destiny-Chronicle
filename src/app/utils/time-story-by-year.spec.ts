@@ -107,8 +107,8 @@ describe('timeStoryGroupTable', () => {
   it('reconciles a selected year with that year bar', () => {
     const table = timeStoryGroupTable(result, 2024);
     expect(table.year).toBe(2024);
-    expect(table.seconds).toBe(result.years.find(y => y.year === 2024)?.seconds);
-    expect(table.games).toBe(result.years.find(y => y.year === 2024)?.games);
+    expect(table.seconds).toBe(result.years.find(y => y.year === 2024)!.seconds);
+    expect(table.games).toBe(result.years.find(y => y.year === 2024)!.games);
     expect(table.rows.reduce((sum, row) => sum + row.seconds, 0)).toBe(table.seconds);
     expect(table.rows.reduce((sum, row) => sum + row.games, 0)).toBe(table.games);
     expect(table.rows.map(row => row.group).sort()).toEqual(['crucible', 'trials']);

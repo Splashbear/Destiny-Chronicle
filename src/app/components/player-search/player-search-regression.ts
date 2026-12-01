@@ -20,6 +20,9 @@ export function installRegressionProbe(c: any): void {
       onMobileBottomTab: (tab: string) => c.onMobileBottomTab(tab),
       setActivitiesViewMode: (mode: string) => c.setActivitiesViewMode?.(mode),
       maybeApplyMobileDefaultYearCollapse: () => c.maybeApplyMobileDefaultYearCollapse?.(),
+      syncScrollDepthBeacon: () => c.syncScrollDepthBeacon?.(),
+      hasScrollDepthBeacon: () => !!c.scrollDepthBeacon,
+      selectedPlayersLength: () => c.selectedPlayers?.length ?? 0,
     }),
   };
 }

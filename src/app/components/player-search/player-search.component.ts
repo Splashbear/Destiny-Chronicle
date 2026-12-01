@@ -49,6 +49,7 @@ import { CoverageChipComponent } from '../../shared/ui/coverage-chip.component';
 import { PGCRCacheService } from '../../services/pgcr-cache.service';
 import { PgcrApiService } from '../../core/data/archive-api.service';
 import { SiteAnalyticsService } from '../../services/site-analytics.service';
+import { ScrollDepthBeaconService } from '../../services/scroll-depth-beacon.service';
 import { ArchiveService } from '../../services/archive.service';
 import { ArchiveRuntimeService } from '../../services/archive-runtime.service';
 import { AssetUrlService } from '../../services/asset-url.service';
@@ -212,7 +213,9 @@ export class PlayerSearchComponent extends PlayerSearchUiMixin implements OnInit
     public archiveRuntime: ArchiveRuntimeService,
     private assetUrl: AssetUrlService,
     private pgcrApiService: PgcrApiService,
-    private siteAnalytics: SiteAnalyticsService
+    private siteAnalytics: SiteAnalyticsService,
+    /** Phase 7 — public so ui-mixin / regression probe can arm on dossier ready. */
+    public scrollDepthBeacon: ScrollDepthBeaconService
   ) {
     super();
     (window as any).activityDbService = this.activityDb;

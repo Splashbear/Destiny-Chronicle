@@ -11,12 +11,5 @@
   "include": [
     "src/**/*.spec.ts",
     "src/**/*.d.ts"
-  ],
-  "exclude": [
-    "src/app/features/time-story/time-story-tab.component.spec.ts",
-    "src/app/services/time-story.service.spec.ts",
-    "src/app/utils/time-story-by-year.spec.ts",
-    "src/app/utils/time-story-drilldown.spec.ts",
-    "src/app/utils/unified-breakdown-year.spec.ts"
   ]
 }

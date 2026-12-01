@@ -375,9 +375,13 @@ export function build_asFilteredActivitiesBrowseHost(c: any) {
     updateActivityDisplay: () => c.updateActivityDisplay(),
     setDateActivityLoading: (loading) => {
       c.loadingActivities[c.selectedDate] = loading;
-      if (!loading) c.tryRevealDecryptLanding();
+      if (!loading) {
+        c.tryRevealDecryptLanding();
+        c.syncScrollDepthBeacon?.();
+      }
     },
     checkAndShowAnniversaryBanner: () => c.checkAndShowAnniversaryBanner(),
+    syncScrollDepthBeacon: () => c.syncScrollDepthBeacon?.(),
   };
 }
 
@@ -608,6 +612,7 @@ export function build_asPlayerSelectionClearHost(c: any) {
       c.pgcrApiService.clearPlayerActivitiesCache(),
     setSelectedPlayers: (players: any) => {
       c.selectedPlayers = players;
+      c.syncScrollDepthBeacon?.();
     },
     setSearchPanelExpanded: (expanded: boolean) => {
       c.searchPanelExpanded = expanded;

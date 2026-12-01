@@ -57,6 +57,8 @@ export interface FilteredActivitiesBrowseHost {
   updateActivityDisplay(): void;
   setDateActivityLoading(loading: boolean): void;
   checkAndShowAnniversaryBanner(): void;
+  /** Phase 7: arm ≤1024 scroll beacon when the dossier day load finishes. */
+  syncScrollDepthBeacon(): void;
 }
 
 /**
@@ -207,6 +209,13 @@ export class FilteredActivitiesBrowseService {
         host.detectChanges();
       }
     } finally {
+      // Always arm — even if a newer load token cancelled the rest of this finally.
+      // Share/default OTD never calls onTabChange, so this is the primary arm path.
+      try {
+        host.syncScrollDepthBeacon();
+      } catch {
+        /* never let analytics arm break browse */
+      }
       if (loadToken === host.getCurrentLoadToken()) {
         host.setDateActivityLoading(false);
         console.log('[🎯 CALLING] checkAndShowAnniversaryBanner from loadAllFilteredActivities');

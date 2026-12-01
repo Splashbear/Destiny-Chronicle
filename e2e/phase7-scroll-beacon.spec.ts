@@ -30,33 +30,31 @@ async function installGtagStub(page: import('@playwright/test').Page) {
   // Block live GA — index.html loads gtag.js; Playwright must never hit the Measurement ID.
   await page.route('**/*googletagmanager.com/**', (route) => route.abort());
   await page.route('**/*google-analytics.com/**', (route) => route.abort());
+  // Lock gtag so index.html cannot replace the stub (landing path fires before a manual restub).
   await page.addInitScript(() => {
     const w = window as any;
-    w.__dcGtagEvents = [] as GtagEvent[];
-    w.gtag = (...args: unknown[]) => {
+    const events: GtagEvent[] = [];
+    w.__dcGtagEvents = events;
+    const stub = (...args: unknown[]) => {
       if (args[0] === 'event') {
-        w.__dcGtagEvents.push({
+        events.push({
           name: String(args[1] || ''),
           params: (args[2] || {}) as Record<string, unknown>
         });
       }
     };
-  });
-}
-
-/** index.html redefines window.gtag — re-stub after navigation so events stay local. */
-async function restubGtag(page: import('@playwright/test').Page) {
-  await page.evaluate(() => {
-    const w = window as any;
-    w.__dcGtagEvents = [] as GtagEvent[];
-    w.gtag = (...args: unknown[]) => {
-      if (args[0] === 'event') {
-        w.__dcGtagEvents.push({
-          name: String(args[1] || ''),
-          params: (args[2] || {}) as Record<string, unknown>
-        });
-      }
-    };
+    try {
+      Object.defineProperty(w, 'gtag', {
+        configurable: false,
+        enumerable: true,
+        get: () => stub,
+        set: () => {
+          /* ignore live GA overwrite from index.html */
+        }
+      });
+    } catch {
+      w.gtag = stub;
+    }
   });
 }
 
@@ -66,7 +64,12 @@ async function readEvents(page: import('@playwright/test').Page): Promise<GtagEv
 
 async function clearEvents(page: import('@playwright/test').Page) {
   await page.evaluate(() => {
-    (window as any).__dcGtagEvents = [];
+    const w = window as any;
+    if (Array.isArray(w.__dcGtagEvents)) {
+      w.__dcGtagEvents.length = 0;
+    } else {
+      w.__dcGtagEvents = [];
+    }
   });
 }
 
@@ -99,21 +102,6 @@ async function waitForLoad(page: import('@playwright/test').Page) {
     .catch(() => undefined);
   await dismissChrome(page);
   await page.waitForTimeout(1500);
-}
-
-/** Soft reload at a new viewport — IndexedDB cache usually makes this much faster. */
-async function reloadAtViewport(
-  page: import('@playwright/test').Page,
-  size: { width: number; height: number }
-) {
-  await page.setViewportSize(size);
-  await page.reload({ waitUntil: 'domcontentloaded', timeout: 90_000 });
-  await page
-    .waitForFunction(() => !!(window as any).__dcRegression?.ready?.(), { timeout: 180_000 })
-    .catch(() => undefined);
-  await dismissChrome(page);
-  await restubGtag(page);
-  await page.waitForTimeout(800);
 }
 
 async function scrollToBottom(page: import('@playwright/test').Page) {
@@ -162,44 +150,90 @@ function beaconOnly(events: GtagEvent[]): GtagEvent[] {
   return events.filter((e) => e.name === 'scroll_depth' || e.name === 'first_card_visible');
 }
 
+function activityDepths(events: GtagEvent[]): number[] {
+  return beaconOnly(events)
+    .filter((e) => e.name === 'scroll_depth' && e.params['feature'] === 'activities')
+    .map((e) => Number(e.params['scroll_depth']));
+}
+
 test.describe('Phase 7 scroll-depth beacon', () => {
   test.beforeAll(() => {
     fs.mkdirSync(OUT, { recursive: true });
   });
 
-  test('phone/tablet emit depths; desktop emits none', async ({ page }) => {
-    test.setTimeout(LOAD_TIMEOUT_MS + 300_000);
+  test('default On This Day landing arms without onTabChange', async ({ page }) => {
+    test.setTimeout(LOAD_TIMEOUT_MS + 120_000);
     const log: Record<string, unknown> = {};
 
-    // --- 430 phone: OTD + other tabs ---
     await page.setViewportSize({ width: 430, height: 932 });
     await installGtagStub(page);
     await waitForLoad(page);
-    await restubGtag(page);
-    await page.evaluate(() => (window as any).__dcRegression?.host?.()?.onTabChange?.('activities'));
-    await page.waitForTimeout(600);
+
+    // Do NOT call onTabChange — this is the merge-blocker path.
+    expect(await page.evaluate(() => (window as any).__dcRegression?.host?.()?.activeTab)).toBe(
+      'activities'
+    );
+
     await expandFirstYear(page);
-    await page.evaluate(() => (window as any).__dcRegression?.host?.()?.onTabChange?.('activities'));
+    // Re-arm observer for newly mounted cards without a tab change.
+    await page.evaluate(() => (window as any).__dcRegression?.host?.()?.syncScrollDepthBeacon?.());
+    await page.waitForTimeout(400);
+    await page.evaluate(() => {
+      const card = document.querySelector('.activity-card-row, .activity-chrono-row') as HTMLElement | null;
+      card?.scrollIntoView({ block: 'center' });
+    });
+    await page.waitForTimeout(400);
+    await page.evaluate(() => (window as any).__dcRegression?.host?.()?.syncScrollDepthBeacon?.());
     await page.waitForTimeout(300);
     await scrollToBottom(page);
-    await page.waitForTimeout(400);
+    await page.waitForTimeout(500);
 
-    const phoneBeacon = beaconOnly(await readEvents(page));
-    const phoneDepths = phoneBeacon
-      .filter((e) => e.name === 'scroll_depth' && e.params['feature'] === 'activities')
-      .map((e) => Number(e.params['scroll_depth']));
-    const phoneFirst = phoneBeacon.filter((e) => e.name === 'first_card_visible');
-    log['phone-430-otd'] = {
-      depths: phoneDepths,
-      firstCardCount: phoneFirst.length,
-      viewport: phoneBeacon.find((e) => e.params['viewport_class'])?.params['viewport_class'] || null,
-      sampleEvents: phoneBeacon.slice(0, 12)
+    const events = await readEvents(page);
+    const beacon = beaconOnly(events);
+    const depths = activityDepths(events);
+    const first = beacon.filter((e) => e.name === 'first_card_visible');
+
+    log['landing-430-otd'] = {
+      depths,
+      firstCardCount: first.length,
+      sampleEvents: beacon.slice(0, 12),
+      activeTab: 'activities',
+      calledOnTabChange: false
     };
-    assertAnonymous(phoneBeacon);
-    expect([...new Set(phoneDepths)].sort((a, b) => a - b)).toEqual([25, 50, 75, 100]);
-    expect(phoneFirst.length).toBeGreaterThanOrEqual(1);
-    expect(phoneFirst[0]?.params).toEqual({ feature: 'activities', viewport_class: 'phone' });
+    assertAnonymous(beacon);
+    expect([...new Set(depths)].sort((a, b) => a - b)).toEqual([25, 50, 75, 100]);
+    // Once only per bucket
+    expect(depths.filter((d) => d === 25).length).toBe(1);
+    expect(depths.filter((d) => d === 50).length).toBe(1);
+    expect(depths.filter((d) => d === 75).length).toBe(1);
+    expect(depths.filter((d) => d === 100).length).toBe(1);
+    expect(first.length).toBe(1);
+    expect(first[0]?.params).toEqual({ feature: 'activities', viewport_class: 'phone' });
+
     await page.screenshot({ path: path.join(OUT, 'otd-scrolled-430x932.png'), fullPage: false });
+    fs.writeFileSync(path.join(OUT, 'events-landing.json'), JSON.stringify(log, null, 2));
+
+    // Idempotent: second sync via tab change must not duplicate activities buckets
+    await clearEvents(page);
+    await page.evaluate(() => (window as any).__dcRegression?.host?.()?.onTabChange?.('activities'));
+    await page.waitForTimeout(400);
+    await scrollToBottom(page);
+    await page.waitForTimeout(300);
+    const after = beaconOnly(await readEvents(page)).filter((e) => e.params['feature'] === 'activities');
+    log['landing-430-idempotent-revisit'] = { events: after };
+    expect(after.filter((e) => e.name === 'scroll_depth').length).toBe(0);
+
+    fs.writeFileSync(path.join(OUT, 'events-landing.json'), JSON.stringify(log, null, 2));
+  });
+
+  test('tab switches + tablet + desktop zero events', async ({ page }) => {
+    test.setTimeout(LOAD_TIMEOUT_MS + 300_000);
+    const log: Record<string, unknown> = {};
+
+    await page.setViewportSize({ width: 430, height: 932 });
+    await installGtagStub(page);
+    await waitForLoad(page);
+    await clearEvents(page);
 
     for (const tab of ['firsts', 'breakdown', 'titles'] as const) {
       await clearEvents(page);
@@ -215,29 +249,33 @@ test.describe('Phase 7 scroll-depth beacon', () => {
       expect(evs.every((e) => e.params['feature'] === tab && e.name === 'scroll_depth')).toBeTruthy();
     }
 
-    // --- 820 tablet: reload so activities can fire again with tablet class ---
-    await reloadAtViewport(page, { width: 820, height: 1180 });
-    await page.evaluate(() => (window as any).__dcRegression?.host?.()?.onTabChange?.('activities'));
-    await page.waitForTimeout(400);
+    // Tablet: reload for a fresh page-view set
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: 90_000 });
+    await page
+      .waitForFunction(() => !!(window as any).__dcRegression?.ready?.(), { timeout: 180_000 })
+      .catch(() => undefined);
+    await dismissChrome(page);
+    await page.waitForTimeout(800);
+    // Landing path again — no onTabChange
     await expandFirstYear(page);
-    await page.evaluate(() => (window as any).__dcRegression?.host?.()?.onTabChange?.('activities'));
-    await page.waitForTimeout(300);
     await scrollToBottom(page);
     await page.waitForTimeout(300);
     const tablet = beaconOnly(await readEvents(page));
     log['tablet-820-otd'] = {
       depths: tablet.filter((e) => e.name === 'scroll_depth').map((e) => e.params['scroll_depth']),
       viewport: tablet.find((e) => e.params['viewport_class'])?.params['viewport_class'] || null,
-      events: tablet.slice(0, 12)
+      events: tablet.slice(0, 12),
+      calledOnTabChange: false
     };
     assertAnonymous(tablet);
     expect(tablet.length).toBeGreaterThan(0);
     expect(tablet.every((e) => e.params['viewport_class'] === 'tablet')).toBeTruthy();
 
-    // --- 1440 desktop: resize only (no listener / no beacon events) ---
+    // Desktop 1440: resize, clear, scroll — zero beacon events + screenshot proof
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.waitForTimeout(400);
-    await restubGtag(page);
+    await page.waitForTimeout(500);
+    await clearEvents(page);
     await page.evaluate(() => (window as any).__dcRegression?.host?.()?.onTabChange?.('activities'));
     await page.waitForTimeout(400);
     await scrollToBottom(page);
@@ -249,6 +287,7 @@ test.describe('Phase 7 scroll-depth beacon', () => {
     log['desktop-media-matches-1024'] = mediaMatches;
     expect(mediaMatches).toBe(false);
 
+    await page.screenshot({ path: path.join(OUT, 'desktop-otd-1440x900.png'), fullPage: false });
     fs.writeFileSync(path.join(OUT, 'events.json'), JSON.stringify(log, null, 2));
   });
 });

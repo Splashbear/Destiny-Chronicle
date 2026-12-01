@@ -112,4 +112,29 @@ describe('ScrollDepthBeaconService', () => {
     expect(beacon.isListening()).toBe(false);
     expect(events.length).toBe(0);
   });
+
+  it('second sync with the same tab is idempotent (no duplicate depths / one listener)', () => {
+    installMatchMedia(true);
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 430 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 500 });
+    Object.defineProperty(document.documentElement, 'scrollHeight', {
+      configurable: true,
+      value: 2000
+    });
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 });
+    Object.defineProperty(document.documentElement, 'scrollTop', {
+      configurable: true,
+      value: 0
+    });
+
+    beacon = new ScrollDepthBeaconService(analytics);
+    beacon.sync('activities', true);
+    expect(beacon.isListening()).toBe(true);
+    const firstCount = events.filter((e) => e.name === 'scroll_depth').length;
+    expect(firstCount).toBeGreaterThan(0);
+
+    beacon.sync('activities', true);
+    expect(beacon.isListening()).toBe(true);
+    expect(events.filter((e) => e.name === 'scroll_depth').length).toBe(firstCount);
+  });
 });

@@ -82,9 +82,6 @@ export class ScrollDepthBeaconService implements OnDestroy {
         : null;
     this.dossierActive = !!dossierActive && !!next;
     this.activeFeature = next;
-    if (!this.firedByFeature.has('activities')) {
-      // ensure map entries exist lazily on measure
-    }
     this.syncListeners();
   }
 
@@ -210,7 +207,15 @@ export class ScrollDepthBeaconService implements OnDestroy {
     this.detachObserver();
     const targets = document.querySelectorAll(FIRST_CARD_SELECTOR);
     if (!targets.length) {
-      // Cards may mount after load; retry on next measure / scroll.
+      // Cards may mount after year expand — retry shortly.
+      if (typeof setTimeout === 'function') {
+        setTimeout(() => {
+          if (!this.firstCardSent && this.activeFeature === 'activities') {
+            this.attachFirstCardObserver();
+            this.measureNow();
+          }
+        }, 200);
+      }
       return;
     }
     this.observer = new IntersectionObserver(
@@ -220,20 +225,29 @@ export class ScrollDepthBeaconService implements OnDestroy {
         if (!visible) return;
         this.emitFirstCardVisible();
       },
-      { threshold: 0.01 }
+      { root: null, threshold: 0, rootMargin: '0px' }
     );
-    // Observe the first card only (cards or chrono row).
-    this.observer.observe(targets[0]);
+    // Observe the first few cards (collapsed years may remount the first row).
+    const limit = Math.min(targets.length, 6);
+    for (let i = 0; i < limit; i++) {
+      this.observer.observe(targets[i]);
+    }
+    // Cards already on screen may not emit without a scroll — check immediately.
+    this.tryFirstCardFallback(this.currentViewportClass() || undefined);
   }
 
-  private tryFirstCardFallback(vp: ViewportClass): void {
-    if (typeof document === 'undefined') return;
-    const el = document.querySelector(FIRST_CARD_SELECTOR) as HTMLElement | null;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
+  private tryFirstCardFallback(vp?: ViewportClass): void {
+    if (typeof document === 'undefined' || this.firstCardSent) return;
+    const nodes = document.querySelectorAll(FIRST_CARD_SELECTOR);
+    if (!nodes.length) return;
     const vh = window.innerHeight || 0;
-    if (rect.bottom > 0 && rect.top < vh) {
-      this.emitFirstCardVisible(vp);
+    for (let i = 0; i < nodes.length; i++) {
+      const rect = (nodes[i] as HTMLElement).getBoundingClientRect();
+      if (rect.height <= 0 && rect.width <= 0) continue;
+      if (rect.bottom > 0 && rect.top < vh) {
+        this.emitFirstCardVisible(vp);
+        return;
+      }
     }
   }
 

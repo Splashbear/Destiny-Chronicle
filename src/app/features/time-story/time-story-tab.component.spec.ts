@@ -38,8 +38,10 @@ describe('TimeStoryTabComponent sync and manifest-independent render', () => {
   beforeEach(() => {
     getYearBars = jasmine.createSpy('getYearBars').and.resolveTo(bars);
     const cdr = { markForCheck: jasmine.createSpy('markForCheck') };
+    const pgcrModal = { open: jasmine.createSpy('open') };
     comp = new TimeStoryTabComponent(
       stubTimeStoryService(getYearBars) as any,
+      pgcrModal as any,
       cdr as any
     );
     comp.hasSelectedPlayers = true;
@@ -156,8 +158,10 @@ describe('TimeStoryTabComponent details panel selection', () => {
       timeZone: 'UTC',
     });
     const cdr = { markForCheck: jasmine.createSpy('markForCheck') };
+    const pgcrModal = { open: jasmine.createSpy('open') };
     comp = new TimeStoryTabComponent(
       stubTimeStoryService(getYearBars, getYearGroupResults) as any,
+      pgcrModal as any,
       cdr as any
     );
     comp.hasSelectedPlayers = true;

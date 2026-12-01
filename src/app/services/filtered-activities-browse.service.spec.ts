@@ -58,6 +58,7 @@ describe('FilteredActivitiesBrowseService', () => {
       updateActivityDisplay: () => undefined,
       setDateActivityLoading: () => undefined,
       checkAndShowAnniversaryBanner: () => undefined,
+      syncScrollDepthBeacon: () => undefined,
     };
 
     // Skip the 800ms pause by stubbing setTimeout for this test window.
@@ -114,6 +115,7 @@ describe('FilteredActivitiesBrowseService', () => {
       updateActivityDisplay: () => undefined,
       setDateActivityLoading: () => undefined,
       checkAndShowAnniversaryBanner: () => undefined,
+      syncScrollDepthBeacon: () => undefined,
     };
 
     spyOn(globalThis, 'setTimeout').and.callFake(((fn: TimerHandler) => {
@@ -167,6 +169,7 @@ describe('FilteredActivitiesBrowseService', () => {
       updateActivityDisplay: () => undefined,
       setDateActivityLoading: () => undefined,
       checkAndShowAnniversaryBanner: () => undefined,
+      syncScrollDepthBeacon: () => undefined,
     };
 
     spyOn(globalThis, 'setTimeout').and.callFake(((fn: TimerHandler) => {

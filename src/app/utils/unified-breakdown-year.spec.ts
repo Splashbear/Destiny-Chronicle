@@ -84,7 +84,8 @@ describe('unified Breakdown year source', () => {
     expect(sections.get('pvp')?.seconds).toBe(600);
     expect(sections.has('mode-0')).toBe(true);
     expect(sections.get('mode-0')?.seconds).toBe(120);
-    expect(y2024.some(r => r.sectionKey === 'pvp' && r.sectionKey === 'trials-osiris')).toBe(false);
+    expect(y2024.some(r => r.sectionKey === 'pvp')).toBe(true);
+    expect(y2024.some(r => r.sectionKey === 'trials-osiris')).toBe(true);
     expect(instanceIdsForSection(y2024, 'pvp')).toEqual(['c1']);
     expect(instanceIdsForSection(y2024, 'trials-osiris')).toEqual(['t1']);
   });

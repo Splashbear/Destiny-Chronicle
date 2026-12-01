@@ -123,7 +123,10 @@ describe('TimeStoryService.getYearGroupResults', () => {
     ];
     const trials = leanRow('2019-12-15T19:00:00Z', 39, 't1');
     const d1 = leanRow('2019-06-01T16:00:00Z', 2, 'd1', { game: 'D1', membershipId: 'd1mid' });
-    const sources = { 'mid|D2': [...story, trials], 'd1mid|D1': [d1] };
+    const sources: Record<string, ReturnType<typeof leanRow>[]> = {
+      'mid|D2': [...story, trials],
+      'd1mid|D1': [d1],
+    };
     let archiveCalls = 0;
     let pgcrCalls = 0;
     const loader = {
