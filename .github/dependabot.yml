@@ -39,8 +39,10 @@ updates:
       # zone.js 0.x: a minor bump (0.15 -> 0.16) is breaking for Angular 19.
       - dependency-name: "zone.js"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # Angular 19.2 accepts TypeScript >=5.5 <5.9; patch updates are fine.
+      # Lift the minor ignore when Angular moves to 20.
       - dependency-name: "typescript"
-        update-types: ["version-update:semver-major"]
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "tailwindcss"
         update-types: ["version-update:semver-major"]
       - dependency-name: "@types/node"
