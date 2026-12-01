@@ -1,0 +1,38 @@
+version: 2
+updates:
+  # Site (Angular app) dependencies
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # PGCR read API server dependencies
+  - package-ecosystem: "npm"
+    directory: "/api-server"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    groups:
+      api-npm-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Workflow actions
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    groups:
+      actions:
+        patterns:
+          - "*"

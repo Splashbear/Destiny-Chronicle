@@ -4,6 +4,23 @@ Destiny Chronicle shows one calendar day across the years of Destiny 1 and Desti
 
 Text view is a switch, not its own tab. It replaces heavy charts and cards with plain lines. Account buttons stay on the page.
 
+## Phone and tablet layout
+
+At 1024px wide and below (phones and tablets) the page switches to a compact layout. At 1025px and wider the desktop layout is unchanged.
+
+- **Date bar.** A sticky bar with previous day, next day, Today, and a native date picker. Swipe sideways on the bar to change the day.
+- **Account chips.** Sideways chips replace the account cards. The full account cards, Decrypt another, and Favorites are in the account menu next to the name.
+- **Bottom tabs.** Today, Firsts, Breakdown, Titles, and More.
+- **Today card.** On This Day opens with the date, activity and year counts, today's time, and a featured moment. Year chips jump to each year.
+- **Career line.** One compact line under the name (time, games, seals) that opens the full career totals.
+- **Collapsed years.** On This Day years start collapsed. Each heading shows the activity count and a short type summary. Years you expand stay expanded.
+- **Compact cards.** Activity cards are about two lines. Activity Breakdown shows stacked cards instead of the wide table.
+- **Headlines.** Firsts, Breakdown, and Titles open with a short summary built from data that is already loaded.
+
+## Tyra's Notes
+
+A header toggle, on by default and remembered in the browser. When it is on, Tyra Karn's lines caption the engram opening screens. When it is off, the captions are plain.
+
 ## Tabs
 
 **Activities.** Games on the selected month and day, every year, grouped by game and then by year. Each row has the time, name, type, whether it was completed, and a report link. An anniversary banner lists Firsts whose calendar day matches, using the same one-clear-per-version record as the Firsts cards.
