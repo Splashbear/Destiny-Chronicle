@@ -3,7 +3,9 @@
  * D1 record-book triumph list (Markdown).
  *
  * Usage:
- *   node scripts/generate-d1-record-books-catalog.mjs [path-to.md]
+ *   node scripts/generate-d1-record-books-catalog.mjs <path-to-D1_RECORD_BOOKS_LIST.md>
+ *   DC_D1_RECORD_BOOKS_LIST=<path-to.md> node scripts/generate-d1-record-books-catalog.mjs
+ *   DC_HANDOFF_DIR=<dir containing D1_RECORD_BOOKS_LIST.md> node scripts/generate-d1-record-books-catalog.mjs
  */
 import fs from 'fs';
 import path from 'path';
@@ -11,9 +13,24 @@ import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const outPath = path.resolve(__dirname, '../src/app/data/d1-record-books-catalog.ts');
-const srcPath =
+const srcArg =
   process.argv[2] ||
-  path.resolve('C:/Users/knigh/agent-tools/cursor-handoff/D1_RECORD_BOOKS_LIST.md');
+  process.env.DC_D1_RECORD_BOOKS_LIST ||
+  (process.env.DC_HANDOFF_DIR
+    ? path.join(process.env.DC_HANDOFF_DIR, 'D1_RECORD_BOOKS_LIST.md')
+    : '');
+if (!srcArg) {
+  console.error(
+    'Missing input list. Pass the path to D1_RECORD_BOOKS_LIST.md as the first argument, ' +
+      'or set DC_D1_RECORD_BOOKS_LIST (file) or DC_HANDOFF_DIR (folder).'
+  );
+  process.exit(1);
+}
+const srcPath = path.resolve(srcArg);
+if (!fs.existsSync(srcPath)) {
+  console.error(`Input list not found: ${srcPath}`);
+  process.exit(1);
+}
 
 function norm(s) {
   return String(s || '')

@@ -1,13 +1,28 @@
 /**
  * One-shot: handoff MEDALS_LIST / D1_MEDALS_LIST / TRIUMPHS_LIST → src/app/data/*.ts
- * Usage: node scripts/generate-accomplishments-catalogs.mjs
+ * Usage:
+ *   node scripts/generate-accomplishments-catalogs.mjs <handoff-dir>
+ *   DC_HANDOFF_DIR=<handoff-dir> node scripts/generate-accomplishments-catalogs.mjs
+ * The directory must contain MEDALS_LIST.md, D1_MEDALS_LIST.md and TRIUMPHS_LIST.md.
  */
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const handoff = path.resolve('C:/Users/knigh/agent-tools/cursor-handoff');
+const handoffArg = process.argv[2] || process.env.DC_HANDOFF_DIR;
+if (!handoffArg) {
+  console.error(
+    'Missing handoff directory. Pass it as the first argument or set DC_HANDOFF_DIR.\n' +
+      'Usage: node scripts/generate-accomplishments-catalogs.mjs <handoff-dir>'
+  );
+  process.exit(1);
+}
+const handoff = path.resolve(handoffArg);
+if (!fs.existsSync(handoff) || !fs.statSync(handoff).isDirectory()) {
+  console.error(`Handoff directory not found: ${handoff}`);
+  process.exit(1);
+}
 const outDir = path.resolve(__dirname, '../src/app/data');
 
 function normName(s) {

@@ -6,7 +6,7 @@
  * Row: mid, display_name (latest), match_norm, last_seen, is_prior
  * (latest name + up to 3 prior names per mid; each searchable name is a row).
  *
- * Full ChronicleServer build is gated — see STATUS / BOT_DECISIONS.
+ * The full home-server build is gated — see STATUS / BOT_DECISIONS.
  */
 
 import * as fs from 'fs';
