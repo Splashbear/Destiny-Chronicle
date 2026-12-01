@@ -69,7 +69,8 @@ export function buildDossierHeaderStats(input: DossierHeaderStatsInput): Dossier
   let activeTitleExtra = '';
   let socialTitleExtra = '';
 
-  if (!historyPending) {
+  // Never flash Activities: 0 (or any count) while account/history stats are still loading.
+  if (!historyPending && !input.accountStatsPending) {
     activityCountLabel = activities.toLocaleString();
 
     if (activeSeconds > 0 || incomplete) {
@@ -96,7 +97,7 @@ export function buildDossierHeaderStats(input: DossierHeaderStatsInput): Dossier
   }
 
   let sealCountLabel = String(seals);
-  if (!scoped.length && input.accountStatsPending) {
+  if (input.accountStatsPending) {
     sealCountLabel = '—';
   }
 

@@ -290,7 +290,8 @@
     <section *ngIf="!loading && activeSection==='seals'" class="destiny-surface-panel p-4 space-y-4">
       <div class="flex flex-wrap items-baseline justify-between gap-2">
         <h4 class="text-md font-semibold text-yellow-300">Seal Triumphs</h4>
-        <span class="text-xs text-slate-500">Completed seals only · click to expand</span>
+        <span class="text-xs dc-helper-text dc-copy-click">Completed seals only · click to expand</span>
+        <span class="text-xs dc-helper-text dc-copy-tap">Completed seals only · tap to expand</span>
       </div>
       <ng-container *ngIf="aggregatedSeals() as seals">
         <p *ngIf="seals.status!=='ok'" class="text-slate-400">{{ seals.message }}</p>
@@ -357,7 +358,8 @@
                 <dc-bungie-icon [path]="b.iconPath" [size]="28"></dc-bungie-icon>
                 <div class="min-w-0 flex-1">
                   <div class="text-sm text-white truncate">{{ b.name }}</div>
-                  <div class="text-[11px] text-slate-500">{{ b.percentComplete }}% · click to {{ isBookExpanded(b.hash) ? 'hide' : 'show' }} records</div>
+                  <div class="text-[11px] dc-helper-text dc-copy-click">{{ b.percentComplete }}% · click to {{ isBookExpanded(b.hash) ? 'hide' : 'show' }} records</div>
+                  <div class="text-[11px] dc-helper-text dc-copy-tap">{{ b.percentComplete }}% · tap to {{ isBookExpanded(b.hash) ? 'hide' : 'show' }} records</div>
                 </div>
                 <div class="text-sm font-mono text-yellow-300 tabular-nums shrink-0">{{ b.completed }}/{{ b.total }}</div>
               </button>

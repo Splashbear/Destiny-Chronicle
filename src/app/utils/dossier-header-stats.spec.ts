@@ -119,6 +119,23 @@ describe('buildDossierHeaderStats', () => {
     expect(stats.classTimes[0].label).not.toBe('—');
   });
 
+  it('(e2) account stats pending never flashes Activities: 0 or seal totals', () => {
+    const stats = buildDossierHeaderStats({
+      platformStats: [],
+      selectedAccountKeys: [],
+      activeSeconds: 4418 * 3600,
+      activeDurationIncomplete: false,
+      historySyncInProgress: false,
+      accountStatsPending: true,
+      classSeconds: { Hunter: 0, Titan: 0, Warlock: 0 },
+      haveCharacters: false,
+      formatSeconds,
+    });
+    expect(stats.activityCountLabel).toBe('—');
+    expect(stats.sealCountLabel).toBe('—');
+    expect(stats.activeLabel).toBe('—');
+  });
+
   it('(f) incomplete D1 durations mark Active lower bound and Orbit upper bound', () => {
     const played = cards[2].totalTime;
     const active = 100 * 3600;

@@ -348,7 +348,7 @@
     <div *ngFor="let typeGroup of yearGroup.typeGroups; trackBy: ps.trackByTypeGroup" class="activity-card-column">
       <div class="flex items-start mb-2 gap-3 min-w-0">
         <ng-container *ngIf="ps.getActivityImage(typeGroup.activities[0], typeGroup.activities[0]?.game === 'D1') as img">
-          <img *ngIf="img && typeof img === 'string'" [src]="img" class="w-16 h-16 object-cover rounded shadow shrink-0 pgcr-thumb" />
+          <img *ngIf="img && typeof img === 'string'" [src]="img" class="w-16 h-16 object-cover rounded shadow shrink-0 pgcr-thumb" [alt]="typeGroup.name || 'Activity'" />
           <span *ngIf="img && typeof img !== 'string'" class="activity-image shrink-0" [innerHTML]="img"></span>
         </ng-container>
         <span class="font-semibold text-slate-200 text-base min-w-0 break-words leading-snug">
@@ -371,8 +371,9 @@
               <img [src]="ps.getPlatformIconUrl(activity.membershipType || 0)" class="w-4 h-4 platform-icon" alt="platform" />
               <img *ngIf="activity.characterClass as cls" [src]="ps.getClassIconUrl(cls)" class="w-4 h-4 shrink-0" [title]="cls" alt="class" />
             </div>
-            <!-- Phone/tablet: always activity + version. Desktop multi-account: player label (compact lines hidden ≥1025). -->
-            <span class="activity-row-name activity-row-name--compact">
+            <!-- Phone/tablet: always activity + version. Desktop multi-account: player label only (compact hidden). -->
+            <span class="activity-row-name activity-row-name--compact"
+                  [class.activity-row-name--compact-multi]="ps.selectedPlayers.length > 1">
               <span class="activity-row-line1">{{ typeGroup.name }}<span *ngIf="typeGroup.type"> / {{ typeGroup.type | titlecase }}</span></span>
               <span class="activity-row-line2">
                 {{ versionGroup.version }}<span *ngIf="ps.selectedPlayers.length > 1"> · {{ ps.getActivityDisplayName(activity) }}</span>
@@ -400,7 +401,7 @@
          class="activity-chrono-row activity-row destiny-panel destiny-panel--compact flex items-center gap-2 min-w-0 transition-colors"
          [ngStyle]="{ '--activity-accent': ps.getActivityTypeAccent(row.activityType) }">
       <ng-container *ngIf="ps.getActivityImage(row.activity, row.isD1) as img">
-        <img *ngIf="img && typeof img === 'string'" [src]="img" class="activity-chrono-thumb w-14 h-14 object-cover rounded shadow shrink-0 pgcr-thumb" alt="" />
+        <img *ngIf="img && typeof img === 'string'" [src]="img" class="activity-chrono-thumb w-14 h-14 object-cover rounded shadow shrink-0 pgcr-thumb" [alt]="row.activityName || 'Activity'" />
         <span *ngIf="img && typeof img !== 'string'" class="activity-chrono-thumb activity-image shrink-0" [innerHTML]="img"></span>
       </ng-container>
       <span class="text-sm text-slate-200 font-medium truncate min-w-0 flex-1">

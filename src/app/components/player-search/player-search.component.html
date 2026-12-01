@@ -589,6 +589,19 @@
 
         <div *ngIf="activeTab === 'breakdown'">
           @defer (on immediate) {
+            <!-- Phase 6: lead the ≤1024 first screen (hidden on desktop via .dc-mobile-tab-summary). -->
+            <section *ngIf="selectedPlayers.length > 0"
+                     class="dc-mobile-tab-summary"
+                     aria-label="Breakdown summary">
+              <p class="dc-mobile-tab-summary__line"
+                 *ngIf="!loadingActivityBreakdown && activityBreakdownSummaryCards.length">
+                {{ formatSecondsToHoursMinutes(activityBreakdownTotalTimeSeconds) }} in activities
+                · {{ activityBreakdownSummaryCards.length }} types
+              </p>
+              <p class="dc-mobile-tab-summary__line"
+                 *ngIf="loadingActivityBreakdown || !activityBreakdownSummaryCards.length">—</p>
+              <p class="dc-mobile-tab-summary__hint dc-helper-text">Filter tiles and activity rows below.</p>
+            </section>
             <app-time-story-tab
               [scopes]="timeStoryScopes"
               [identityByMembership]="getBreakdownIdentityByMembership()"
@@ -719,7 +732,8 @@
     
     <div *ngIf="favoriteAccounts.length === 0" class="text-center py-8">
       <div class="text-slate-400 mb-2">No favorites saved yet</div>
-      <div class="text-sm text-slate-500">Search for profiles and click the star to save them as favorites</div>
+      <div class="text-sm dc-helper-text dc-copy-click">Search for profiles and click the star to save them as favorites</div>
+      <div class="text-sm dc-helper-text dc-copy-tap">Search for profiles and tap the star to save them as favorites</div>
     </div>
     
     <div *ngIf="favoriteAccounts.length > 0" class="space-y-3 max-h-96 overflow-y-auto">
@@ -803,7 +817,8 @@
         <!-- Include Linked Accounts Toggle -->
 
       <div class="text-sm text-slate-400">
-        {{ getSelectedCount() }} of {{ getTotalCount() }} selected · click a name to toggle
+        <span class="dc-copy-click">{{ getSelectedCount() }} of {{ getTotalCount() }} selected · click a name to toggle</span>
+        <span class="dc-copy-tap">{{ getSelectedCount() }} of {{ getTotalCount() }} selected · tap a name to toggle</span>
       </div>
       </div>
     </div>

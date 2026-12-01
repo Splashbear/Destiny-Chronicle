@@ -11,6 +11,16 @@ export function installRegressionProbe(c: any): void {
     getSnapshot: () => c.getRegressionSnapshot(),
     ready: () => c.isRegressionSnapshotReady(),
     awaitTitles: () => c.ensureTitlesForRegression(),
+    /** Playwright helpers — thin facade over the live host (no secrets). */
+    host: () => ({
+      get activeTab() {
+        return c.activeTab;
+      },
+      onTabChange: (tab: string) => c.onTabChange(tab),
+      onMobileBottomTab: (tab: string) => c.onMobileBottomTab(tab),
+      setActivitiesViewMode: (mode: string) => c.setActivitiesViewMode?.(mode),
+      maybeApplyMobileDefaultYearCollapse: () => c.maybeApplyMobileDefaultYearCollapse?.(),
+    }),
   };
 }
 

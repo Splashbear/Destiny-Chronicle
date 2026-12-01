@@ -47,7 +47,34 @@ describe('today-card helpers', () => {
         sealsLabel: '1',
         statsPending: false,
       })
-    ).toBe('10h · — games · 1 seals');
+    ).toBe('—');
+  });
+
+  it('buildCareerCompactLine does not mix real hours with incomplete games/seals', () => {
+    expect(
+      buildCareerCompactLine({
+        hoursLabel: '4418h 36m',
+        gamesLabel: '—',
+        sealsLabel: '0',
+        statsPending: false,
+      })
+    ).toBe('—');
+    expect(
+      buildCareerCompactLine({
+        hoursLabel: '4418h 36m',
+        gamesLabel: '—',
+        sealsLabel: '74',
+        statsPending: false,
+      })
+    ).toBe('—');
+    expect(
+      buildCareerCompactLine({
+        hoursLabel: '4418h 36m',
+        gamesLabel: '17,693',
+        sealsLabel: '74',
+        statsPending: false,
+      })
+    ).toBe('4418h · 17,693 games · 74 seals');
   });
 
   it('summarizeActivityYearHeading counts and summarizes type groups', () => {
