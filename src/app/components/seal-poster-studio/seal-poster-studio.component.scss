@@ -28,7 +28,16 @@
 
 .control-sort {
   width: 100%;
-  max-width: 16rem;
+  max-width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Selected option text: ellipsis at the end, not mid-word clip from a tight box. */
+.control-sort option {
+  white-space: normal;
 }
 
 .control-label {

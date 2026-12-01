@@ -146,8 +146,8 @@ export function compactCareerHoursLabel(activeLabel: string): string {
 }
 
 /**
- * `5,993h · 21,275 games · 148 seals` — use — while still loading.
- * Never flash bare `0 games` — treat 0 as not-ready until a real count arrives.
+ * `5,993h · 21,275 games · 148 seals` — use a single — while still loading.
+ * Never flash bare `0 games`, mixed `Xh · — games · 0 seals`, or mid-load zeros.
  */
 export function buildCareerCompactLine(input: {
   hoursLabel: string;
@@ -156,15 +156,17 @@ export function buildCareerCompactLine(input: {
   /** True while account/history stats are still loading. */
   statsPending?: boolean;
 }): string {
+  if (input.statsPending) return '—';
   const hours = compactCareerHoursLabel(input.hoursLabel);
   let games = String(input.gamesLabel || '—').trim() || '—';
   let seals = String(input.sealsLabel || '—').trim() || '—';
-  // Bare 0 is never a settled career total for this line — show — instead.
-  if (input.statsPending || games === '0') {
-    games = '—';
-  }
-  if (input.statsPending && hours === '—' && seals === '0') {
-    seals = '—';
+  // Bare 0 games is never a settled career total for this line.
+  if (games === '0') games = '—';
+  // Mid-load 0 seals with incomplete games → treat seals as not ready.
+  if (seals === '0' && games === '—') seals = '—';
+  // Do not mix a real hours value with incomplete games or seals.
+  if (hours !== '—' && (games === '—' || seals === '—')) {
+    return '—';
   }
   if (hours === '—' && games === '—' && seals === '—') return '—';
   return `${hours} · ${games} games · ${seals} seals`;

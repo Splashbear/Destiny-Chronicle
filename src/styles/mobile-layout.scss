@@ -35,6 +35,26 @@ body {
   white-space: nowrap;
 }
 
+/* Phase 6: tap vs click copy + helper contrast (≥4.5:1 on dark bg) */
+.dc-copy-tap {
+  display: none;
+}
+
+.dc-helper-text {
+  color: #b8c4d4 !important; /* ~7:1 on #0c0e10 */
+}
+
+.dc-mobile-tab-summary {
+  display: none;
+}
+
+/* Multi-account desktop: hide empty compact spacer; player label flexes alone */
+@media (min-width: 1025px) {
+  .activity-row-name--compact-multi {
+    display: none !important;
+  }
+}
+
 .dc-date-more {
   display: none;
 }
@@ -383,7 +403,74 @@ body {
   margin: 0;
 }
 
+/* Titles sort: full label readable on phone; ellipsis instead of mid-word clip. */
 @media (max-width: 1024px) {
+  .seal-poster-studio .control-sort {
+    max-width: none;
+    font-size: 16px !important;
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 1024px) {
+  .dc-copy-tap {
+    display: unset;
+  }
+
+  .dc-copy-click {
+    display: none !important;
+  }
+
+  .dc-mobile-tab-summary {
+    display: block;
+    margin: 0 0 0.75rem;
+    padding: 0.65rem 0.75rem;
+    border: 1px solid rgba(226, 168, 104, 0.28);
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.28);
+  }
+
+  .dc-mobile-tab-summary__line {
+    margin: 0;
+    font-size: 0.9375rem;
+    font-weight: 650;
+    color: #e8e6e3;
+  }
+
+  .dc-mobile-tab-summary__hint {
+    margin: 0.25rem 0 0;
+    font-size: 0.75rem;
+  }
+
+  /* Firsts / PGCR date links — ≥44×44 tap targets */
+  a[dcKind='pgcr-first'],
+  a[dcKind='pgcr'],
+  a[dcKind='pgcr-stored'] {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0.35rem 0.25rem;
+    box-sizing: border-box;
+  }
+
+  .d2-tab {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .destiny-input,
+  select.destiny-input,
+  select {
+    font-size: 16px !important;
+    min-height: 44px;
+  }
+
+  /* Helper text contrast: slate-500 (~4.06:1) → AA token */
+  .text-slate-500 {
+    color: #b8c4d4 !important;
+  }
+
   .dc-dossier-hdr__career-line {
     display: block;
     width: 100%;

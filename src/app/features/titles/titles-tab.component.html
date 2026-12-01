@@ -24,6 +24,13 @@
     <h3 class="text-lg font-semibold text-white">Titles (Cross-Save Account)</h3>
   </div>
 
+  <section *ngIf="mobileHeadline() as hl"
+           class="dc-mobile-tab-summary"
+           aria-label="Titles summary">
+    <p class="dc-mobile-tab-summary__line">{{ hl.owned }} owned · {{ hl.missing }} missing · {{ hl.total }} total</p>
+    <p class="dc-mobile-tab-summary__hint dc-helper-text">Seal posters below. Earn dates are not recorded by Bungie.</p>
+  </section>
+
   <div *ngIf="ps.loadingTitlesOverall" class="flex flex-col items-center justify-center py-12 w-full">
     <app-destiny-loader size="lg" label="Loading titles…"></app-destiny-loader>
     <div class="text-sm text-slate-400 mt-2">Fetching title data from Bungie</div>
@@ -31,7 +38,7 @@
 
   <div *ngIf="!ps.loadingTitlesOverall && ps.aggregatedTitles.length === 0" class="flex flex-col items-center justify-center py-12 w-full">
     <div class="text-lg text-slate-400 font-medium mb-2">No titles found</div>
-    <div class="text-sm text-slate-500 text-center">
+    <div class="text-sm dc-helper-text text-center">
       No Destiny 2 titles are available for the selected accounts.<br>
       Make sure you have Destiny 2 accounts selected and try refreshing.
     </div>

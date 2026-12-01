@@ -25,6 +25,16 @@ export class TitlesTabComponent {
     this.textPages += 1;
   }
 
+  /** ≤1024px headline from aggregatedTitles (no earn dates). */
+  mobileHeadline(): { owned: number; missing: number; total: number } | null {
+    const titles = this.ps.aggregatedTitles || [];
+    if (!titles.length || this.ps.loadingTitlesOverall) return null;
+    const split = splitTitles(titles);
+    const total = split.owned.length + split.missing.length;
+    if (!total) return null;
+    return { owned: split.owned.length, missing: split.missing.length, total };
+  }
+
   textTitles(): { sections: Array<{ title: string; rows: { name: string; owned: boolean }[] }>; total: number; shown: number } {
     const split = splitTitles(this.ps.aggregatedTitles || []);
     const total = split.owned.length + split.missing.length;

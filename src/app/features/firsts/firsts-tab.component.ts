@@ -67,6 +67,37 @@ export class FirstsTabComponent {
   readonly pageSize = 40;
   textPages = 1;
 
+  /** ≤1024px headline from already-loaded firsts (no invented counts). */
+  mobileHeadline(): { line: string } {
+    const game = (this.ps.activeFirstsGame as 'D1' | 'D2') || 'D2';
+    const parts: string[] = [];
+    try {
+      const story = this.ps.getAggregateStoryMilestones(game) || [];
+      if (story.length) parts.push(`${story.length} story`);
+      const raidVariants =
+        game === 'D1' ? this.ps.getAllD1RaidVariants() || [] : this.ps.getAllD2RaidVariants() || [];
+      const raidClears = raidVariants.reduce(
+        (n: number, g: { variants?: Array<{ hasClear?: boolean }> }) =>
+          n + (g.variants || []).filter(v => v.hasClear).length,
+        0
+      );
+      if (raidClears) parts.push(`${raidClears} raid clears`);
+      if (game === 'D2') {
+        const dungeonVariants = this.ps.getAllD2DungeonVariants() || [];
+        const dungeonClears = dungeonVariants.reduce(
+          (n: number, g: { variants?: Array<{ hasClear?: boolean }> }) =>
+            n + (g.variants || []).filter(v => v.hasClear).length,
+          0
+        );
+        if (dungeonClears) parts.push(`${dungeonClears} dungeon clears`);
+      }
+      if (this.ps.getAggregateFirstEver(game)) parts.push('first-ever set');
+    } catch {
+      /* host still wiring */
+    }
+    return { line: parts.length ? `${game}: ${parts.join(' · ')}` : `${game}: firsts` };
+  }
+
   @HostListener('click', ['$event'])
   onDelegatedClick(event: MouseEvent): void {
     const el = (event.target as HTMLElement | null)?.closest?.('[dcKind]') as HTMLElement | null;

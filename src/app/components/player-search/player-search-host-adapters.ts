@@ -784,9 +784,7 @@ export function build_asActivityBreakdownLoadHost(c: any) {
     setActivityBreakdownGroups: (
       groups: any) => {
       c.activityBreakdownGroups = groups;
-      c.breakdownActiveTimeSeconds = (groups || []).reduce((sum: number, group: { rows?: Array<{ timeSeconds?: number }> }) => {
-        return sum + (group.rows || []).reduce((rowSum, row) => rowSum + (row.timeSeconds || 0), 0);
-      }, 0);
+      // Do not derive dossier Active time from (possibly year-filtered) groups.
     },
     recomputeBreakdownChartData: () => c.recomputeBreakdownChartData(),
     logBreakdownDebug: (context: string) => c.logBreakdownDebug(context),

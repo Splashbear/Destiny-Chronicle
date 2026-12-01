@@ -69,6 +69,7 @@
     </div>
   </div>
 </section>
+<!-- Phase 6 headline is rendered above time-story in the host so it leads the first screen. -->
 <div *ngIf="ps.selectedPlayers.length > 0 && ps.loadingActivityBreakdown" class="flex items-center justify-center gap-2 py-8 text-slate-400">
   <app-destiny-loader size="sm"></app-destiny-loader>
   <span>Loading activity breakdown…</span>
@@ -81,20 +82,21 @@
     <p class="text-slate-400 text-sm">Same year, accounts, and categories as the chart above.</p>
     <button (click)="ps.exportBreakdownToExcel()"
             [disabled]="!ps.activityBreakdownGroups.length"
-            class="px-3 py-1.5 text-sm destiny-btn-primary disabled:opacity-50 transition-colors flex items-center gap-2">
+            class="px-3 py-1.5 text-sm destiny-btn-primary disabled:opacity-50 transition-colors flex items-center gap-2 min-h-[44px]">
       <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4-4m4 4V4" /></svg>
       Export to Excel
     </button>
   </div>
-  <!-- Summary cards: click to filter; selected cards show only their activity in the table below -->
+  <!-- Summary cards: filter the rows below -->
   <div class="mb-4">
-    <div class="flex items-center justify-between mb-2">
-      <p class="text-slate-400 text-sm">Click a card to filter the table below. Click again to deselect. When none are selected, all activities are shown.</p>
+    <div class="flex items-center justify-between mb-2 gap-2 flex-wrap">
+      <p class="text-slate-400 text-sm dc-copy-click">Click a card to filter the table below. Click again to deselect. When none are selected, all activities are shown.</p>
+      <p class="text-slate-400 text-sm dc-copy-tap">Tap a card to filter the list below. Tap again to deselect. When none are selected, all activities are shown.</p>
       <div class="flex items-center gap-2">
-        <button type="button" (click)="ps.expandAllBreakdownGroups()" class="px-3 py-1.5 text-sm text-slate-300 hover:text-white destiny-btn-secondary">Expand all</button>
-        <button type="button" (click)="ps.collapseAllBreakdownGroups()" class="px-3 py-1.5 text-sm text-slate-300 hover:text-white destiny-btn-secondary">Collapse all</button>
+        <button type="button" (click)="ps.expandAllBreakdownGroups()" class="px-3 py-1.5 text-sm text-slate-300 hover:text-white destiny-btn-secondary min-h-[44px]">Expand all</button>
+        <button type="button" (click)="ps.collapseAllBreakdownGroups()" class="px-3 py-1.5 text-sm text-slate-300 hover:text-white destiny-btn-secondary min-h-[44px]">Collapse all</button>
         <button type="button" (click)="ps.breakdownTilesCollapsed = !ps.breakdownTilesCollapsed"
-              class="flex items-center gap-1 px-3 py-1.5 text-sm text-slate-300 hover:text-white destiny-btn-secondary">
+              class="flex items-center gap-1 px-3 py-1.5 text-sm text-slate-300 hover:text-white destiny-btn-secondary min-h-[44px]">
         <span>{{ ps.breakdownTilesCollapsed ? 'Show' : 'Hide' }} Tiles</span>
         <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"
              [class.rotate-180]="!ps.breakdownTilesCollapsed">

@@ -801,10 +801,17 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       activeDurationIncomplete: !!this.breakdownActiveDurationIncomplete,
       historySyncInProgress: this.timeStorySyncInProgress,
       accountStatsPending: !!this.accountStatsPending,
+      sealsPending: this.dossierSealsPending,
       classSeconds,
       haveCharacters,
       formatSeconds: (s) => this.formatSecondsToHoursMinutes(s),
     });
+  }
+
+  /** D2 titles not loaded yet — seal totals would flash 0. */
+  get dossierSealsPending(): boolean {
+    const hasD2 = (this.selectedPlayers || []).some((p) => !this.isD1Player(p));
+    return hasD2 && !(Array.isArray(this.aggregatedTitles) && this.aggregatedTitles.length > 0);
   }
 
   get dossierHeaderPlayedSeconds(): number {
@@ -866,6 +873,20 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       sealsLabel: this.dossierHeaderSealCount,
       statsPending: !!this.accountStatsPending || !!this.timeStorySyncInProgress,
     });
+  }
+
+  /**
+   * ≤1024 Breakdown headline from already-loaded totals.
+   * Prefer dossier Active seconds (same source as the career line); append type
+   * count only when summary cards are ready. Never stay on "—" when seconds exist.
+   */
+  get mobileBreakdownSummaryLine(): string {
+    const types = this.activityBreakdownSummaryCards?.length || 0;
+    // All-years dossier Active for the hours (not a year-filtered card sum).
+    const secs = this.breakdownActiveTimeSeconds || 0;
+    if (secs <= 0) return '—';
+    const time = this.formatSecondsToHoursMinutes(secs);
+    return types > 0 ? `${time} in activities · ${types} types` : `${time} in activities`;
   }
 
   toggleMobileCareerExpanded(): void {
@@ -1057,7 +1078,10 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
         for (const tg of yg.typeGroups || []) {
           const n = tg.activities?.length || 0;
           if (!n) continue;
-          parts.push(n > 1 ? `${tg.name} ×${n}` : tg.name);
+          const name = String(tg.name || '').trim();
+          // Manifest may still resolve names — never publish "Loading..." as settled copy.
+          if (!name || name === 'Loading...' || name === 'Unknown Activity') continue;
+          parts.push(n > 1 ? `${name} ×${n}` : name);
         }
         cards.push({
           year: yg.year,
@@ -1482,9 +1506,17 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
           this.getBreakdownIdentityByMembership(),
           timeZone
         );
-        this.breakdownActiveTimeSeconds = view.bars.totalSeconds;
-        this.breakdownActiveDurationIncomplete = !!view.activeDurationIncomplete;
-      } else {
+        const next = view.bars.totalSeconds || 0;
+        // Keep the first settled dossier Active across tabs. Opening Breakdown
+        // reloads unified view (and may clear cache) with a different total that
+        // belongs on the time-story chart, not the career Active field.
+        if (!this.breakdownActiveTimeSeconds && next > 0) {
+          this.breakdownActiveTimeSeconds = next;
+          this.breakdownActiveDurationIncomplete = !!view.activeDurationIncomplete;
+        } else if (!this.breakdownActiveTimeSeconds) {
+          this.breakdownActiveDurationIncomplete = !!view.activeDurationIncomplete;
+        }
+      } else if (!this.breakdownActiveTimeSeconds) {
         this.breakdownActiveTimeSeconds = 0;
         this.breakdownActiveDurationIncomplete = false;
       }
