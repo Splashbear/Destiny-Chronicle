@@ -606,8 +606,9 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       typeof this.formatSelectedDateLabel === 'function'
         ? this.formatSelectedDateLabel()
         : dateKey;
-    const statsPending = !!(this.accountStatsPending || this.timeStorySyncInProgress);
-    const dayLoading = !!(this.loadingActivities?.[this.selectedDate] || this.profileLoadInProgress);
+    const careerPending = !!(this.accountStatsPending || this.timeStorySyncInProgress);
+    const dayBrowseLoading = !!(this.loadingActivities?.[this.selectedDate]);
+    // profileLoadInProgress must not blank tab notes whose own source is ready.
 
     const ctx: any = {
       tab: notesTab,
@@ -615,7 +616,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       accountKey,
       dateKey: notesTab === 'activities' ? dateKey : new Date().toISOString().slice(0, 10),
       dateLabel,
-      statsPending: statsPending || dayLoading,
+      statsPending: careerPending,
     };
 
     if (notesTab === 'activities') {
@@ -638,70 +639,80 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
           }
         }
       }
-      const emptyDay = !dayLoading && (summary.activityCount || 0) === 0;
+      const countRaw = Number(summary.activityCount) || 0;
+      const yearsRaw = Number(summary.yearCount) || 0;
+      const durationOk =
+        !!summary.durationLabel && summary.durationLabel !== '—';
+      const hasSettledToday =
+        countRaw > 0 || yearsRaw > 0 || durationOk || !!feat?.name;
+      // Prefer settled today-card figures over a lingering day-browse flag.
+      const todayPending = dayBrowseLoading && !hasSettledToday;
+      ctx.statsPending = todayPending;
+      const emptyDay = !todayPending && countRaw === 0;
       ctx.today = {
-        activityCount: dayLoading ? null : summary.activityCount,
-        yearCount: dayLoading ? null : summary.yearCount,
-        oldestYear: emptyDay || dayLoading ? null : oldest,
-        durationLabel: dayLoading || summary.durationLabel === '—' ? null : summary.durationLabel,
+        activityCount: todayPending ? null : summary.activityCount,
+        yearCount: todayPending ? null : summary.yearCount,
+        oldestYear: emptyDay || todayPending ? null : oldest,
+        durationLabel: todayPending || !durationOk ? null : summary.durationLabel,
         featured: feat?.name || null,
         emptyDay,
         firstActivity: feat?.kind === 'First' ? feat.name : null,
         firstYear: feat?.kind === 'First' ? feat.year : null,
-        raidName,
-        raidYear,
+        raidName: todayPending ? null : raidName,
+        raidYear: todayPending ? null : raidYear,
       };
     }
 
     if (notesTab === 'firsts') {
       const d2 = this.getAggregateFirstEver?.('D2');
       const d1 = this.getAggregateFirstEver?.('D1');
-      const d2Name =
-        (typeof this.getActivityName === 'function' && d2
-          ? this.getActivityName(d2, false)
-          : null) ||
-        d2?.activityDetails?.activityName ||
-        d2?.activityName ||
-        null;
-      const d1Name =
-        (typeof this.getActivityName === 'function' && d1
-          ? this.getActivityName(d1, true)
-          : null) ||
-        d1?.activityDetails?.activityName ||
-        d1?.activityName ||
-        null;
-      ctx.firsts = {
-        d2Activity: d2Name ? String(d2Name) : null,
-        d2Date: d2?.period ? String(d2.period).slice(0, 10) : null,
-        d1Activity: d1Name ? String(d1Name) : null,
-        d1Date: d1?.period ? String(d1.period).slice(0, 10) : null,
+      const pickName = (row: any, isD1: boolean): string | null => {
+        if (!row) return null;
+        const fromHost =
+          typeof this.getActivityName === 'function'
+            ? this.getActivityName(row, isD1)
+            : null;
+        const raw =
+          (fromHost && !/^unknown activity/i.test(String(fromHost)) ? fromHost : null) ||
+          row?.name ||
+          row?.activityName ||
+          row?.activityDetails?.activityName ||
+          null;
+        const s = raw != null ? String(raw).trim() : '';
+        return s && !/^unknown activity/i.test(s) ? s : null;
       };
-      // Career firsts — do not blank the panel solely because On This Day is browsing.
-      if (ctx.firsts.d2Activity || ctx.firsts.d1Activity) {
-        ctx.statsPending = false;
-      }
+      const pickDate = (row: any): string | null => {
+        if (!row) return null;
+        const raw = row.period || row.completionDate || null;
+        return raw ? String(raw).slice(0, 10) : null;
+      };
+      ctx.firsts = {
+        d2Activity: pickName(d2, false),
+        d2Date: pickDate(d2),
+        d1Activity: pickName(d1, true),
+        d1Date: pickDate(d1),
+      };
+      const hasFirst = !!(ctx.firsts.d2Activity || ctx.firsts.d1Activity);
+      ctx.statsPending = !hasFirst && (!!this.loadingGuardianFirsts || careerPending);
     }
 
     if (notesTab === 'breakdown') {
       // Same sources as mobileBreakdownSummaryLine — never career game totals.
       const secs = this.breakdownActiveTimeSeconds || 0;
       const types = this.activityBreakdownSummaryCards?.length || 0;
-      const loadingBd = !!this.loadingActivityBreakdown;
+      const hoursReady = secs > 0;
       ctx.breakdown = {
-        hoursLabel: !loadingBd && secs > 0 ? this.formatSecondsToHoursMinutes(secs) : null,
-        typesLabel: !loadingBd && types > 0 ? String(types) : null,
+        hoursLabel: hoursReady ? this.formatSecondsToHoursMinutes(secs) : null,
+        typesLabel: types > 0 ? String(types) : null,
       };
-      if (loadingBd || secs <= 0 || types <= 0) {
-        ctx.statsPending = true;
-      } else {
-        ctx.statsPending = false;
-      }
+      // Hours alone are enough; types optional. Do not require types > 0.
+      ctx.statsPending = !hoursReady;
     }
 
     if (notesTab === 'titles') {
       const titles = this.aggregatedTitles || [];
       const owned = titles.filter((t: any) => !!t?.completed).length;
-      const pending = !!this.loadingTitlesOverall || (statsPending && owned === 0 && !titles.length);
+      const pending = !!this.loadingTitlesOverall || (careerPending && owned === 0 && !titles.length);
       ctx.statsPending = pending;
       ctx.titles = { owned: pending ? null : owned };
     }
@@ -1682,8 +1693,13 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       }
     } catch (err) {
       console.error('[ActivityBreakdown] Failed to refresh Active time', err);
+    } finally {
+      // Active-time fetch is done; type cards arrive via onUnifiedYearView.
+      // Never leave this flag stuck true after the mixin returns.
+      this.loadingActivityBreakdown = false;
+      this.publishTyraNotesContext();
+      this.cdr.markForCheck();
     }
-    this.cdr.markForCheck();
   }
 
 

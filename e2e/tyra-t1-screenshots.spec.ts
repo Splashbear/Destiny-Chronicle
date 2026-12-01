@@ -186,13 +186,33 @@ test.describe('Tyra T1 notes panel', () => {
     await expect(toggle).toBeEnabled({ timeout: 20_000 });
     await toggle.click();
     await page.locator('#dc-tyra-notes-panel').waitFor({ state: 'visible', timeout: 10_000 });
+    await page.evaluate(() => {
+      (window as any).__dcRegression?.host?.()?.publishTyraNotesContext?.();
+    });
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(OUT, 'panel-open-today-430x932.png'), fullPage: false });
+    const todayNote = (
+      (await page.locator('.dc-tyra-notes__list li').first().textContent().catch(() => '')) || ''
+    ).trim();
+    const todayHeadline = await page.evaluate(() => {
+      const card =
+        document.querySelector('.dc-today-card, .dc-mobile-tab-summary')?.textContent || '';
+      return {
+        hasActivities: /\d+\s*activit/i.test(card),
+        hasHours: /\d+\s*h/i.test(card),
+      };
+    });
     metrics['otd-open-430'] = {
       ...(await page.evaluate(OVERFLOW_FN)),
       panelOpen: await page.locator('#dc-tyra-notes-panel').isVisible(),
       noteCount: await page.locator('.dc-tyra-notes__list li').count(),
+      noteText: todayNote,
+      headlineHasNumbers: todayHeadline.hasActivities || todayHeadline.hasHours,
     };
+    if (todayHeadline.hasActivities || todayHeadline.hasHours) {
+      expect(todayNote).toBeTruthy();
+      expect(/still assembling/i.test(todayNote)).toBe(false);
+    }
 
     // Switch off
     const switchBox = page.locator('.dc-tyra-notes__switch input');
@@ -240,8 +260,7 @@ test.describe('Tyra T1 notes panel', () => {
         await toggle.click().catch(() => undefined);
         await page.waitForTimeout(300);
       }
-      // Prefer settled tab notes; assembling is allowed while the tab source catches up.
-      const noteDeadline = Date.now() + 45_000;
+      const noteDeadline = Date.now() + 60_000;
       while (Date.now() < noteDeadline) {
         await page.evaluate(() => {
           (window as any).__dcRegression?.host?.()?.publishTyraNotesContext?.();
@@ -258,12 +277,36 @@ test.describe('Tyra T1 notes panel', () => {
         path: path.join(OUT, `panel-open-${tab.file}-430x932.png`),
         fullPage: false,
       });
+      const noteText = (
+        (await page.locator('.dc-tyra-notes__list li').first().textContent().catch(() => '')) || ''
+      ).trim();
+      const tabReady = await page.evaluate((key) => {
+        const summary =
+          document.querySelector('.dc-mobile-tab-summary')?.textContent ||
+          document.querySelector('.dc-breakdown-career__line')?.textContent ||
+          '';
+        if (key === 'breakdown') {
+          return /\d+\s*h/i.test(summary) || /in activities/i.test(summary);
+        }
+        if (key === 'firsts') {
+          const body = document.body?.innerText || '';
+          return /first ever/i.test(body) || /first-ever set/i.test(summary);
+        }
+        if (key === 'titles') {
+          return /\d+\s*seal/i.test(summary) || /\d+\s*seal/i.test(document.body?.innerText || '');
+        }
+        return false;
+      }, tab.key);
       metrics[`${tab.file}-open`] = {
-        noteText: (
-          await page.locator('.dc-tyra-notes__list li').first().textContent().catch(() => '')
-        )?.trim(),
+        noteText,
         hasInline: (await page.locator('.dc-mobile-tab-summary dc-tyra-line').count()) > 0,
+        tabReady,
       };
+      // Fail when the tab already shows settled numbers but Tyra still says assembling.
+      if (tabReady) {
+        expect(noteText).toBeTruthy();
+        expect(/still assembling/i.test(noteText)).toBe(false);
+      }
     }
 
     await phone.close();

@@ -40,6 +40,7 @@ export abstract class PlayerSearchBreakdownMixin extends PlayerSearchFirstsMixin
     // Time-story chart keeps its own "Time in activities" figure.
     this.loadingActivityBreakdown = false;
     this.recomputeBreakdownChartData();
+    this.publishTyraNotesContext();
     this.cdr.markForCheck();
   }
 

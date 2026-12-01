@@ -127,6 +127,12 @@ export const TYRA_LINES: readonly TyraLineDef[] = [
     template: 'Breakdown. {hours} on record in activities · {types} types.',
   },
   {
+    id: 35,
+    slot: 'tab-breakdown',
+    // Hours-only when type cards are not ready yet (same as mobileBreakdownSummaryLine).
+    template: 'Breakdown. {hours} on record in activities.',
+  },
+  {
     id: 20,
     slot: 'tab-titles',
     template: 'Titles. {owned} seals on file. Earn dates are not recorded.',

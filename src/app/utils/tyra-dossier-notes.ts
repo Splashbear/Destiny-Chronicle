@@ -18,6 +18,10 @@ export interface TyraDossierNotesContext {
   dateKey: string;
   /** Formatted date label for templates. */
   dateLabel: string;
+  /**
+   * Career / day browse still settling. Per-tab selectors omit unsettled figures
+   * but must not blank a tab that already has its own settled source.
+   */
   statsPending: boolean;
   today?: {
     activityCount: number | null;
@@ -58,13 +62,11 @@ const NO_VIEW = 33;
 /**
  * 1–3 panel notes for the current tab. Omits figures while pending / missing / zero flash.
  * Deterministic for the same context + calendar day.
+ * Pending is per source — never assembling-only solely because career statsPending is true
+ * when the tab already has settled figures.
  */
 export function selectTyraPanelNotes(ctx: TyraDossierNotesContext | null | undefined): TyraNoteLine[] {
   if (!ctx) return [filled(NO_VIEW, {})!].filter(Boolean) as TyraNoteLine[];
-  if (ctx.statsPending) {
-    const line = filled(ASSEMBLING, {});
-    return line ? [line] : [];
-  }
 
   switch (ctx.tab) {
     case 'activities':
@@ -90,7 +92,9 @@ export function selectTyraInlineLine(ctx: TyraDossierNotesContext | null | undef
 
 function selectTodayPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
   const t = ctx.today;
-  if (!t) return pack(ctx, [ASSEMBLING], {});
+  if (!t) {
+    return pack(ctx, [ASSEMBLING], {});
+  }
   if (t.emptyDay) {
     return pickFilled(ctx, 'today-empty', [
       () => filled(15, {}),
@@ -104,6 +108,14 @@ function selectTodayPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
   const duration = nonEmpty(t.durationLabel);
   const featured = nonEmpty(t.featured);
   const name = (ctx.name || '').trim() || 'Guardian';
+  const hasSettledFigure =
+    count != null || years != null || !!duration || !!featured || !!oldest;
+
+  // Mid-load with no today figures yet — assembling. Career statsPending alone
+  // must not blank a day that already shows activities / duration / featured.
+  if (ctx.statsPending && !hasSettledFigure) {
+    return pack(ctx, [ASSEMBLING], {});
+  }
 
   const candidates: Array<() => TyraNoteLine | null> = [];
   if (count != null && years != null && oldest != null) {
@@ -145,7 +157,9 @@ function selectTodayPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
 
 function selectFirstsPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
   const f = ctx.firsts;
-  if (!f) return pack(ctx, [ASSEMBLING], {});
+  if (!f) {
+    return pack(ctx, [ASSEMBLING], {});
+  }
   const out: TyraNoteLine[] = [];
   if (nonEmpty(f.d2Activity) && nonEmpty(f.d2Date)) {
     const line = filled(17, { activity: f.d2Activity, date: f.d2Date });
@@ -156,39 +170,43 @@ function selectFirstsPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
     if (line) out.push(line);
   }
   if (!out.length) {
-    const assembling = filled(ASSEMBLING, {});
-    return assembling ? [assembling] : [];
+    // Genuinely still loading firsts — assembling. statsPending alone is not enough
+    // once a first-ever row exists (caller must fill activity+date).
+    return pack(ctx, [ASSEMBLING], {});
   }
   return out.slice(0, 3);
 }
 
 function selectBreakdownPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
   const b = ctx.breakdown;
-  if (!b) return pack(ctx, [ASSEMBLING], {});
+  if (!b) {
+    return pack(ctx, [ASSEMBLING], {});
+  }
   const hours = nonEmpty(b.hoursLabel);
   const types = nonEmpty(b.typesLabel);
-  if (!hours || !types) {
-    const assembling = filled(ASSEMBLING, {});
-    return assembling ? [assembling] : [];
+  if (!hours) {
+    return pack(ctx, [ASSEMBLING], {});
   }
   // Skip bare 0 flashes
-  if (/^0+(\s|$)/.test(types) || /^0+h/.test(hours)) {
-    const assembling = filled(ASSEMBLING, {});
-    return assembling ? [assembling] : [];
+  if (/^0+h/.test(hours) || (types && /^0+(\s|$)/.test(types))) {
+    return pack(ctx, [ASSEMBLING], {});
   }
-  const line = filled(19, { hours, types });
-  return line ? [line] : [];
+  if (types) {
+    const withTypes = filled(19, { hours, types });
+    if (withTypes) return [withTypes];
+  }
+  // Hours settled, type cards not ready — same as mobileBreakdownSummaryLine.
+  const hoursOnly = filled(35, { hours });
+  return hoursOnly ? [hoursOnly] : pack(ctx, [ASSEMBLING], {});
 }
 
 function selectTitlesPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
   const owned = ctx.titles?.owned;
   if (owned == null || !Number.isFinite(owned) || owned < 0) {
-    const assembling = filled(ASSEMBLING, {});
-    return assembling ? [assembling] : [];
+    return pack(ctx, [ASSEMBLING], {});
   }
   if (ctx.statsPending && owned === 0) {
-    const assembling = filled(ASSEMBLING, {});
-    return assembling ? [assembling] : [];
+    return pack(ctx, [ASSEMBLING], {});
   }
   const line = filled(20, { owned });
   return line ? [line] : [];

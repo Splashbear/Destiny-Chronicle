@@ -60,13 +60,13 @@ describe('selectTyraPanelNotes', () => {
     expect([15, 16]).toContain(notes[0].id);
   });
 
-  it('omits numeric claims while statsPending', () => {
+  it('assembles when statsPending and Today has no settled figures', () => {
     const notes = selectTyraPanelNotes(
       base({
         statsPending: true,
         today: {
-          activityCount: 0,
-          yearCount: 0,
+          activityCount: null,
+          yearCount: null,
           oldestYear: null,
           durationLabel: null,
           featured: null,
@@ -81,6 +81,29 @@ describe('selectTyraPanelNotes', () => {
     expect(notes).toEqual([
       { id: 32, text: 'The ledger is still assembling.' },
     ]);
+  });
+
+  it('does not assembling-only when statsPending but Today figures are settled', () => {
+    const notes = selectTyraPanelNotes(
+      base({
+        statsPending: true,
+        today: {
+          activityCount: 35,
+          yearCount: 5,
+          oldestYear: 2017,
+          durationLabel: '9h 24m',
+          featured: "Crota's End",
+          emptyDay: false,
+          firstActivity: null,
+          firstYear: null,
+          raidName: "Crota's End",
+          raidYear: 2023,
+        },
+      })
+    );
+    expect(notes.length).toBeGreaterThan(0);
+    expect(notes.every(n => n.id !== 32)).toBe(true);
+    expect(notes.some(n => /35|9h|Crota|Splashbear/i.test(n.text))).toBe(true);
   });
 
   it('fills Firsts / Breakdown / Titles from settled data', () => {
@@ -117,6 +140,23 @@ describe('selectTyraPanelNotes', () => {
     ).toBe(20);
   });
 
+  it('fills Firsts line 17 from D2 name+date even when statsPending', () => {
+    const notes = selectTyraPanelNotes(
+      base({
+        tab: 'firsts',
+        statsPending: true,
+        firsts: {
+          d2Activity: 'The Arms Dealer',
+          d2Date: '2017-09-06',
+          d1Activity: null,
+          d1Date: null,
+        },
+      })
+    );
+    expect(notes[0].id).toBe(17);
+    expect(notes[0].text).toContain('The Arms Dealer');
+  });
+
   it('skips bare 0 types / 0h flashes on Breakdown', () => {
     const notes = selectTyraPanelNotes(
       base({
@@ -127,14 +167,17 @@ describe('selectTyraPanelNotes', () => {
     expect(notes[0].id).toBe(32);
   });
 
-  it('omits Breakdown when types are missing (no career games substitute)', () => {
+  it('speaks Breakdown hours when types are missing (no career games substitute)', () => {
     const notes = selectTyraPanelNotes(
       base({
         tab: 'breakdown',
+        statsPending: true,
         breakdown: { hoursLabel: '120h 5m', typesLabel: null },
       })
     );
-    expect(notes[0].id).toBe(32);
+    expect(notes[0].id).toBe(35);
+    expect(notes[0].text).toContain('120h 5m');
+    expect(notes[0].text).not.toMatch(/types/i);
   });
 
   it('returns the no-view line for Heatmap / Played With', () => {
