@@ -56,3 +56,10 @@ inkscape-1.4.2_2025-05-13_f4327f4-x64.msi
 # Home PC local env (paths)
 api-server/scripts/home-pc.env
 api-server/scripts/home-pc.env.cmd
+
+# Local chat history exports and test/screenshot output (keep out of git)
+.specstory/
+/e2e/artifacts
+/screenshots
+/playwright-report
+/blob-report

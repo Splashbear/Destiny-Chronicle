@@ -57,7 +57,7 @@ The converter script builds the compact flag lookup from the v3_*.json scan file
 
 ```bash
 cd api-server
-npx ts-node scripts/build-flag-lookup.ts //Exit43Server/.../v3_json /path/to/flag_lookup
+npx ts-node scripts/build-flag-lookup.ts <path-to-v3_json-scan-files> /path/to/flag_lookup
 ```
 
 **Input format (v3_*.json files):**

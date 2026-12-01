@@ -8,7 +8,7 @@
  *   PLAYED_WITH_NAME_TABLE          source parquet / glob (required)
  *   PLAYED_WITH_NAME_SEARCH_ROOT    output root (required)
  *
- * Gate: do not run the full ChronicleServer build until Splashbear approves
+ * Gate: do not run the full home-server build until Splashbear approves
  * the 20-mid validation in BOT_DECISIONS.md.
  */
 import { createRequire } from 'module';
