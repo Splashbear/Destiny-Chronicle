@@ -36,7 +36,8 @@ export abstract class PlayerSearchBreakdownMixin extends PlayerSearchFirstsMixin
   onUnifiedYearView(view: UnifiedYearViewEvent): void {
     this.activityBreakdownRows = view.rows;
     this.activityBreakdownGroups = this.activityBreakdownService.groupRowsByType(view.rows || []);
-    this.breakdownActiveTimeSeconds = view.allYearsSeconds || 0;
+    // Do not overwrite dossier Active time — loadActivityBreakdown owns that total.
+    // Time-story chart keeps its own "Time in activities" figure.
     this.loadingActivityBreakdown = false;
     this.recomputeBreakdownChartData();
     this.cdr.markForCheck();

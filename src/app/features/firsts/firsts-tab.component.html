@@ -397,7 +397,7 @@
     <div class="destiny-modal-section rounded-lg overflow-hidden hover:border-[rgba(245,197,66,0.35)] transition-colors mb-4 min-w-0">
       <div class="relative firsts-card-media">
         <ng-container *ngIf="ps.getActivityImage(firstD2, false) as img">
-          <img *ngIf="img && typeof img === 'string'" [src]="img" class="w-full h-24 object-cover pgcr-thumb" alt="Activity" />
+          <img *ngIf="img && typeof img === 'string'" [src]="img" class="w-full h-24 object-cover pgcr-thumb" [alt]="ps.getActivityName(firstD2, false) || 'Activity'" />
           <span *ngIf="img && typeof img !== 'string'" class="activity-image" [innerHTML]="img"></span>
         </ng-container>
         <div class="pgcr-image-scrim pgcr-image-scrim--compact"></div>
@@ -453,7 +453,7 @@
     <div class="destiny-modal-section rounded-lg overflow-hidden hover:border-[rgba(245,197,66,0.35)] transition-colors mb-4 min-w-0">
       <div class="relative firsts-card-media">
         <ng-container *ngIf="ps.getActivityImage(firstD1, true) as img">
-          <img *ngIf="img && typeof img === 'string'" [src]="img" class="w-full h-24 object-cover pgcr-thumb" alt="Activity" />
+          <img *ngIf="img && typeof img === 'string'" [src]="img" class="w-full h-24 object-cover pgcr-thumb" [alt]="ps.getActivityName(firstD1, true) || 'Activity'" />
           <span *ngIf="img && typeof img !== 'string'" class="activity-image" [innerHTML]="img"></span>
         </ng-container>
         <div class="pgcr-image-scrim pgcr-image-scrim--compact"></div>
@@ -522,7 +522,7 @@
                     <ng-container *ngIf="ps.getActivityImage(first, ps.isD1Player(player)) as img">
                       <img *ngIf="img && typeof img === 'string'" [src]="img"
                            class="w-full object-cover pgcr-thumb"
-                           alt="Activity"
+                           [alt]="ps.getActivityName(first, ps.isD1Player(player)) || 'Activity'"
                            [ngClass]="group.players.length === 1 ? 'h-40 sm:h-52 md:h-56' : 'h-24'" />
                       <span *ngIf="img && typeof img !== 'string'" class="activity-image" [innerHTML]="img"></span>
                     </ng-container>
@@ -601,7 +601,7 @@
           <ng-container *ngIf="ps.getFirstEverForPlayer(player) as first">
             <div class="relative firsts-card-media">
               <ng-container *ngIf="ps.getActivityImage(first, ps.isD1Player(player)) as img">
-                <img *ngIf="img && typeof img === 'string'" [src]="img" class="w-full h-24 object-cover pgcr-thumb" alt="Activity" />
+                <img *ngIf="img && typeof img === 'string'" [src]="img" class="w-full h-24 object-cover pgcr-thumb" [alt]="ps.getActivityName(first, ps.isD1Player(player)) || 'Activity'" />
                 <span *ngIf="img && typeof img !== 'string'" class="activity-image" [innerHTML]="img"></span>
               </ng-container>
               <div class="pgcr-image-scrim pgcr-image-scrim--compact"></div>
@@ -674,7 +674,7 @@
             <ng-container *ngIf="ps.getFirstEverForPlayer(player) as first">
               <div class="relative firsts-card-media">
                 <ng-container *ngIf="ps.getActivityImage(first, ps.isD1Player(player)) as img">
-                  <img *ngIf="img && typeof img === 'string'" [src]="img" class="w-full h-24 object-cover pgcr-thumb" alt="Activity" />
+                  <img *ngIf="img && typeof img === 'string'" [src]="img" class="w-full h-24 object-cover pgcr-thumb" [alt]="ps.getActivityName(first, ps.isD1Player(player)) || 'Activity'" />
                   <span *ngIf="img && typeof img !== 'string'" class="activity-image" [innerHTML]="img"></span>
                 </ng-container>
                 <div class="pgcr-image-scrim pgcr-image-scrim--compact"></div>

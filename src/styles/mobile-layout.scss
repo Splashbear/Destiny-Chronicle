@@ -403,6 +403,15 @@ body {
   margin: 0;
 }
 
+/* Titles sort: full label readable on phone; ellipsis instead of mid-word clip. */
+@media (max-width: 1024px) {
+  .seal-poster-studio .control-sort {
+    max-width: none;
+    font-size: 16px !important;
+    min-height: 44px;
+  }
+}
+
 @media (max-width: 1024px) {
   .dc-copy-tap {
     display: unset;

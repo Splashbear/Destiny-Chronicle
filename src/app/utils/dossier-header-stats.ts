@@ -20,6 +20,11 @@ export interface DossierHeaderStatsInput {
   historySyncInProgress: boolean;
   /** True while Bungie profile/character rollup is still pending. */
   accountStatsPending: boolean;
+  /**
+   * True while seal totals are not trustworthy yet (e.g. D2 titles not loaded).
+   * Prevents flashing Seals: 0 before aggregatedTitles arrives.
+   */
+  sealsPending?: boolean;
   /** Bungie character minutes→seconds by class for scoped accounts. */
   classSeconds: { Hunter: number; Titan: number; Warlock: number };
   /** At least one scoped account has character rows loaded. */
@@ -97,7 +102,7 @@ export function buildDossierHeaderStats(input: DossierHeaderStatsInput): Dossier
   }
 
   let sealCountLabel = String(seals);
-  if (input.accountStatsPending) {
+  if (input.accountStatsPending || historyPending || input.sealsPending) {
     sealCountLabel = '—';
   }
 

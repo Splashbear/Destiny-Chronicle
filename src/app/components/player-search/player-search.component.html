@@ -216,6 +216,7 @@
             [perPlatformStats]="perPlatformStats"
             [selectedAccountKeys]="selectedAccountKeysForActivities"
             [statsPending]="accountStatsPending"
+            [sealsPending]="dossierSealsPending"
             (accountKeyToggle)="onSiteAccountCardToggle($event)">
           </app-account-card-grid>
         </div>
@@ -349,6 +350,7 @@
             [perPlatformStats]="perPlatformStats"
             [selectedAccountKeys]="selectedAccountKeysForActivities"
             [statsPending]="accountStatsPending"
+            [sealsPending]="dossierSealsPending"
             (accountKeyToggle)="onSiteAccountCardToggle($event)">
           </app-account-card-grid>
         </div>
@@ -589,17 +591,11 @@
 
         <div *ngIf="activeTab === 'breakdown'">
           @defer (on immediate) {
-            <!-- Phase 6: lead the ≤1024 first screen (hidden on desktop via .dc-mobile-tab-summary). -->
+            <!-- Phase 6: lead ≤1024 first screen from already-loaded totals (not stuck on —). -->
             <section *ngIf="selectedPlayers.length > 0"
                      class="dc-mobile-tab-summary"
                      aria-label="Breakdown summary">
-              <p class="dc-mobile-tab-summary__line"
-                 *ngIf="!loadingActivityBreakdown && activityBreakdownSummaryCards.length">
-                {{ formatSecondsToHoursMinutes(activityBreakdownTotalTimeSeconds) }} in activities
-                · {{ activityBreakdownSummaryCards.length }} types
-              </p>
-              <p class="dc-mobile-tab-summary__line"
-                 *ngIf="loadingActivityBreakdown || !activityBreakdownSummaryCards.length">—</p>
+              <p class="dc-mobile-tab-summary__line">{{ mobileBreakdownSummaryLine }}</p>
               <p class="dc-mobile-tab-summary__hint dc-helper-text">Filter tiles and activity rows below.</p>
             </section>
             <app-time-story-tab

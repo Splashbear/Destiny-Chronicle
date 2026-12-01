@@ -189,9 +189,10 @@ test.describe('Phase 6 screenshots', () => {
         .waitFor({ state: 'visible', timeout: 20_000 })
         .catch(() => undefined);
       if (tab.key === 'breakdown') {
+        // Numeric line from loaded totals (hours), not em-dash placeholder.
         await page
           .locator('.dc-mobile-tab-summary__line')
-          .filter({ hasText: /\d+\s+types/i })
+          .filter({ hasText: /\d+\s*h/i })
           .first()
           .waitFor({ state: 'visible', timeout: 90_000 })
           .catch(() => undefined);
@@ -207,12 +208,16 @@ test.describe('Phase 6 screenshots', () => {
         const sw = document.documentElement.scrollWidth;
         const iw = window.innerWidth;
         const summaryEl = document.querySelector('.dc-mobile-tab-summary') as HTMLElement | null;
+        const line = (document.querySelector('.dc-mobile-tab-summary__line')?.textContent || '').trim();
+        const career = (document.querySelector('.dc-dossier-hdr__career-line, .dc-breakdown-career__line')?.textContent || '').trim();
         const debugGone = !document.querySelector('.firsts-debug-caption');
         return {
           scrollWidth: sw,
           innerWidth: iw,
           overflows: sw > iw,
           hasSummary: !!summaryEl && getComputedStyle(summaryEl).display !== 'none',
+          summaryLine: line,
+          careerLine: career,
           debugCaptionGone: debugGone,
         };
       });
@@ -265,17 +270,51 @@ test.describe('Phase 6 screenshots', () => {
     await goTab(page, /Today|Activities/i, 'activities');
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.waitForTimeout(1500);
+    // Ensure titles (seal totals) are loaded before treating the dossier as settled.
+    await page.evaluate(async () => {
+      await (window as any).__dcRegression?.awaitTitles?.();
+    }).catch(() => undefined);
+    await page.waitForTimeout(1000);
+    // Settled seals + year cards (no Seals: 0, no Loading… activity names).
+    await page
+      .waitForFunction(() => {
+        const sealStat = [...document.querySelectorAll('.dc-dossier-hdr__stat')].find((el) =>
+          /seal/i.test(el.querySelector('.dc-dossier-hdr__label')?.textContent || '')
+        );
+        const sealsVal = (sealStat?.querySelector('.dc-dossier-hdr__stat-v')?.textContent || '').trim();
+        const sealsOk = !!sealsVal && sealsVal !== '0' && sealsVal !== '—';
+        const yrLines = [...document.querySelectorAll('.dc-dossier-hdr__yr-a')].map((el) =>
+          (el.textContent || '').trim()
+        );
+        const yearsOk =
+          yrLines.length > 0 &&
+          yrLines.every((t) => t && t !== '—' && !/^Loading/i.test(t));
+        return sealsOk && yearsOk;
+      }, { timeout: 120_000 })
+      .catch(() => undefined);
+    await page.waitForTimeout(500);
     await page.screenshot({ path: path.join(OUT, 'desktop-otd-1440x900.png'), fullPage: false });
     allMetrics['desktop-otd'] = await page.evaluate(() => {
       const sticky = document.querySelector('.dc-mobile-sticky-chrome') as HTMLElement | null;
       const tabbar = document.querySelector('.dc-mobile-tabbar') as HTMLElement | null;
       const summaryEl = document.querySelector('.dc-mobile-tab-summary') as HTMLElement | null;
       const clickHint = document.querySelector('.dc-desktop-accounts .dc-dossier-hdr__accounts-hint');
+      const stats = [...document.querySelectorAll('.dc-dossier-hdr__stat')].map((el) => ({
+        label: (el.querySelector('.dc-dossier-hdr__label')?.textContent || '').trim(),
+        value: (el.querySelector('.dc-dossier-hdr__stat-v')?.textContent || '').trim(),
+      }));
+      const yearLines = [...document.querySelectorAll('.dc-dossier-hdr__yr-a')].map((el) =>
+        (el.textContent || '').trim()
+      );
       return {
         stickyHidden: !sticky || getComputedStyle(sticky).display === 'none',
         tabbarHidden: !tabbar || getComputedStyle(tabbar).display === 'none',
         summaryHidden: !summaryEl || getComputedStyle(summaryEl).display === 'none',
         hasClickCopy: !!(clickHint?.textContent || '').includes('Click a card'),
+        sealsLabel: stats.find((s) => /seal/i.test(s.label))?.value || null,
+        activeLabel: stats.find((s) => /active/i.test(s.label))?.value || null,
+        yearLinesSample: yearLines.slice(0, 3),
+        yearLinesLoading: yearLines.some((t) => /Loading/i.test(t)),
       };
     });
 
@@ -284,18 +323,19 @@ test.describe('Phase 6 screenshots', () => {
       .locator('button')
       .filter({ hasText: /Export to Excel/i })
       .first()
-      .waitFor({ state: 'visible', timeout: 25_000 })
+      .waitFor({ state: 'attached', timeout: 60_000 })
       .catch(() => undefined);
-    await page.waitForTimeout(600);
     await page.locator('button').filter({ hasText: /Export to Excel/i }).first().scrollIntoViewIfNeeded().catch(() => undefined);
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(500);
+    // Open one group only (full Expand all can wedge a large dossier).
     const showGroup = page.locator('button').filter({ hasText: /^Show$/i }).first();
-    if (await showGroup.isVisible({ timeout: 2000 }).catch(() => false)) {
+    if (await showGroup.isVisible({ timeout: 3000 }).catch(() => false)) {
       await showGroup.click({ force: true }).catch(() => undefined);
-      await page.waitForTimeout(600);
+      await page.waitForTimeout(800);
     }
+    await page.locator('.breakdown-desktop-table table, .breakdown-desktop-table').first().waitFor({ state: 'attached', timeout: 15_000 }).catch(() => undefined);
     await page.locator('.breakdown-desktop-table').first().scrollIntoViewIfNeeded().catch(() => undefined);
-    await page.waitForTimeout(400);
+    await page.waitForTimeout(500);
     await page.screenshot({ path: path.join(OUT, 'desktop-breakdown-1440x900.png'), fullPage: false });
     allMetrics['desktop-breakdown'] = await page.evaluate(() => {
       const table = document.querySelector('.breakdown-desktop-table') as HTMLElement | null;

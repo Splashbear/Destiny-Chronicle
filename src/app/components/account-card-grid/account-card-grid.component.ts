@@ -64,7 +64,7 @@ export interface AccountCardPlatformStats {
             </div>
             <div class="text-yellow-300 font-mono text-sm"
                  title="Total played time from Bungie character minutes (includes orbit / Tower / social)">{{ displayPending ? '—' : formatDuration(plat.totalTime) }}</div>
-            <div class="text-xs text-slate-400">{{ displayPending ? '—' : plat.totalActivities }} activities · {{ plat.totalSeals }} seals</div>
+            <div class="text-xs text-slate-400">{{ displayPending ? '—' : plat.totalActivities }} activities · {{ (displayPending || sealsPending) ? '—' : plat.totalSeals }} seals</div>
           </div>
         </div>
       </div>
@@ -79,6 +79,8 @@ export class AccountCardGridComponent {
   @Input() hint: string | null = null;
   /** While true, show placeholders instead of 0 for count/time. */
   @Input() statsPending = false;
+  /** True while D2 title/seal totals are not ready — never flash 0 seals. */
+  @Input() sealsPending = false;
   @Output() accountKeyToggle = new EventEmitter<string>();
 
   constructor(
