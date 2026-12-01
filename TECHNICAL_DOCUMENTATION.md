@@ -1,5 +1,7 @@
 # Destiny Chronicle - Technical Documentation
 
+> **Historical document.** This file was written earlier in the project and is no longer kept up to date. For current behavior see [README.md](./README.md), [docs/FEATURES.md](./docs/FEATURES.md) and [CHANGELOG.md](./CHANGELOG.md).
+
 ## Overview
 
 Destiny Chronicle is a comprehensive activity tracking and analysis application for Destiny 1 and Destiny 2 players. Built with Angular 19 and TypeScript, it provides detailed activity history tracking, Guardian Firsts (first raid/dungeon completions, solo/solo flawless), Titles & Seals, and organized data presentation across both games.

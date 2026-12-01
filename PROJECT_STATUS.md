@@ -1,5 +1,7 @@
 # Project Status Report
 
+> **Historical document.** This file was written earlier in the project and is no longer kept up to date. For current behavior see [README.md](./README.md), [docs/FEATURES.md](./docs/FEATURES.md) and [CHANGELOG.md](./CHANGELOG.md).
+
 ## Current State (January 2026)
 
 ### Overview

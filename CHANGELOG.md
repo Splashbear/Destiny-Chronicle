@@ -2,6 +2,20 @@
 
 Newest first. One note per merged pull request. Older work is grouped by week.
 
+## 2026-12-01
+
+- **#141** Mobile UX Phase 7: on phones and tablets (1024px and narrower) the site sends anonymous scroll-depth events (25, 50, 75 and 100 percent, once each per tab) and a first-card-visible event on On This Day. No names or account IDs are sent, and desktop sends nothing new.
+- **#140** Mobile UX Phase 6: Firsts, Breakdown and Titles open with a short headline summary on phones. Wording says tap instead of click, small text has better contrast, links are at least 44px tall, and the career line no longer flashes zeros while loading.
+- **#139** Mobile UX Phase 5: On This Day activity cards are about two lines on phones, and Activity Breakdown shows stacked cards instead of the wide table. Desktop keeps the table.
+- **#138** Mobile UX Phase 3 and the Phase 4 bottom tab bar: a sticky date bar with day swipe, sideways account chips, and bottom tabs (Today, Firsts, Breakdown, Titles, More).
+
+## 2026-11-30
+
+- **#137** Mobile UX Phase 2: On This Day years start collapsed on phones and tablets, with the activity count and a one-line type summary on each year heading.
+- **#136** Mobile UX Phase 1: a today card leads On This Day on phones, and the career totals become one compact line that expands on tap.
+- **#135** Tyra's Notes: a header toggle (on by default) and Tyra Karn captions on the engram opening screens.
+- **#134** Mobile UX Phase 0: the engram opening fits phone screens, a tap skips the loading screen, and the dossier opens as soon as it is ready.
+
 ## 2026-10-19
 
 - **#53** The anniversary banner uses the same raid or dungeon clear the Firsts card shows, and it prints that full date.

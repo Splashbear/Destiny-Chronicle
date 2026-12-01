@@ -1,5 +1,7 @@
 # Destiny Chronicle Project Context
 
+> **Historical document.** This file was written earlier in the project and is no longer kept up to date. For current behavior see [README.md](./README.md), [docs/FEATURES.md](./docs/FEATURES.md) and [CHANGELOG.md](./CHANGELOG.md).
+
 ## Project Overview
 Destiny Chronicle is a web application that allows users to track and view their Destiny 1 and Destiny 2 gaming history, including activities, first completions, and titles. The application integrates with the Bungie API to fetch player data and provides a rich interface for viewing historical gaming data.
 

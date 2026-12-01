@@ -115,5 +115,13 @@ The site sends a few GA4 events through the existing `gtag` setup in `SiteAnalyt
 | `account_lookup` | `game` (D1\|D2\|mixed), `platform` (xbox\|psn\|steam\|…\|mixed), `account_count`, `source` (archive\|bungie\|mixed), `load_ms_bucket` (coarse) |
 | `lookup_error` | `error_type` only (e.g. `account_load_failed`, `cancelled`) |
 | `feature_view` | `feature` only (`heatmap`, `breakdown`, `titles`, `seal_poster`, `played_with`, …) |
+| `scroll_depth` | `feature` (`activities`, `firsts`, `breakdown`, `titles`), `scroll_depth` (25\|50\|75\|100), `viewport_class` (phone\|tablet) |
+| `first_card_visible` | `feature` (`activities`), `viewport_class` (phone\|tablet) |
 
 Params are allowlisted and scrubbed in `SiteAnalyticsService.sanitizeParams` before `gtag('event', …)`.
+
+### Scroll-depth events (phone and tablet only)
+
+`scroll_depth` and `first_card_visible` are sent only at 1024px wide and below. Each depth (25, 50, 75, 100 percent of the page) is sent at most once per tab per page view. `first_card_visible` is sent once on On This Day when the first activity card scrolls into view. Desktop (1025px and wider) sends neither event. The events carry only the generic fields in the table above, with no names, membership IDs, or IP addresses, and they add no new scripts.
+
+Visits from the site owner are not excluded from these counts.
