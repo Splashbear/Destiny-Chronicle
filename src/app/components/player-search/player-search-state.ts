@@ -229,8 +229,14 @@ export abstract class PlayerSearchState {
   mobileDefaultYearCollapseDone = false;
   /** Phase 2: this session applied the mobile default collapse (not a prior user pref). */
   mobileAppliedDefaultCollapse = false;
-  /** Phase 2: years the user explicitly expanded after the mobile default collapse. */
+  /** Phase 2/3: years the user explicitly expanded (persisted). */
   mobileUserExpandedYears = new Set<string>();
+  /** Phase 3: account menu from the name control (≤1024px). */
+  mobileAccountMenuOpen = false;
+  /** Phase 3: More sheet for bottom tab overflow. */
+  mobileMoreOpen = false;
+  /** Phase 3: active day-swipe gesture. */
+  mobileDaySwipe: { x: number; y: number; active: boolean; fromChipRow: boolean } | null = null;
   /** Mobile date-row overflow for Share & Archive */
   showDateOverflow = false;
   /** Activity breakdown: counts per specific activity (e.g. per raid, per playlist). */

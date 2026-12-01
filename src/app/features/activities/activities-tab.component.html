@@ -77,7 +77,9 @@
           </button>
           <div *ngIf="ps.headerOnThisDayYears.length"
                class="dc-today-card__chips"
-               aria-label="Jump to year">
+               aria-label="Jump to year"
+               (touchstart)="$event.stopPropagation()"
+               (touchend)="$event.stopPropagation()">
             <button *ngFor="let card of ps.headerOnThisDayYears"
                     type="button"
                     class="dc-today-card__chip"
@@ -174,9 +176,9 @@
         </div>
         <div *ngIf="!text.enabled() && !ps.loadingActivities[ps.selectedDate] && (ps.groupedActivitiesByAccount && ps.groupedActivitiesByAccount.length > 0)"
              class="space-y-6 w-full min-w-0 activities-glass-view">
-          <!-- Total time on the selected date for all activities -->
-          <div class="destiny-surface-panel p-4 flex flex-wrap items-center justify-between gap-2">
-            <span class="text-slate-300">Total time on the selected date for all activities ({{ ps.formatSelectedDateLabel() }})<span *ngIf="ps.hasAccountFilterForActivities" class="block text-xs text-[var(--destiny-gold)]/90 mt-1">Showing selected accounts only</span></span>
+          <!-- Duration copy is desktop-only (today card shows it on phone); keep collapse/view controls on mobile -->
+          <div class="destiny-surface-panel p-4 flex flex-wrap items-center justify-between gap-2 dc-otd-toolbar">
+            <span class="text-slate-300 dc-otd-toolbar__duration">Total time on the selected date for all activities ({{ ps.formatSelectedDateLabel() }})<span *ngIf="ps.hasAccountFilterForActivities" class="block text-xs text-[var(--destiny-gold)]/90 mt-1">Showing selected accounts only</span></span>
             <div class="flex flex-wrap items-center gap-2">
               <button type="button"
                       class="activity-toolbar-btn"
@@ -219,7 +221,7 @@
                   {{ ps.uiI18n.t('activities.sortNewest') }}
                 </button>
               </div>
-              <span class="text-xl font-bold text-[var(--destiny-gold)] font-mono">{{ ps.formatSecondsToHoursMinutes(ps.totalTimeForSelectedDate) }}</span>
+              <span class="text-xl font-bold text-[var(--destiny-gold)] font-mono dc-otd-toolbar__duration">{{ ps.formatSecondsToHoursMinutes(ps.totalTimeForSelectedDate) }}</span>
             </div>
           </div>
           <!-- Destiny 2 Panel -->
