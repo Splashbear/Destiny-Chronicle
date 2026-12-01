@@ -21,7 +21,7 @@
   "dependencies": {
     "duckdb-async": "^1.4.2",
     "express": "^5.2.1",
-    "express-rate-limit": "^7.5.1"
+    "express-rate-limit": "^8.7.5"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",
