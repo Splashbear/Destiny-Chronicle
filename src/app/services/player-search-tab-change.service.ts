@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core';
 import { SiteAnalyticsService } from './site-analytics.service';
+import { ScrollDepthBeaconService } from './scroll-depth-beacon.service';
 
 export type PlayerSearchTab =
   | 'activities'
@@ -29,7 +30,10 @@ export interface PlayerSearchTabChangeHost {
  */
 @Injectable({ providedIn: 'root' })
 export class PlayerSearchTabChangeService {
-  constructor(private siteAnalytics: SiteAnalyticsService) {}
+  constructor(
+    private siteAnalytics: SiteAnalyticsService,
+    private scrollDepthBeacon: ScrollDepthBeaconService
+  ) {}
 
   async onTabChange(
     host: PlayerSearchTabChangeHost,
@@ -56,6 +60,13 @@ export class PlayerSearchTabChangeService {
     } else if (tab === 'playedWith') {
       this.siteAnalytics.trackFeatureView('played_with');
     }
+    // Phase 7: ≤1024 scroll-depth beacon (leave feature_view as-is).
+    const dossierActive = host.getSelectedPlayersLength() > 0;
+    const scrollFeature =
+      tab === 'activities' || tab === 'firsts' || tab === 'breakdown' || tab === 'titles'
+        ? tab
+        : null;
+    this.scrollDepthBeacon.sync(scrollFeature, dossierActive);
     if (tab === 'heatmap') {
       host.markForCheck();
     }

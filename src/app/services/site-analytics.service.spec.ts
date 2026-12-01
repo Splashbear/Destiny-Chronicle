@@ -144,4 +144,43 @@ describe('SiteAnalyticsService', () => {
     expect(() => svc.trackFeatureView('heatmap')).not.toThrow();
     expect(gtagCalls.length).toBe(0);
   });
+
+  it('scroll_depth and first_card_visible keep only allowlisted params (no IDs/names)', () => {
+    const svc = new SiteAnalyticsService();
+    svc.event('scroll_depth', {
+      feature: 'activities',
+      scroll_depth: 50,
+      viewport_class: 'phone',
+      membershipId: '4611686018461234567',
+      displayName: 'Splashbear',
+      search: 'Splashbear#1078',
+      username: 'Splashbear'
+    });
+    const depth = lastEvent();
+    expect(depth?.name).toBe('scroll_depth');
+    expect(depth?.params).toEqual({
+      feature: 'activities',
+      scroll_depth: 50,
+      viewport_class: 'phone'
+    });
+    const depthBlob = JSON.stringify(depth?.params).toLowerCase();
+    expect(depthBlob).not.toContain('splashbear');
+    expect(depthBlob).not.toContain('4611686018461234567');
+
+    svc.event('first_card_visible', {
+      feature: 'activities',
+      viewport_class: 'tablet',
+      player: 'Splashbear',
+      membership_id: '4611686018461234567'
+    });
+    const card = lastEvent();
+    expect(card?.name).toBe('first_card_visible');
+    expect(card?.params).toEqual({
+      feature: 'activities',
+      viewport_class: 'tablet'
+    });
+    const cardBlob = JSON.stringify(card?.params).toLowerCase();
+    expect(cardBlob).not.toContain('splashbear');
+    expect(cardBlob).not.toContain('4611686018461234567');
+  });
 });
