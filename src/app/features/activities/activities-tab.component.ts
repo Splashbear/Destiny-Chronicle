@@ -1,7 +1,9 @@
 import { CommonModule } from '@angular/common';
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { AnniversaryCelebrationBannerComponent } from '../../components/anniversary-celebration-banner/anniversary-celebration-banner.component';
+import { TyraLineComponent } from '../../components/tyra-line/tyra-line.component';
 import { TextViewService } from '../../services/text-view.service';
+import { TyraNarratorService } from '../../services/tyra-narrator.service';
 import { textDaySections, textViewShouldBuild } from '../../utils/text-tab-rows';
 import { ActivityStore } from '../../core/state/activity.store';
 import { EmptyStateComponent } from '../../shared/ui/empty-state.component';
@@ -20,6 +22,7 @@ interface TextDaySection {
     CommonModule,
     EmptyStateComponent,
     AnniversaryCelebrationBannerComponent,
+    TyraLineComponent,
   ],
   templateUrl: './activities-tab.component.html',
   styleUrls: ['../../components/player-search/player-search-tab-shared.scss'],
@@ -29,6 +32,7 @@ export class ActivitiesTabComponent {
   /** Host is PlayerSearchComponent today (CODE_CLEANUP_SPEC Step 4). */
   readonly ps = inject(ACTIVITIES_HOST);
   readonly text = inject(TextViewService);
+  readonly tyra = inject(TyraNarratorService);
   /** Text Account Summary reads the same store as glass Summary (CODE_CLEANUP_SPEC Step 6). */
   readonly activityStore = inject(ActivityStore);
   private textDate = '';

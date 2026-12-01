@@ -123,7 +123,14 @@ export const TYRA_LINES: readonly TyraLineDef[] = [
   {
     id: 19,
     slot: 'tab-breakdown',
-    template: 'Breakdown. {hours} on record in activities, across {games} games.',
+    // Match the ≤1024 Breakdown headline (hours · types) — never career game totals.
+    template: 'Breakdown. {hours} on record in activities · {types} types.',
+  },
+  {
+    id: 35,
+    slot: 'tab-breakdown',
+    // Hours-only when type cards are not ready yet (same as mobileBreakdownSummaryLine).
+    template: 'Breakdown. {hours} on record in activities.',
   },
   {
     id: 20,
@@ -161,6 +168,26 @@ export const TYRA_LINES: readonly TyraLineDef[] = [
     id: 30,
     slot: 'misc',
     template: 'Shall I decrypt more?',
+  },
+  {
+    id: 31,
+    slot: 'loading',
+    template: 'A sealed engram. Tap when you are ready to open the archive.',
+  },
+  {
+    id: 32,
+    slot: 'misc',
+    template: 'The ledger is still assembling.',
+  },
+  {
+    id: 33,
+    slot: 'misc',
+    template: 'Nothing further on file for this view.',
+  },
+  {
+    id: 34,
+    slot: 'misc',
+    template: 'Notes are hidden. Flip the switch when you want me to speak.',
   },
 ] as const;
 

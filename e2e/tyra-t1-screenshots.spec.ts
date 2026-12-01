@@ -1,0 +1,363 @@
+/**
+ * Tyra T1: dossier notes panel + inline lines.
+ *   TYRA_T1_SHOT_DIR=... npx playwright test e2e/tyra-t1-screenshots.spec.ts --project=chromium
+ */
+import { test, expect } from '@playwright/test';
+import * as fs from 'fs';
+import * as path from 'path';
+
+const BASE_URL = (process.env['BASE_URL'] || 'http://localhost:4200').replace(/\/$/, '');
+const OUT = path.resolve(process.env['TYRA_T1_SHOT_DIR'] || path.join('e2e', 'artifacts', 'tyra-t1'));
+const LOAD_TIMEOUT_MS = 10 * 60_000;
+
+const SPLASHBEAR = {
+  displayName: 'Splashbear#1078',
+  membershipId: '4611686018465122437',
+  membershipType: 2,
+  game: 'D2' as const,
+  platform: 'PlayStation',
+};
+
+function shareUrl(players: typeof SPLASHBEAR[]): string {
+  const url = new URL('/share', BASE_URL);
+  url.searchParams.set('players', encodeURIComponent(JSON.stringify(players)));
+  return url.toString();
+}
+
+async function stubAnalytics(page: import('@playwright/test').Page) {
+  await page.route(/googletagmanager|google-analytics|gtag\/js|analytics\.js/i, (route) =>
+    route.abort()
+  );
+}
+
+async function waitForSettledDossier(page: import('@playwright/test').Page) {
+  await page.goto(BASE_URL, { waitUntil: 'domcontentloaded', timeout: 60_000 }).catch(() => undefined);
+  await page.goto(shareUrl([SPLASHBEAR]), { waitUntil: 'domcontentloaded', timeout: 90_000 });
+  await page
+    .waitForFunction(() => !!(window as any).__dcRegression?.ready?.(), { timeout: LOAD_TIMEOUT_MS })
+    .catch(() => undefined);
+  const skip = page.locator('.dc-engram-gate button, button:has-text("Skip")').first();
+  if (await skip.isVisible({ timeout: 3000 }).catch(() => false)) {
+    await skip.click({ force: true }).catch(() => undefined);
+  }
+  await page.locator('.dc-engram-gate').waitFor({ state: 'hidden', timeout: 120_000 }).catch(() => undefined);
+  const deadline = Date.now() + 240_000;
+  while (Date.now() < deadline) {
+    const settled = await page.evaluate(() => {
+      const career = (
+        document.querySelector('.dc-dossier-hdr__career-line, .dc-breakdown-career__line')?.textContent ||
+        ''
+      ).trim();
+      if (!career || career === '—') return false;
+      if (/0\s*seals/i.test(career)) return false;
+      return true;
+    });
+    if (settled) break;
+    await page.waitForTimeout(1000);
+  }
+  const dismiss = page.locator('app-anniversary-celebration-banner button[aria-label*="Dismiss" i]').first();
+  if (await dismiss.isVisible({ timeout: 2000 }).catch(() => false)) {
+    await dismiss.click({ force: true }).catch(() => undefined);
+    await page.waitForTimeout(400);
+  }
+  // Collapse the decrypt/progress strip so the first year heading can clear the tab bar.
+  const stripDismiss = page
+    .locator('.loading-profiles-strip button[aria-label*="Dismiss" i], .loading-profiles-strip button[aria-label*="Close" i]')
+    .first();
+  if (await stripDismiss.isVisible({ timeout: 2000 }).catch(() => false)) {
+    await stripDismiss.click({ force: true }).catch(() => undefined);
+    await page.waitForTimeout(400);
+  }
+  await page
+    .locator('.loading-profiles-strip')
+    .waitFor({ state: 'hidden', timeout: 10_000 })
+    .catch(() => undefined);
+  await page.evaluate(() => window.scrollTo(0, 0)).catch(() => undefined);
+  await page.waitForTimeout(300);
+}
+
+async function goTab(page: import('@playwright/test').Page, label: RegExp, tabKey: string) {
+  await page.evaluate(async (key) => {
+    const host = (window as any).__dcRegression?.host?.();
+    if (!host) return;
+    if (typeof host.onMobileBottomTab === 'function') host.onMobileBottomTab(key);
+    else if (typeof host.onTabChange === 'function') await host.onTabChange(key);
+  }, tabKey);
+  const mobileBtn = page.locator('.dc-mobile-tabbar__btn').filter({ hasText: label }).first();
+  if (await mobileBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
+    await mobileBtn.click({ force: true }).catch(() => undefined);
+  } else {
+    const desk = page.locator('.destiny-tab-nav .main-tab, button.main-tab').filter({ hasText: label }).first();
+    if (await desk.isVisible({ timeout: 1500 }).catch(() => false)) {
+      await desk.click({ force: true }).catch(() => undefined);
+    }
+  }
+  await page
+    .waitForFunction((key) => (window as any).__dcRegression?.host?.()?.activeTab === key, tabKey, {
+      timeout: 20_000,
+    })
+    .catch(() => undefined);
+  await page.waitForTimeout(1000);
+}
+
+const OVERFLOW_FN = () => {
+  const sw = document.documentElement.scrollWidth;
+  const iw = window.innerWidth;
+  return { scrollWidth: sw, innerWidth: iw, overflows: sw > iw };
+};
+
+const YEAR_TAB_FN = () => {
+  const firstYear =
+    document.querySelector('.activity-year-heading') || document.querySelector('.destiny-year-block');
+  const tabbar = document.querySelector('.dc-mobile-tabbar') as HTMLElement | null;
+  const yearRect = firstYear?.getBoundingClientRect();
+  const tabRect = tabbar?.getBoundingClientRect();
+  const firstYearTop = yearRect ? Math.round(yearRect.top) : null;
+  const firstYearHeight = yearRect ? Math.round(yearRect.height) : null;
+  const firstYearBottom =
+    firstYearTop != null && firstYearHeight != null ? firstYearTop + firstYearHeight : null;
+  const tabBarTop = tabRect ? Math.round(tabRect.top) : null;
+  return {
+    firstYearTop,
+    firstYearHeight,
+    firstYearBottom,
+    tabBarTop,
+    yearClearsTabBar:
+      firstYearTop != null &&
+      firstYearHeight != null &&
+      tabBarTop != null &&
+      firstYearTop + firstYearHeight < tabBarTop,
+  };
+};
+
+test.describe('Tyra T1 notes panel', () => {
+  test.setTimeout(55 * 60_000);
+
+  test('panel + inline + overflow + gate inert', async ({ browser }) => {
+    fs.mkdirSync(OUT, { recursive: true });
+    const metrics: Record<string, unknown> = {};
+
+    // Sealed idle gate (BASE_URL — share restore skips the theater).
+    {
+      const ctx = await browser.newContext({ viewport: { width: 430, height: 932 } });
+      const page = await ctx.newPage();
+      await stubAnalytics(page);
+      await page.goto(BASE_URL, { waitUntil: 'domcontentloaded', timeout: 90_000 });
+      await page.locator('.dc-engram-gate').waitFor({ state: 'visible', timeout: 60_000 });
+      await page.waitForTimeout(800);
+      await page.screenshot({ path: path.join(OUT, 'engram-gate-430x932.png'), fullPage: false });
+      const gateCheck = await page.evaluate(() => {
+        const gate = document.querySelector('.dc-engram-gate');
+        const btn = document.getElementById('dc-tyra-notes-toggle') as HTMLButtonElement | null;
+        const toggles = document.querySelector('.header-toggles');
+        return {
+          gateVisible: !!gate && getComputedStyle(gate).display !== 'none',
+          buttonDisabled: !!btn?.disabled,
+          headerInert: toggles?.hasAttribute('inert') || toggles?.getAttribute('aria-hidden') === 'true',
+        };
+      });
+      metrics['engram-gate'] = gateCheck;
+      await ctx.close();
+    }
+
+    const phone = await browser.newContext({ viewport: { width: 430, height: 932 } });
+    const page = await phone.newPage();
+    await stubAnalytics(page);
+    await waitForSettledDossier(page);
+
+    // Ensure Tyra notes on for inline shots.
+    await page.evaluate(() => {
+      try {
+        localStorage.setItem('dc-tyra-narrator', '1');
+      } catch {
+        /* ignore */
+      }
+      (window as any).__dcRegression?.host?.()?.publishTyraNotesContext?.();
+    });
+    await page.waitForTimeout(400);
+
+    await page.screenshot({ path: path.join(OUT, 'panel-closed-430x932.png'), fullPage: false });
+    metrics['otd-closed-430'] = {
+      ...(await page.evaluate(OVERFLOW_FN)),
+      ...(await page.evaluate(YEAR_TAB_FN)),
+    };
+
+    const toggle = page.locator('#dc-tyra-notes-toggle');
+    await expect(toggle).toBeEnabled({ timeout: 20_000 });
+    await toggle.click();
+    await page.locator('#dc-tyra-notes-panel').waitFor({ state: 'visible', timeout: 10_000 });
+    await page.evaluate(() => {
+      (window as any).__dcRegression?.host?.()?.publishTyraNotesContext?.();
+    });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(OUT, 'panel-open-today-430x932.png'), fullPage: false });
+    const todayNote = (
+      (await page.locator('.dc-tyra-notes__list li').first().textContent().catch(() => '')) || ''
+    ).trim();
+    const todayHeadline = await page.evaluate(() => {
+      const card =
+        document.querySelector('.dc-today-card, .dc-mobile-tab-summary')?.textContent || '';
+      return {
+        hasActivities: /\d+\s*activit/i.test(card),
+        hasHours: /\d+\s*h/i.test(card),
+      };
+    });
+    metrics['otd-open-430'] = {
+      ...(await page.evaluate(OVERFLOW_FN)),
+      panelOpen: await page.locator('#dc-tyra-notes-panel').isVisible(),
+      noteCount: await page.locator('.dc-tyra-notes__list li').count(),
+      noteText: todayNote,
+      headlineHasNumbers: todayHeadline.hasActivities || todayHeadline.hasHours,
+    };
+    if (todayHeadline.hasActivities || todayHeadline.hasHours) {
+      expect(todayNote).toBeTruthy();
+      expect(/still assembling/i.test(todayNote)).toBe(false);
+    }
+
+    // Switch off
+    const switchBox = page.locator('.dc-tyra-notes__switch input');
+    await switchBox.uncheck();
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: path.join(OUT, 'panel-switch-off-430x932.png'), fullPage: false });
+    const inlineAfterOff = await page.locator('dc-tyra-line').count();
+    metrics['switch-off'] = {
+      enabledAttr: await toggle.getAttribute('aria-pressed'),
+      inlineCount: inlineAfterOff,
+      inlineGone: inlineAfterOff === 0,
+    };
+    expect(await toggle.getAttribute('aria-pressed')).toBe('false');
+    // Inline lines leave the dossier when the switch is off (panel list may still show "notes hidden").
+    expect(await page.locator('.dc-mobile-tab-summary dc-tyra-line, .dc-today-card dc-tyra-line').count()).toBe(0);
+    await switchBox.check();
+    await page.waitForTimeout(400);
+
+    for (const vp of [
+      { w: 375, h: 667, key: '375' },
+      { w: 430, h: 932, key: '430' },
+      { w: 820, h: 1180, key: '820' },
+    ]) {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      await page.waitForTimeout(250);
+      metrics[`overflow-open-${vp.key}`] = await page.evaluate(OVERFLOW_FN);
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(200);
+      metrics[`overflow-closed-${vp.key}`] = await page.evaluate(OVERFLOW_FN);
+      await toggle.click().catch(() => undefined);
+      await page.waitForTimeout(200);
+    }
+
+    await page.setViewportSize({ width: 430, height: 932 });
+    for (const tab of [
+      { label: /Firsts/i, key: 'firsts', file: 'firsts' },
+      { label: /Breakdown/i, key: 'breakdown', file: 'breakdown' },
+      { label: /Titles/i, key: 'titles', file: 'titles' },
+    ]) {
+      await goTab(page, tab.label, tab.key);
+      await page.evaluate(() => {
+        (window as any).__dcRegression?.host?.()?.publishTyraNotesContext?.();
+      });
+      if (!(await page.locator('#dc-tyra-notes-panel').isVisible().catch(() => false))) {
+        await toggle.click().catch(() => undefined);
+        await page.waitForTimeout(300);
+      }
+      const noteDeadline = Date.now() + 60_000;
+      while (Date.now() < noteDeadline) {
+        await page.evaluate(() => {
+          (window as any).__dcRegression?.host?.()?.publishTyraNotesContext?.();
+        });
+        const text = (
+          (await page.locator('.dc-tyra-notes__list li').first().textContent().catch(() => '')) ||
+          ''
+        ).trim();
+        if (text && !/still assembling/i.test(text)) break;
+        await page.waitForTimeout(1000);
+      }
+      await page.waitForTimeout(400);
+      await page.screenshot({
+        path: path.join(OUT, `panel-open-${tab.file}-430x932.png`),
+        fullPage: false,
+      });
+      const noteText = (
+        (await page.locator('.dc-tyra-notes__list li').first().textContent().catch(() => '')) || ''
+      ).trim();
+      const tabReady = await page.evaluate((key) => {
+        const summary =
+          document.querySelector('.dc-mobile-tab-summary')?.textContent ||
+          document.querySelector('.dc-breakdown-career__line')?.textContent ||
+          '';
+        if (key === 'breakdown') {
+          return /\d+\s*h/i.test(summary) || /in activities/i.test(summary);
+        }
+        if (key === 'firsts') {
+          const body = document.body?.innerText || '';
+          return /first ever/i.test(body) || /first-ever set/i.test(summary);
+        }
+        if (key === 'titles') {
+          return /\d+\s*seal/i.test(summary) || /\d+\s*seal/i.test(document.body?.innerText || '');
+        }
+        return false;
+      }, tab.key);
+      metrics[`${tab.file}-open`] = {
+        noteText,
+        hasInline: (await page.locator('.dc-mobile-tab-summary dc-tyra-line').count()) > 0,
+        tabReady,
+      };
+      // Fail when the tab already shows settled numbers but Tyra still says assembling.
+      if (tabReady) {
+        expect(noteText).toBeTruthy();
+        expect(/still assembling/i.test(noteText)).toBe(false);
+      }
+    }
+
+    await phone.close();
+
+    // Desktop popover — layout otherwise unchanged.
+    const desk = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const dpage = await desk.newPage();
+    await stubAnalytics(dpage);
+    await waitForSettledDossier(dpage);
+    await dpage.locator('#dc-tyra-notes-toggle').click();
+    await dpage.locator('#dc-tyra-notes-panel').waitFor({ state: 'visible', timeout: 10_000 });
+    await dpage.waitForTimeout(400);
+    await dpage.screenshot({ path: path.join(OUT, 'panel-open-desktop-1440.png'), fullPage: false });
+    metrics['desktop-1440'] = await dpage.evaluate(() => {
+      const sheet = document.querySelector('.dc-tyra-notes__sheet') as HTMLElement | null;
+      const rect = sheet?.getBoundingClientRect();
+      const tabs = document.querySelector('.destiny-tab-nav, .main-tab');
+      return {
+        sheetTop: rect ? Math.round(rect.top) : null,
+        sheetWidth: rect ? Math.round(rect.width) : null,
+        notFullWidthBottomBar: !!rect && rect.width < window.innerWidth * 0.6,
+        desktopTabsPresent: !!tabs,
+      };
+    });
+    await desk.close();
+
+    fs.writeFileSync(path.join(OUT, 'metrics.json'), JSON.stringify(metrics, null, 2));
+
+    for (const key of [
+      'overflow-open-375',
+      'overflow-closed-375',
+      'overflow-open-430',
+      'overflow-closed-430',
+      'overflow-open-820',
+      'overflow-closed-820',
+    ]) {
+      const m = metrics[key] as { overflows?: boolean } | undefined;
+      expect(m?.overflows).toBe(false);
+    }
+    expect((metrics['otd-closed-430'] as { yearClearsTabBar?: boolean })?.yearClearsTabBar).toBe(true);
+    {
+      const g = metrics['engram-gate'] as {
+        gateVisible?: boolean;
+        buttonDisabled?: boolean;
+        headerInert?: boolean;
+      };
+      expect(g?.gateVisible).toBe(true);
+      expect(!!g?.buttonDisabled || !!g?.headerInert).toBe(true);
+    }
+    expect((metrics['desktop-1440'] as { notFullWidthBottomBar?: boolean })?.notFullWidthBottomBar).toBe(
+      true
+    );
+  });
+});

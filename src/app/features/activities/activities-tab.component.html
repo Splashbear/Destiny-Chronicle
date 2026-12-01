@@ -58,7 +58,14 @@
         <section *ngIf="!text.enabled()"
                  class="dc-today-card"
                  aria-label="Today summary">
-          <p class="dc-today-card__kicker">On this day · {{ ps.formatSelectedDateLabel() }}</p>
+          <dc-tyra-line *ngIf="tyra.enabled() && tyra.inlineLine() as tip; else todayKicker"
+                        class="dc-today-card__kicker"
+                        [text]="tip.text"
+                        [iconUrl]="tyra.iconUrl()"
+                        size="caption"></dc-tyra-line>
+          <ng-template #todayKicker>
+            <p class="dc-today-card__kicker">On this day · {{ ps.formatSelectedDateLabel() }}</p>
+          </ng-template>
           <p class="dc-today-card__stats">
             <em>{{ ps.loadingActivities[ps.selectedDate] || ps.profileLoadInProgress ? '—' : ps.todayCardSummary.activityCount }}</em> activities
             · <em>{{ ps.loadingActivities[ps.selectedDate] || ps.profileLoadInProgress ? '—' : ps.todayCardSummary.yearCount }}</em> years

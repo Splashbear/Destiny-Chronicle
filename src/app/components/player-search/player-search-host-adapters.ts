@@ -740,6 +740,8 @@ export function build_asGuardianFirstsLoadHost(c: any) {
     },
     bumpFirstEverActivities: () => {
       c.firstEverActivities = { ...c.firstEverActivities };
+      // First-ever cache filled — refresh Tyra Firsts notes if that tab is open.
+      c.publishTyraNotesContext?.();
     },
     rebuildAggregateGuardianFirstsFromMap: () => c.rebuildAggregateGuardianFirstsFromMap(),
     updatePlatformTabs: () => c.updatePlatformTabs(),

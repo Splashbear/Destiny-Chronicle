@@ -24,10 +24,17 @@
     <h3 class="text-lg font-semibold text-white">Titles (Cross-Save Account)</h3>
   </div>
 
-  <section *ngIf="mobileHeadline() as hl"
-           class="dc-mobile-tab-summary"
-           aria-label="Titles summary">
-    <p class="dc-mobile-tab-summary__line">{{ hl.owned }} owned · {{ hl.missing }} missing · {{ hl.total }} total</p>
+  <section class="dc-mobile-tab-summary" aria-label="Titles summary">
+    <dc-tyra-line *ngIf="tyra.enabled() && tyra.inlineLine() as tip; else titlesHeadline"
+                  class="dc-mobile-tab-summary__line"
+                  [text]="tip.text"
+                  [iconUrl]="tyra.iconUrl()"
+                  size="caption"></dc-tyra-line>
+    <ng-template #titlesHeadline>
+      <p class="dc-mobile-tab-summary__line" *ngIf="mobileHeadline() as hl">
+        {{ hl.owned }} owned · {{ hl.missing }} missing · {{ hl.total }} total
+      </p>
+    </ng-template>
     <p class="dc-mobile-tab-summary__hint dc-helper-text">Seal posters below. Earn dates are not recorded by Bungie.</p>
   </section>
 

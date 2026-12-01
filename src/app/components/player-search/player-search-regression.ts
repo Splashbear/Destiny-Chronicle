@@ -23,6 +23,7 @@ export function installRegressionProbe(c: any): void {
       syncScrollDepthBeacon: () => c.syncScrollDepthBeacon?.(),
       hasScrollDepthBeacon: () => !!c.scrollDepthBeacon,
       selectedPlayersLength: () => c.selectedPlayers?.length ?? 0,
+      publishTyraNotesContext: () => c.publishTyraNotesContext?.(),
     }),
   };
 }

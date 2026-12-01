@@ -11,6 +11,7 @@ import {
   OnInit,
   Output,
   SimpleChanges,
+  effect,
   inject,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -593,7 +594,13 @@ export class DecryptLandingComponent implements OnInit, OnDestroy, OnChanges {
   readonly tyra = inject(TyraNarratorService);
   private bodyLocked = false;
 
-  constructor(private readonly cdr: ChangeDetectorRef) {}
+  constructor(private readonly cdr: ChangeDetectorRef) {
+    // OnPush: re-render captions when the in-panel notes switch flips.
+    effect(() => {
+      this.tyra.enabled();
+      this.cdr.markForCheck();
+    });
+  }
 
   ngOnInit(): void {
     this.lockBodyScroll();

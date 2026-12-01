@@ -2,14 +2,16 @@ import { CommonModule } from '@angular/common';
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { DestinyLoaderComponent } from '../../components/destiny-loader/destiny-loader.component';
 import { SealPosterStudioComponent } from '../../components/seal-poster-studio/seal-poster-studio.component';
+import { TyraLineComponent } from '../../components/tyra-line/tyra-line.component';
 import { TextViewService } from '../../services/text-view.service';
+import { TyraNarratorService } from '../../services/tyra-narrator.service';
 import { pageSections, splitTitles } from '../../utils/text-tab-rows';
 import { TITLES_HOST } from './titles-host.token';
 
 @Component({
   selector: 'app-titles-tab',
   standalone: true,
-  imports: [CommonModule, DestinyLoaderComponent, SealPosterStudioComponent],
+  imports: [CommonModule, DestinyLoaderComponent, SealPosterStudioComponent, TyraLineComponent],
   templateUrl: './titles-tab.component.html',
   styleUrls: ['../../components/player-search/player-search-tab-shared.scss'],
   changeDetection: ChangeDetectionStrategy.Default,
@@ -18,6 +20,7 @@ export class TitlesTabComponent {
   /** Host is PlayerSearchComponent today; TitlesStore later (CODE_CLEANUP_SPEC Step 4). */
   readonly ps = inject(TITLES_HOST);
   readonly text = inject(TextViewService);
+  readonly tyra = inject(TyraNarratorService);
   readonly pageSize = 40;
   textPages = 1;
 
