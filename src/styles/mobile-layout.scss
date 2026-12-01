@@ -427,12 +427,17 @@ body {
   .dc-mobile-sticky-chrome {
     display: block;
     position: sticky;
-    top: 0;
+    /* Clear the notch only while stuck — do not pad when sitting under the name row */
+    top: env(safe-area-inset-top, 0px);
     z-index: 40;
     background: rgba(18, 20, 26, 0.96);
     border-top: 1px solid rgba(226, 168, 104, 0.22);
     border-bottom: 1px solid rgba(226, 168, 104, 0.22);
-    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  /* Year jumps clear the sticky date + chip bar (~datebar 56 + chips 52) */
+  .destiny-year-block {
+    scroll-margin-top: calc(7.5rem + env(safe-area-inset-top, 0px));
   }
 
   .dc-mobile-datebar {
@@ -628,9 +633,13 @@ body {
     padding-bottom: calc(72px + env(safe-area-inset-bottom));
   }
 
-  /* Today card already shows duration; reclaim first-screen space */
-  .dc-otd-desktop-toolbar {
+  /* Today card already shows duration; keep collapse / view controls */
+  .dc-otd-toolbar__duration {
     display: none !important;
+  }
+
+  .dc-otd-toolbar {
+    padding: 0.5rem 0.75rem !important;
   }
 
   .activities-glass-view .destiny-year-block {

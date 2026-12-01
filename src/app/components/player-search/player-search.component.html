@@ -145,7 +145,7 @@
 
         <!-- Phase 3: sticky date + account chips (≤1024px) -->
         <div class="dc-mobile-sticky-chrome"
-             (touchstart)="onMobileDaySwipeStart($event, false)"
+             (touchstart)="onMobileDaySwipeStart($event)"
              (touchend)="onMobileDaySwipeEnd($event)">
           <div class="dc-mobile-datebar" role="group" aria-label="Choose a date">
             <button type="button"
@@ -171,7 +171,7 @@
           <div class="dc-mobile-acct-chips"
                role="toolbar"
                aria-label="Filter by account. All is selected when no chip is pressed."
-               (touchstart)="onMobileDaySwipeStart($event, true)"
+               (touchstart)="$event.stopPropagation()"
                (touchend)="$event.stopPropagation()">
             <button type="button"
                     class="dc-mobile-acct-chip"
@@ -564,7 +564,7 @@
 
       <div class="dc-flow-main flex-1 min-w-0 w-full"
            data-dc-engram-target="main"
-           (touchstart)="onMobileDaySwipeStart($event, false)"
+           (touchstart)="onMobileDaySwipeStart($event)"
            (touchend)="onMobileDaySwipeEnd($event)">
         <div *ngIf="(pgcrPrefetchProgress$ | async) as prefetch" class="mb-3">
           <div *ngIf="prefetch.inProgress"

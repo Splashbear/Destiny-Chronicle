@@ -6,12 +6,21 @@ export interface DaySwipeState {
   x: number;
   y: number;
   active: boolean;
-  /** True when the gesture started inside an account-chip scroller. */
+  /** True when the gesture started inside a horizontal chip scroller. */
   fromChipRow: boolean;
 }
 
+/** Horizontal chip rows that must not steal day-swipe. */
+export const DAY_SWIPE_IGNORE_SELECTOR = '.dc-mobile-acct-chips, .dc-today-card__chips';
+
 const AXIS_LOCK_PX = 10;
 const SWIPE_MIN_PX = 48;
+
+export function isDaySwipeIgnoredTarget(target: EventTarget | null): boolean {
+  const el = target as Element | null;
+  if (!el || typeof el.closest !== 'function') return false;
+  return !!el.closest(DAY_SWIPE_IGNORE_SELECTOR);
+}
 
 export function beginDaySwipe(
   clientX: number,
@@ -21,9 +30,23 @@ export function beginDaySwipe(
   return { x: clientX, y: clientY, active: true, fromChipRow };
 }
 
+/** Start a swipe from an event; chip-row targets begin with fromChipRow so resolve → 0. */
+export function beginDaySwipeFromEvent(
+  clientX: number,
+  clientY: number,
+  target: EventTarget | null,
+  forceFromChipRow = false
+): DaySwipeState {
+  return beginDaySwipe(
+    clientX,
+    clientY,
+    forceFromChipRow || isDaySwipeIgnoredTarget(target)
+  );
+}
+
 /**
  * Resolve a horizontal day nudge from a completed pointer/touch gesture.
- * Returns 0 when the gesture is vertical, too short, or started on the chip row.
+ * Returns 0 when the gesture is vertical, too short, or started on a chip row.
  */
 export function resolveDaySwipe(
   state: DaySwipeState | null | undefined,

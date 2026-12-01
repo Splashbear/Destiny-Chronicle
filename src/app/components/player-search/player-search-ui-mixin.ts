@@ -21,7 +21,7 @@ import {
   summarizeTodayCard,
   type TodayFeaturedMoment,
 } from '../../utils/today-card';
-import { beginDaySwipe, resolveDaySwipe } from '../../utils/mobile-day-swipe';
+import { beginDaySwipeFromEvent, resolveDaySwipe } from '../../utils/mobile-day-swipe';
 import {
   getCachedPlayedWithAccounts,
   getCachedHeatmapMembershipIds,
@@ -948,13 +948,21 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     this.onSiteAccountCardToggle(accountKey);
   }
 
-  onMobileDaySwipeStart(ev: TouchEvent | PointerEvent, fromChipRow = false): void {
+  onMobileDaySwipeStart(ev: TouchEvent | PointerEvent): void {
+    if (typeof matchMedia === 'function' && !matchMedia('(max-width: 1024px)').matches) {
+      return;
+    }
     const pt = 'touches' in ev ? ev.touches[0] : ev;
     if (!pt) return;
-    this.mobileDaySwipe = beginDaySwipe(pt.clientX, pt.clientY, fromChipRow);
+    // Chip rows (account / today-card years): mark ignored even if the event bubbles.
+    this.mobileDaySwipe = beginDaySwipeFromEvent(pt.clientX, pt.clientY, ev.target);
   }
 
   onMobileDaySwipeEnd(ev: TouchEvent | PointerEvent): void {
+    if (typeof matchMedia === 'function' && !matchMedia('(max-width: 1024px)').matches) {
+      this.mobileDaySwipe = null;
+      return;
+    }
     const pt = 'changedTouches' in ev ? ev.changedTouches[0] : ev;
     const dir = resolveDaySwipe(this.mobileDaySwipe, pt?.clientX ?? 0, pt?.clientY ?? 0);
     this.mobileDaySwipe = null;
@@ -1094,8 +1102,10 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
   }
 
   nudgeHeaderDate(deltaDays: number): void {
-    const d = new Date(2000, this.selectedMonth - 1, this.selectedDay);
+    const y = this.selectedYear ?? new Date().getFullYear();
+    const d = new Date(y, this.selectedMonth - 1, this.selectedDay);
     d.setDate(d.getDate() + deltaDays);
+    this.selectedYear = d.getFullYear();
     this.selectedMonth = d.getMonth() + 1;
     this.selectedDay = d.getDate();
     this.onDateSearch();

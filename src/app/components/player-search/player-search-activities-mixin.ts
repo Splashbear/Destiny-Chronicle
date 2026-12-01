@@ -36,6 +36,7 @@ import {
   expandAllActivityYears as expandAllActivityYearsFn,
 } from './player-search-activities-view';
 import { syncMobileCollapsedYears } from '../../utils/activities-view-prefs';
+import { applyUserYearExpandPreference } from '../../utils/mobile-year-expand';
 import { summarizeActivityYearHeading } from '../../utils/today-card';
 import { PlayerSearchBreakdownMixin } from './player-search-breakdown-mixin';
 
@@ -59,14 +60,13 @@ export abstract class PlayerSearchActivitiesMixin extends PlayerSearchBreakdownM
   toggleActivityYearCollapsed(game: 'D1' | 'D2', year: string): void {
     const key = this.activityYearCollapseKey(game, String(year));
     const wasCollapsed = this.collapsedActivityYears.has(key);
+    // Update expanded set *before* toggle persists, so reloads honor the tap.
+    this.mobileUserExpandedYears = applyUserYearExpandPreference({
+      key,
+      wasCollapsed,
+      userExpanded: this.mobileUserExpandedYears,
+    });
     toggleActivityYearCollapsedFn(this, game, year);
-    // After mobile default collapse, remember explicit expands so late year keys
-    // can still be auto-collapsed without undoing the user's tap.
-    if (wasCollapsed) {
-      this.mobileUserExpandedYears.add(key);
-    } else {
-      this.mobileUserExpandedYears.delete(key);
-    }
   }
 
   protected loadActivityCollapseState(): void {
