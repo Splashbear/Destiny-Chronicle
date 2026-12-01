@@ -51,6 +51,9 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "rxjs"
         update-types: ["version-update:semver-major"]
+      # ng2-charts 9+ requires Angular 20+ (11 requires 22); stay on 8.x while on Angular 19.
+      - dependency-name: "ng2-charts"
+        update-types: ["version-update:semver-major"]
       - dependency-name: "three"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "@types/three"
