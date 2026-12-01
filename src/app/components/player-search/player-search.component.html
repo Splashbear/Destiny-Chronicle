@@ -595,7 +595,14 @@
             <section *ngIf="selectedPlayers.length > 0"
                      class="dc-mobile-tab-summary"
                      aria-label="Breakdown summary">
-              <p class="dc-mobile-tab-summary__line">{{ mobileBreakdownSummaryLine }}</p>
+              <dc-tyra-line *ngIf="tyra.enabled() && tyra.inlineLine() as tip; else breakdownHeadline"
+                            class="dc-mobile-tab-summary__line"
+                            [text]="tip.text"
+                            [iconUrl]="tyra.iconUrl()"
+                            size="caption"></dc-tyra-line>
+              <ng-template #breakdownHeadline>
+                <p class="dc-mobile-tab-summary__line">{{ mobileBreakdownSummaryLine }}</p>
+              </ng-template>
               <p class="dc-mobile-tab-summary__hint dc-helper-text">Filter tiles and activity rows below.</p>
             </section>
             <app-time-story-tab

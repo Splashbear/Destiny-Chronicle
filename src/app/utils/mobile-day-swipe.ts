@@ -11,7 +11,8 @@ export interface DaySwipeState {
 }
 
 /** Horizontal chip rows that must not steal day-swipe. */
-export const DAY_SWIPE_IGNORE_SELECTOR = '.dc-mobile-acct-chips, .dc-today-card__chips';
+export const DAY_SWIPE_IGNORE_SELECTOR =
+  '.dc-mobile-acct-chips, .dc-today-card__chips, .dc-tyra-notes, .dc-tyra-notes-panel';
 
 const AXIS_LOCK_PX = 10;
 const SWIPE_MIN_PX = 48;

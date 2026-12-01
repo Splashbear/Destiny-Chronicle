@@ -368,7 +368,14 @@
 </div>
 <!-- Phase 6: compact headline from already-loaded firsts counts (≤1024px) -->
 <section class="dc-mobile-tab-summary" aria-label="Firsts summary">
-  <p class="dc-mobile-tab-summary__line">{{ mobileHeadline().line }}</p>
+  <dc-tyra-line *ngIf="tyra.enabled() && tyra.inlineLine() as tip; else firstsHeadline"
+                class="dc-mobile-tab-summary__line"
+                [text]="tip.text"
+                [iconUrl]="tyra.iconUrl()"
+                size="caption"></dc-tyra-line>
+  <ng-template #firstsHeadline>
+    <p class="dc-mobile-tab-summary__line">{{ mobileHeadline().line }}</p>
+  </ng-template>
   <p class="dc-mobile-tab-summary__hint dc-helper-text">Details below — expand a section or change Show.</p>
 </section>
 <div class="flex flex-wrap items-center gap-3 mb-4">

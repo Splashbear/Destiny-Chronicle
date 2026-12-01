@@ -50,6 +50,7 @@ import { PGCRCacheService } from '../../services/pgcr-cache.service';
 import { PgcrApiService } from '../../core/data/archive-api.service';
 import { SiteAnalyticsService } from '../../services/site-analytics.service';
 import { ScrollDepthBeaconService } from '../../services/scroll-depth-beacon.service';
+import { TyraNarratorService } from '../../services/tyra-narrator.service';
 import { ArchiveService } from '../../services/archive.service';
 import { ArchiveRuntimeService } from '../../services/archive-runtime.service';
 import { AssetUrlService } from '../../services/asset-url.service';
@@ -98,6 +99,7 @@ import { PlayedWithComponent } from '../../features/played-with/played-with.comp
 import { DecryptedShareCardComponent } from '../decrypted-share-card/decrypted-share-card.component';
 import { LoadEngramComponent } from '../../shared/ui/load-engram.component';
 import { DecryptLandingComponent } from '../decrypt-landing/decrypt-landing.component';
+import { TyraLineComponent } from '../tyra-line/tyra-line.component';
 import {
   installRegressionProbe as installRegressionProbeFn,
   uninstallRegressionProbe as uninstallRegressionProbeFn,
@@ -147,7 +149,8 @@ export type {
     DecryptLandingComponent,
     DecryptedShareCardComponent,
     ActivityHeatmapComponent,
-    PlayedWithComponent
+    PlayedWithComponent,
+    TyraLineComponent,
   ],
   providers: [
     { provide: ACTIVITIES_HOST, useExisting: PlayerSearchComponent },
@@ -215,7 +218,8 @@ export class PlayerSearchComponent extends PlayerSearchUiMixin implements OnInit
     private pgcrApiService: PgcrApiService,
     private siteAnalytics: SiteAnalyticsService,
     /** Phase 7 — public so ui-mixin / regression probe can arm on dossier ready. */
-    public scrollDepthBeacon: ScrollDepthBeaconService
+    public scrollDepthBeacon: ScrollDepthBeaconService,
+    public tyra: TyraNarratorService
   ) {
     super();
     (window as any).activityDbService = this.activityDb;

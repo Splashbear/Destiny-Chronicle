@@ -2,7 +2,9 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ChangeDetectionStrategy, Component, Directive, ElementRef, HostListener, inject, Input, OnChanges, OnDestroy } from '@angular/core';
 import { FIRSTS_HOST } from './firsts-host.token';
+import { TyraLineComponent } from '../../components/tyra-line/tyra-line.component';
 import { TextViewService } from '../../services/text-view.service';
+import { TyraNarratorService } from '../../services/tyra-narrator.service';
 import { ActivityFirstCompletion } from '../../models/guardian-firsts.model';
 import { resolveGame } from '../../utils/destiny-game';
 import { completedClearRows, firstTags, pageSections, yearsAgoLabel } from '../../utils/text-tab-rows';
@@ -55,7 +57,7 @@ interface TextFirstRow {
 @Component({
   selector: 'app-firsts-tab',
   standalone: true,
-  imports: [CommonModule, FormsModule, FirstsClickDirective],
+  imports: [CommonModule, FormsModule, FirstsClickDirective, TyraLineComponent],
   templateUrl: './firsts-tab.component.html',
   styleUrls: ['../../components/player-search/player-search-tab-shared.scss'],
   changeDetection: ChangeDetectionStrategy.Default,
@@ -64,6 +66,7 @@ export class FirstsTabComponent {
   /** Host is PlayerSearchComponent today; FirstsStore later (CODE_CLEANUP_SPEC Step 4). */
   readonly ps = inject(FIRSTS_HOST);
   readonly text = inject(TextViewService);
+  readonly tyra = inject(TyraNarratorService);
   readonly pageSize = 40;
   textPages = 1;
 

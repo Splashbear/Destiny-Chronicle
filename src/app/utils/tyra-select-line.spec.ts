@@ -91,18 +91,18 @@ describe('selectTyraLoadingLine', () => {
     expect(line?.id).toBe(30);
   });
 
-  it('idle sealed has no line (keep generic caption)', () => {
-    expect(
-      selectTyraLoadingLine({
-        name: '',
-        lit: 0,
-        total: 0,
-        guardianCount: 0,
-        allTerminal: false,
-        opening: false,
-        idle: 'sealed',
-      })
-    ).toBeNull();
+  it('idle sealed uses sealed-engram caption', () => {
+    const line = selectTyraLoadingLine({
+      name: '',
+      lit: 0,
+      total: 0,
+      guardianCount: 0,
+      allTerminal: false,
+      opening: false,
+      idle: 'sealed',
+    });
+    expect(line?.id).toBe(31);
+    expect(line?.text).toContain('sealed engram');
   });
 });
 

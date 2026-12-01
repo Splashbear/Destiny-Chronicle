@@ -573,6 +573,140 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       return;
     }
     this.scrollDepthBeacon.sync(feature, dossierActive);
+    this.publishTyraNotesContext();
+  }
+
+  /** Push dossier snapshot for Tyra’s Notes panel / inline lines (T1). */
+  publishTyraNotesContext(): void {
+    if (!this.tyra) return;
+    const players = this.selectedPlayers || [];
+    this.tyra.setDossierActive(players.length > 0);
+    if (!players.length) {
+      this.tyra.publishNotesContext(null);
+      return;
+    }
+    let tab = this.activeTab;
+    if (tab === 'timeStory') tab = 'breakdown';
+    const notesTab =
+      tab === 'activities' || tab === 'firsts' || tab === 'breakdown' || tab === 'titles'
+        ? tab
+        : 'other';
+    const name = String(this.dossierHeaderTitle || 'Guardian')
+      .split('#')[0]
+      .trim() || 'Guardian';
+    const accountKey = players
+      .map((p: any) => `${p.game || ''}|${p.membershipType || ''}|${p.membershipId || ''}`)
+      .sort()
+      .join(',');
+    const y = this.selectedYear ?? new Date().getFullYear();
+    const m = String(this.selectedMonth || 1).padStart(2, '0');
+    const d = String(this.selectedDay || 1).padStart(2, '0');
+    const dateKey = `${y}-${m}-${d}`;
+    const dateLabel =
+      typeof this.formatSelectedDateLabel === 'function'
+        ? this.formatSelectedDateLabel()
+        : dateKey;
+    const statsPending = !!(this.accountStatsPending || this.timeStorySyncInProgress);
+    const dayLoading = !!(this.loadingActivities?.[this.selectedDate] || this.profileLoadInProgress);
+
+    const ctx: any = {
+      tab: notesTab,
+      name,
+      accountKey,
+      dateKey: notesTab === 'activities' ? dateKey : new Date().toISOString().slice(0, 10),
+      dateLabel,
+      statsPending: statsPending || dayLoading,
+    };
+
+    if (notesTab === 'activities') {
+      const summary = this.todayCardSummary || { activityCount: 0, yearCount: 0, durationLabel: '—' };
+      const feat = this.todayFeaturedMoment;
+      const groups = this.groupedActivitiesByAccount || [];
+      let oldest: number | null = null;
+      let raidName: string | null = null;
+      let raidYear: number | null = null;
+      for (const game of groups) {
+        for (const yg of game.yearGroups || []) {
+          const yr = Number(yg.year);
+          if (Number.isFinite(yr) && (oldest == null || yr < oldest)) oldest = yr;
+          for (const tg of yg.typeGroups || []) {
+            const type = String(tg.type || tg.name || '').toLowerCase();
+            if (!raidName && type.includes('raid') && (tg.activities?.length || 0) > 0) {
+              raidName = tg.name || 'Raid';
+              raidYear = yr;
+            }
+          }
+        }
+      }
+      const emptyDay = !dayLoading && (summary.activityCount || 0) === 0;
+      ctx.today = {
+        activityCount: dayLoading ? null : summary.activityCount,
+        yearCount: dayLoading ? null : summary.yearCount,
+        oldestYear: emptyDay || dayLoading ? null : oldest,
+        durationLabel: dayLoading || summary.durationLabel === '—' ? null : summary.durationLabel,
+        featured: feat?.name || null,
+        emptyDay,
+        firstActivity: feat?.kind === 'First' ? feat.name : null,
+        firstYear: feat?.kind === 'First' ? feat.year : null,
+        raidName,
+        raidYear,
+      };
+    }
+
+    if (notesTab === 'firsts') {
+      const d2 = this.getAggregateFirstEver?.('D2');
+      const d1 = this.getAggregateFirstEver?.('D1');
+      const d2Name =
+        (typeof this.getActivityName === 'function' && d2
+          ? this.getActivityName(d2, false)
+          : null) ||
+        d2?.activityDetails?.activityName ||
+        d2?.activityName ||
+        null;
+      const d1Name =
+        (typeof this.getActivityName === 'function' && d1
+          ? this.getActivityName(d1, true)
+          : null) ||
+        d1?.activityDetails?.activityName ||
+        d1?.activityName ||
+        null;
+      ctx.firsts = {
+        d2Activity: d2Name ? String(d2Name) : null,
+        d2Date: d2?.period ? String(d2.period).slice(0, 10) : null,
+        d1Activity: d1Name ? String(d1Name) : null,
+        d1Date: d1?.period ? String(d1.period).slice(0, 10) : null,
+      };
+      // Career firsts — do not blank the panel solely because On This Day is browsing.
+      if (ctx.firsts.d2Activity || ctx.firsts.d1Activity) {
+        ctx.statsPending = false;
+      }
+    }
+
+    if (notesTab === 'breakdown') {
+      // Same sources as mobileBreakdownSummaryLine — never career game totals.
+      const secs = this.breakdownActiveTimeSeconds || 0;
+      const types = this.activityBreakdownSummaryCards?.length || 0;
+      const loadingBd = !!this.loadingActivityBreakdown;
+      ctx.breakdown = {
+        hoursLabel: !loadingBd && secs > 0 ? this.formatSecondsToHoursMinutes(secs) : null,
+        typesLabel: !loadingBd && types > 0 ? String(types) : null,
+      };
+      if (loadingBd || secs <= 0 || types <= 0) {
+        ctx.statsPending = true;
+      } else {
+        ctx.statsPending = false;
+      }
+    }
+
+    if (notesTab === 'titles') {
+      const titles = this.aggregatedTitles || [];
+      const owned = titles.filter((t: any) => !!t?.completed).length;
+      const pending = !!this.loadingTitlesOverall || (statsPending && owned === 0 && !titles.length);
+      ctx.statsPending = pending;
+      ctx.titles = { owned: pending ? null : owned };
+    }
+
+    this.tyra.publishNotesContext(ctx);
   }
 
   /** Fire account_lookup (+ per-error lookup_error) once when a load batch finishes. */
@@ -1696,6 +1830,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       build_asPlayerSearchTabChangeHost(this),
       tab
     );
+    this.publishTyraNotesContext();
   }
 
   protected async ensureTitlesLoadedForTab(): Promise<void> {
@@ -1785,6 +1920,8 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
   }
 
   onDateSearch() {
+    // Date bar moved — refresh Tyra Today notes (assembling until browse settles).
+    this.publishTyraNotesContext();
     this.onDateSelect(this.selectedMonth.toString(), this.selectedDay.toString());
   }
 

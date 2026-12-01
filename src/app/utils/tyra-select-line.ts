@@ -42,8 +42,7 @@ export function selectTyraLoadingLine(snap: TyraLoadingSnapshot): TyraSelectedLi
     return filled(30, {});
   }
   if (snap.idle === 'sealed') {
-    // No dedicated sealed-idle line in the library — keep generic captions.
-    return null;
+    return filled(31, {});
   }
 
   if (snap.opening) {
