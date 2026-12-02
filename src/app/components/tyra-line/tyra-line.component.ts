@@ -51,6 +51,11 @@ import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
       letter-spacing: 0.08em;
       text-transform: none;
       font-weight: 600;
+      /* Keep dossier chrome clearance — long notes clamp; panel still shows full text. */
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 1;
+      overflow: hidden;
     }
     @media (prefers-reduced-motion: reduce) {
       .dc-tyra-line { transition: none; }

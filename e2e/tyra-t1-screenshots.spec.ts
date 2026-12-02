@@ -110,6 +110,8 @@ const YEAR_TAB_FN = () => {
   const firstYear =
     document.querySelector('.activity-year-heading') || document.querySelector('.destiny-year-block');
   const tabbar = document.querySelector('.dc-mobile-tabbar') as HTMLElement | null;
+  // Bring the year under sticky chrome (scroll-margin) so we measure clearance, not off-screen fold.
+  (firstYear as HTMLElement | null)?.scrollIntoView({ block: 'start', inline: 'nearest' });
   const yearRect = firstYear?.getBoundingClientRect();
   const tabRect = tabbar?.getBoundingClientRect();
   const firstYearTop = yearRect ? Math.round(yearRect.top) : null;
@@ -117,11 +119,14 @@ const YEAR_TAB_FN = () => {
   const firstYearBottom =
     firstYearTop != null && firstYearHeight != null ? firstYearTop + firstYearHeight : null;
   const tabBarTop = tabRect ? Math.round(tabRect.top) : null;
+  const gap =
+    firstYearBottom != null && tabBarTop != null ? tabBarTop - firstYearBottom : null;
   return {
     firstYearTop,
     firstYearHeight,
     firstYearBottom,
     tabBarTop,
+    gap,
     yearClearsTabBar:
       firstYearTop != null &&
       firstYearHeight != null &&
@@ -182,6 +187,40 @@ test.describe('Tyra T1 notes panel', () => {
       ...(await page.evaluate(YEAR_TAB_FN)),
     };
 
+    // Year clearance at 375 / 390 / 430 (default + large text).
+    for (const vp of [
+      { w: 375, h: 667, key: '375' },
+      { w: 390, h: 844, key: '390' },
+      { w: 430, h: 932, key: '430' },
+    ]) {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      await page.waitForTimeout(250);
+      metrics[`clearance-default-${vp.key}`] = {
+        ...(await page.evaluate(OVERFLOW_FN)),
+        ...(await page.evaluate(YEAR_TAB_FN)),
+      };
+      expect(
+        (metrics[`clearance-default-${vp.key}`] as { yearClearsTabBar?: boolean }).yearClearsTabBar
+      ).toBe(true);
+      await page.addStyleTag({
+        content: 'html.tyra-clearance-large { font-size: 18px !important; }',
+      });
+      await page.evaluate(() => document.documentElement.classList.add('tyra-clearance-large'));
+      await page.waitForTimeout(250);
+      metrics[`clearance-large-${vp.key}`] = {
+        ...(await page.evaluate(OVERFLOW_FN)),
+        ...(await page.evaluate(YEAR_TAB_FN)),
+      };
+      expect(
+        (metrics[`clearance-large-${vp.key}`] as { yearClearsTabBar?: boolean }).yearClearsTabBar
+      ).toBe(true);
+      await page.evaluate(() => document.documentElement.classList.remove('tyra-clearance-large'));
+      await page.waitForTimeout(150);
+    }
+    await page.setViewportSize({ width: 430, height: 932 });
+    await page.evaluate(() => window.scrollTo(0, 0)).catch(() => undefined);
+    await page.waitForTimeout(200);
+
     const toggle = page.locator('#dc-tyra-notes-toggle');
     await expect(toggle).toBeEnabled({ timeout: 20_000 });
     await toggle.click();
@@ -232,7 +271,21 @@ test.describe('Tyra T1 notes panel', () => {
       expect(todayNote).toBeTruthy();
       expect(/still assembling/i.test(todayNote)).toBe(false);
     }
-    expect(/Good morning/.test(todayAllNotes) && /Good evening/.test(todayAllNotes)).toBe(false);
+    const greetingHits = [/Good morning/, /Good afternoon/, /Good evening/].filter((re) =>
+      re.test(todayAllNotes)
+    );
+    const greetingLine =
+      todayAllNotes
+        .split('\n')
+        .map((s) => s.trim())
+        .find((s) => /Good (morning|afternoon|evening)/i.test(s)) || null;
+    metrics['otd-open-430'] = {
+      ...(metrics['otd-open-430'] as object),
+      greetingLine,
+      greetingHitCount: greetingHits.length,
+    };
+    expect(greetingHits.length).toBe(1);
+    expect(greetingLine).toBeTruthy();
     expect((switchHit.hitWidth || 0) >= 44 && (switchHit.hitHeight || 0) >= 44).toBe(true);
 
     // Switch off
@@ -364,7 +417,18 @@ test.describe('Tyra T1 notes panel', () => {
       })),
       notesText: deskNotes,
     };
-    expect(/Good morning/.test(deskNotes) && /Good evening/.test(deskNotes)).toBe(false);
+    const deskGreetingHits = [/Good morning/, /Good afternoon/, /Good evening/].filter((re) =>
+      re.test(deskNotes)
+    );
+    const deskGreetingLine =
+      deskNotes
+        .split('\n')
+        .map((s) => s.trim())
+        .find((s) => /Good (morning|afternoon|evening)/i.test(s)) || null;
+    (metrics['desktop-1440'] as Record<string, unknown>)['greetingLine'] = deskGreetingLine;
+    (metrics['desktop-1440'] as Record<string, unknown>)['greetingHitCount'] = deskGreetingHits.length;
+    expect(deskGreetingHits.length).toBe(1);
+    expect(deskGreetingLine).toBeTruthy();
     expect(
       ((metrics['desktop-1440'] as { switchHitWidth?: number }).switchHitWidth || 0) >= 44 &&
         ((metrics['desktop-1440'] as { switchHitHeight?: number }).switchHitHeight || 0) >= 44

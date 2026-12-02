@@ -50,6 +50,11 @@ export const TYRA_LINES: readonly TyraLineDef[] = [
     template: 'Good morning, {name}. The day’s ledger is ready.',
   },
   {
+    id: 36,
+    slot: 'greeting',
+    template: 'Good afternoon, {name}. The ledger for {date} is open.',
+  },
+  {
     id: 6,
     slot: 'greeting',
     template: 'Good evening, {name}. The records for {date} are on the table.',
