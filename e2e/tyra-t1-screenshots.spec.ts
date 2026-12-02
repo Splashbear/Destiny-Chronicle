@@ -110,6 +110,8 @@ const YEAR_TAB_FN = () => {
   const firstYear =
     document.querySelector('.activity-year-heading') || document.querySelector('.destiny-year-block');
   const tabbar = document.querySelector('.dc-mobile-tabbar') as HTMLElement | null;
+  // Bring the year under sticky chrome (scroll-margin) so we measure clearance, not off-screen fold.
+  (firstYear as HTMLElement | null)?.scrollIntoView({ block: 'start', inline: 'nearest' });
   const yearRect = firstYear?.getBoundingClientRect();
   const tabRect = tabbar?.getBoundingClientRect();
   const firstYearTop = yearRect ? Math.round(yearRect.top) : null;
@@ -117,11 +119,14 @@ const YEAR_TAB_FN = () => {
   const firstYearBottom =
     firstYearTop != null && firstYearHeight != null ? firstYearTop + firstYearHeight : null;
   const tabBarTop = tabRect ? Math.round(tabRect.top) : null;
+  const gap =
+    firstYearBottom != null && tabBarTop != null ? tabBarTop - firstYearBottom : null;
   return {
     firstYearTop,
     firstYearHeight,
     firstYearBottom,
     tabBarTop,
+    gap,
     yearClearsTabBar:
       firstYearTop != null &&
       firstYearHeight != null &&
@@ -182,6 +187,40 @@ test.describe('Tyra T1 notes panel', () => {
       ...(await page.evaluate(YEAR_TAB_FN)),
     };
 
+    // Year clearance at 375 / 390 / 430 (default + large text).
+    for (const vp of [
+      { w: 375, h: 667, key: '375' },
+      { w: 390, h: 844, key: '390' },
+      { w: 430, h: 932, key: '430' },
+    ]) {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      await page.waitForTimeout(250);
+      metrics[`clearance-default-${vp.key}`] = {
+        ...(await page.evaluate(OVERFLOW_FN)),
+        ...(await page.evaluate(YEAR_TAB_FN)),
+      };
+      expect(
+        (metrics[`clearance-default-${vp.key}`] as { yearClearsTabBar?: boolean }).yearClearsTabBar
+      ).toBe(true);
+      await page.addStyleTag({
+        content: 'html.tyra-clearance-large { font-size: 18px !important; }',
+      });
+      await page.evaluate(() => document.documentElement.classList.add('tyra-clearance-large'));
+      await page.waitForTimeout(250);
+      metrics[`clearance-large-${vp.key}`] = {
+        ...(await page.evaluate(OVERFLOW_FN)),
+        ...(await page.evaluate(YEAR_TAB_FN)),
+      };
+      expect(
+        (metrics[`clearance-large-${vp.key}`] as { yearClearsTabBar?: boolean }).yearClearsTabBar
+      ).toBe(true);
+      await page.evaluate(() => document.documentElement.classList.remove('tyra-clearance-large'));
+      await page.waitForTimeout(150);
+    }
+    await page.setViewportSize({ width: 430, height: 932 });
+    await page.evaluate(() => window.scrollTo(0, 0)).catch(() => undefined);
+    await page.waitForTimeout(200);
+
     const toggle = page.locator('#dc-tyra-notes-toggle');
     await expect(toggle).toBeEnabled({ timeout: 20_000 });
     await toggle.click();
@@ -202,32 +241,69 @@ test.describe('Tyra T1 notes panel', () => {
         hasHours: /\d+\s*h/i.test(card),
       };
     });
+    const todayAllNotes = (
+      (await page.locator('.dc-tyra-notes__list').innerText().catch(() => '')) || ''
+    ).trim();
+    const switchHit = await page.evaluate(() => {
+      const hit = document.querySelector('.dc-tyra-notes__switch-hit') as HTMLElement | null;
+      const input = document.querySelector(
+        '.dc-tyra-notes__switch input'
+      ) as HTMLInputElement | null;
+      const hr = hit?.getBoundingClientRect();
+      const ir = input?.getBoundingClientRect();
+      return {
+        hitWidth: hr ? Math.round(hr.width) : null,
+        hitHeight: hr ? Math.round(hr.height) : null,
+        checkWidth: ir ? Math.round(ir.width) : null,
+        checkHeight: ir ? Math.round(ir.height) : null,
+      };
+    });
     metrics['otd-open-430'] = {
       ...(await page.evaluate(OVERFLOW_FN)),
       panelOpen: await page.locator('#dc-tyra-notes-panel').isVisible(),
       noteCount: await page.locator('.dc-tyra-notes__list li').count(),
       noteText: todayNote,
+      notesText: todayAllNotes,
       headlineHasNumbers: todayHeadline.hasActivities || todayHeadline.hasHours,
+      switchHit,
     };
     if (todayHeadline.hasActivities || todayHeadline.hasHours) {
       expect(todayNote).toBeTruthy();
       expect(/still assembling/i.test(todayNote)).toBe(false);
     }
+    const greetingHits = [/Good morning/, /Good afternoon/, /Good evening/].filter((re) =>
+      re.test(todayAllNotes)
+    );
+    const greetingLine =
+      todayAllNotes
+        .split('\n')
+        .map((s) => s.trim())
+        .find((s) => /Good (morning|afternoon|evening)/i.test(s)) || null;
+    metrics['otd-open-430'] = {
+      ...(metrics['otd-open-430'] as object),
+      greetingLine,
+      greetingHitCount: greetingHits.length,
+    };
+    expect(greetingHits.length).toBe(1);
+    expect(greetingLine).toBeTruthy();
+    expect((switchHit.hitWidth || 0) >= 44 && (switchHit.hitHeight || 0) >= 44).toBe(true);
 
     // Switch off
     const switchBox = page.locator('.dc-tyra-notes__switch input');
     await switchBox.uncheck();
     await page.waitForTimeout(500);
     await page.screenshot({ path: path.join(OUT, 'panel-switch-off-430x932.png'), fullPage: false });
-    const inlineAfterOff = await page.locator('dc-tyra-line').count();
+    const dossierInlineOff = await page
+      .locator('.dc-mobile-tab-summary dc-tyra-line, .dc-today-card dc-tyra-line')
+      .count();
     metrics['switch-off'] = {
       enabledAttr: await toggle.getAttribute('aria-pressed'),
-      inlineCount: inlineAfterOff,
-      inlineGone: inlineAfterOff === 0,
+      dossierInlineCount: dossierInlineOff,
+      inlineGone: dossierInlineOff === 0,
     };
     expect(await toggle.getAttribute('aria-pressed')).toBe('false');
-    // Inline lines leave the dossier when the switch is off (panel list may still show "notes hidden").
-    expect(await page.locator('.dc-mobile-tab-summary dc-tyra-line, .dc-today-card dc-tyra-line').count()).toBe(0);
+    // Dossier inline lines leave when the switch is off (panel may still show "notes hidden").
+    expect(dossierInlineOff).toBe(0);
     await switchBox.check();
     await page.waitForTimeout(400);
 
@@ -320,17 +396,43 @@ test.describe('Tyra T1 notes panel', () => {
     await dpage.locator('#dc-tyra-notes-panel').waitFor({ state: 'visible', timeout: 10_000 });
     await dpage.waitForTimeout(400);
     await dpage.screenshot({ path: path.join(OUT, 'panel-open-desktop-1440.png'), fullPage: false });
-    metrics['desktop-1440'] = await dpage.evaluate(() => {
-      const sheet = document.querySelector('.dc-tyra-notes__sheet') as HTMLElement | null;
-      const rect = sheet?.getBoundingClientRect();
-      const tabs = document.querySelector('.destiny-tab-nav, .main-tab');
-      return {
-        sheetTop: rect ? Math.round(rect.top) : null,
-        sheetWidth: rect ? Math.round(rect.width) : null,
-        notFullWidthBottomBar: !!rect && rect.width < window.innerWidth * 0.6,
-        desktopTabsPresent: !!tabs,
-      };
-    });
+    const deskNotes = (
+      (await dpage.locator('.dc-tyra-notes__list').innerText().catch(() => '')) || ''
+    ).trim();
+    metrics['desktop-1440'] = {
+      ...(await dpage.evaluate(() => {
+        const sheet = document.querySelector('.dc-tyra-notes__sheet') as HTMLElement | null;
+        const rect = sheet?.getBoundingClientRect();
+        const tabs = document.querySelector('.destiny-tab-nav, .main-tab');
+        const hit = document.querySelector('.dc-tyra-notes__switch-hit') as HTMLElement | null;
+        const hr = hit?.getBoundingClientRect();
+        return {
+          sheetTop: rect ? Math.round(rect.top) : null,
+          sheetWidth: rect ? Math.round(rect.width) : null,
+          notFullWidthBottomBar: !!rect && rect.width < window.innerWidth * 0.6,
+          desktopTabsPresent: !!tabs,
+          switchHitWidth: hr ? Math.round(hr.width) : null,
+          switchHitHeight: hr ? Math.round(hr.height) : null,
+        };
+      })),
+      notesText: deskNotes,
+    };
+    const deskGreetingHits = [/Good morning/, /Good afternoon/, /Good evening/].filter((re) =>
+      re.test(deskNotes)
+    );
+    const deskGreetingLine =
+      deskNotes
+        .split('\n')
+        .map((s) => s.trim())
+        .find((s) => /Good (morning|afternoon|evening)/i.test(s)) || null;
+    (metrics['desktop-1440'] as Record<string, unknown>)['greetingLine'] = deskGreetingLine;
+    (metrics['desktop-1440'] as Record<string, unknown>)['greetingHitCount'] = deskGreetingHits.length;
+    expect(deskGreetingHits.length).toBe(1);
+    expect(deskGreetingLine).toBeTruthy();
+    expect(
+      ((metrics['desktop-1440'] as { switchHitWidth?: number }).switchHitWidth || 0) >= 44 &&
+        ((metrics['desktop-1440'] as { switchHitHeight?: number }).switchHitHeight || 0) >= 44
+    ).toBe(true);
     await desk.close();
 
     fs.writeFileSync(path.join(OUT, 'metrics.json'), JSON.stringify(metrics, null, 2));

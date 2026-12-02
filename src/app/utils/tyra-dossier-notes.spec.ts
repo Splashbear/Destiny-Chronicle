@@ -1,4 +1,5 @@
 import {
+  selectTodayGreetingId,
   selectTyraInlineLine,
   selectTyraPanelNotes,
   TyraDossierNotesContext,
@@ -12,9 +13,22 @@ function base(partial: Partial<TyraDossierNotesContext> = {}): TyraDossierNotesC
     dateKey: '2024-04-23',
     dateLabel: 'April 23',
     statsPending: false,
+    localHour: 9,
     ...partial,
   };
 }
+
+describe('selectTodayGreetingId', () => {
+  // 0–11 morning (5); 12–16 afternoon (36); 17–23 evening (6).
+  it('maps boundary hours to the correct greeting', () => {
+    expect(selectTodayGreetingId(0)).toBe(5);
+    expect(selectTodayGreetingId(11)).toBe(5);
+    expect(selectTodayGreetingId(12)).toBe(36);
+    expect(selectTodayGreetingId(16)).toBe(36);
+    expect(selectTodayGreetingId(17)).toBe(6);
+    expect(selectTodayGreetingId(23)).toBe(6);
+  });
+});
 
 describe('selectTyraPanelNotes', () => {
   it('fills settled Today lines from the snapshot', () => {
@@ -104,6 +118,50 @@ describe('selectTyraPanelNotes', () => {
     expect(notes.length).toBeGreaterThan(0);
     expect(notes.every(n => n.id !== 32)).toBe(true);
     expect(notes.some(n => /35|9h|Crota|Splashbear/i.test(n.text))).toBe(true);
+  });
+
+  it('never includes more than one time-of-day greeting', () => {
+    const today = {
+      activityCount: 4,
+      yearCount: 3,
+      oldestYear: 2017,
+      durationLabel: '2h 10m',
+      featured: 'Last Wish',
+      emptyDay: false,
+      firstActivity: null,
+      firstYear: null,
+      raidName: null,
+      raidYear: null,
+    };
+    for (const hour of [0, 11, 12, 16, 17, 23]) {
+      const notes = selectTyraPanelNotes(base({ localHour: hour, today }));
+      const greetIds = notes.filter(n => n.id === 5 || n.id === 36 || n.id === 6).map(n => n.id);
+      expect(greetIds.length).toBeLessThanOrEqual(1);
+      const text = notes.map(n => n.text).join('\n');
+      const hits = [/Good morning/, /Good afternoon/, /Good evening/].filter(re => re.test(text));
+      expect(hits.length).toBeLessThanOrEqual(1);
+      if (hour <= 11) expect(notes.every(n => n.id !== 36 && n.id !== 6)).toBe(true);
+      else if (hour <= 16) expect(notes.every(n => n.id !== 5 && n.id !== 6)).toBe(true);
+      else expect(notes.every(n => n.id !== 5 && n.id !== 36)).toBe(true);
+    }
+  });
+
+  it('inline Today line is the time-of-day greeting (short, clearance-safe)', () => {
+    const today = {
+      activityCount: 4,
+      yearCount: 3,
+      oldestYear: 2017,
+      durationLabel: '2h 10m',
+      featured: 'Last Wish',
+      emptyDay: false,
+      firstActivity: null,
+      firstYear: null,
+      raidName: null,
+      raidYear: null,
+    };
+    expect(selectTyraInlineLine(base({ localHour: 9, today }))?.id).toBe(5);
+    expect(selectTyraInlineLine(base({ localHour: 14, today }))?.id).toBe(36);
+    expect(selectTyraInlineLine(base({ localHour: 20, today }))?.id).toBe(6);
   });
 
   it('fills Firsts / Breakdown / Titles from settled data', () => {
