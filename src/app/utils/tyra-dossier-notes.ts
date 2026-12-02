@@ -23,6 +23,11 @@ export interface TyraDossierNotesContext {
    * but must not blank a tab that already has its own settled source.
    */
   statsPending: boolean;
+  /**
+   * Viewer local hour (0–23) for greeting id 5 vs 6.
+   * Host sets `new Date().getHours()`; tests inject a fixed hour.
+   */
+  localHour?: number;
   today?: {
     activityCount: number | null;
     yearCount: number | null;
@@ -90,6 +95,16 @@ export function selectTyraInlineLine(ctx: TyraDossierNotesContext | null | undef
   return notes[0] || null;
 }
 
+/**
+ * Exactly one Today greeting by local hour.
+ * 0–11 → id 5 (morning); 12–23 → id 6 (evening). No afternoon line.
+ */
+export function selectTodayGreetingId(localHour: number): 5 | 6 {
+  const h = Number.isFinite(localHour) ? Math.floor(localHour) : 12;
+  const hour = ((h % 24) + 24) % 24;
+  return hour <= 11 ? 5 : 6;
+}
+
 function selectTodayPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
   const t = ctx.today;
   if (!t) {
@@ -136,8 +151,14 @@ function selectTodayPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
   if (count != null && featured) {
     candidates.push(() => filled(4, { count, featured }));
   }
-  candidates.push(() => filled(5, { name }));
-  candidates.push(() => filled(6, { name, date: ctx.dateLabel }));
+  const greetingId = selectTodayGreetingId(
+    ctx.localHour != null ? ctx.localHour : new Date().getHours()
+  );
+  if (greetingId === 5) {
+    candidates.push(() => filled(5, { name }));
+  } else {
+    candidates.push(() => filled(6, { name, date: ctx.dateLabel }));
+  }
   if (count != null && years != null && duration) {
     candidates.push(() => filled(12, { count, years, duration }));
   }

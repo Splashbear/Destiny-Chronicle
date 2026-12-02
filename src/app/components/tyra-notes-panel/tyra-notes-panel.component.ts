@@ -47,9 +47,11 @@ import { TyraLineComponent } from '../tyra-line/tyra-line.component';
           </button>
         </div>
         <label class="dc-tyra-notes__switch">
-          <input type="checkbox"
-                 [checked]="tyra.enabled()"
-                 (change)="onSwitch($event)" />
+          <span class="dc-tyra-notes__switch-hit">
+            <input type="checkbox"
+                   [checked]="tyra.enabled()"
+                   (change)="onSwitch($event)" />
+          </span>
           <span>Show Tyra’s notes</span>
         </label>
         <p class="dc-tyra-notes__status" *ngIf="statusText" aria-live="polite">{{ statusText }}</p>
@@ -138,9 +140,19 @@ import { TyraLineComponent } from '../tyra-line/tyra-line.component';
       font: 14px/1.3 system-ui, sans-serif;
       cursor: pointer;
     }
+    /* Invisible 44×44 hit slop; visible check stays ~22px gold (desktop look unchanged). */
+    .dc-tyra-notes__switch-hit {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 44px;
+      min-height: 44px;
+      flex-shrink: 0;
+    }
     .dc-tyra-notes__switch input {
       width: 22px;
       height: 22px;
+      margin: 0;
       accent-color: #e4c04a;
     }
     .dc-tyra-notes__status {
