@@ -18,20 +18,41 @@
 
 .header-toggles {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.5rem;
+  gap: 0.4rem;
 }
 
 .text-view-toggle {
   border: 1px solid rgba(201, 162, 39, 0.45);
   background: transparent;
   color: #d8e4ee;
-  font: 14px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  padding: 8px 12px;
+  font: 13px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  padding: 8px 10px;
   min-height: 44px;
+  white-space: nowrap;
   cursor: pointer;
+}
+
+@media (max-width: 430px) {
+  .text-view-toggle {
+    font-size: 12px;
+    padding: 8px 8px;
+  }
+
+  /* Reclaim resting first-screen space above year headings. */
+  header.glass-effect > div {
+    padding-top: 0.65rem !important;
+    padding-bottom: 0.65rem !important;
+  }
+  header.glass-effect h1 {
+    font-size: 1.35rem !important;
+    line-height: 1.15;
+  }
+  header.glass-effect p.text-destiny-text-secondary {
+    display: none;
+  }
 }
 
 .text-view-toggle--on {

@@ -1049,6 +1049,85 @@ body {
     color: var(--destiny-gold, #e2a868);
   }
 
+  /* Today kicker only — one row (icon + text), one-line clamp for year clearance.
+     Firsts/Breakdown/Titles captions stay unclamped and may wrap. */
+  .dc-today-card .dc-tyra-line--caption {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    width: 100%;
+  }
+  .dc-today-card .dc-tyra-line--caption .dc-tyra-line__icon {
+    width: 18px;
+    height: 18px;
+  }
+  .dc-today-card .dc-tyra-line--caption .dc-tyra-line__text {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    overflow: hidden;
+    text-align: left;
+    letter-spacing: 0.08em;
+    text-transform: none;
+  }
+
+  /* Narrow phone first screen: keep the year heading above the tab bar at rest
+     (incl. large text at 390×844). */
+  @media (max-width: 390px) {
+    main.max-w-\[1600px\] {
+      padding-top: 0.35rem !important;
+      padding-bottom: 0.35rem !important;
+    }
+    .dc-today-card {
+      padding: 6px 10px 4px;
+      margin-bottom: 0.25rem;
+    }
+    /* Featured block is the tallest optional Today chrome — drop it on short phones. */
+    .dc-today-card__feature {
+      display: none !important;
+    }
+    .dc-today-card__kicker {
+      margin-bottom: 2px;
+    }
+    .dc-today-card__stats {
+      font-size: 14px;
+      margin-bottom: 2px;
+    }
+    .dc-mobile-datebar {
+      padding: 4px 6px;
+    }
+    .dc-mobile-datebar__nav {
+      width: 40px;
+      height: 40px;
+    }
+    /* Year jump chips + OTD mode toolbar: defer off the first short screen. */
+    .dc-today-card__chips,
+    .dc-otd-toolbar {
+      display: none !important;
+    }
+    /* Game-era toggle (not year rows) — reclaim the band between Today and years. */
+    .activity-collapse-toggle:not(.activity-year-heading) {
+      display: none !important;
+    }
+    .destiny-surface-panel {
+      padding: 0.5rem !important;
+      margin: 0 !important;
+    }
+    .destiny-year-block {
+      margin-bottom: 0.5rem !important;
+      padding: 0.35rem !important;
+    }
+    .activity-year-heading {
+      margin-bottom: 0.25rem !important;
+      min-height: 40px !important;
+    }
+    .activity-year-heading__sum,
+    .activity-year-heading .activity-year-season {
+      display: none !important;
+    }
+  }
+
   .dc-today-card__stats {
     margin: 0 0 6px;
     font-size: 16px;
@@ -1110,16 +1189,21 @@ body {
 
   .dc-today-card__chips {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 6px;
     margin-top: 6px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px;
   }
 
   .dc-today-card__chip {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 44px;
+    flex: 0 0 auto;
+    min-height: 36px;
     min-width: 44px;
     padding: 0 12px;
     border-radius: 999px;

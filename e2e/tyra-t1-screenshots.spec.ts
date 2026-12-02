@@ -106,12 +106,17 @@ const OVERFLOW_FN = () => {
   return { scrollWidth: sw, innerWidth: iw, overflows: sw > iw };
 };
 
+/** Resting first-screen clearance — scrollTop = 0, no scrollIntoView. */
 const YEAR_TAB_FN = () => {
+  const scrolling =
+    (document.scrollingElement as HTMLElement | null) ||
+    document.documentElement ||
+    document.body;
+  scrolling.scrollTop = 0;
+  window.scrollTo(0, 0);
   const firstYear =
     document.querySelector('.activity-year-heading') || document.querySelector('.destiny-year-block');
   const tabbar = document.querySelector('.dc-mobile-tabbar') as HTMLElement | null;
-  // Bring the year under sticky chrome (scroll-margin) so we measure clearance, not off-screen fold.
-  (firstYear as HTMLElement | null)?.scrollIntoView({ block: 'start', inline: 'nearest' });
   const yearRect = firstYear?.getBoundingClientRect();
   const tabRect = tabbar?.getBoundingClientRect();
   const firstYearTop = yearRect ? Math.round(yearRect.top) : null;
@@ -127,12 +132,29 @@ const YEAR_TAB_FN = () => {
     firstYearBottom,
     tabBarTop,
     gap,
+    scrollTop: scrolling.scrollTop,
     yearClearsTabBar:
       firstYearTop != null &&
       firstYearHeight != null &&
       tabBarTop != null &&
       firstYearTop + firstYearHeight < tabBarTop,
   };
+};
+
+/** True when a caption element is visually ellipsized (line-clamp / text-overflow). */
+const CAPTION_ELLIPSIS_FN = (sel: string) => {
+  const root = document.querySelector(sel);
+  const textEl =
+    (root?.querySelector('.dc-tyra-line__text') as HTMLElement | null) ||
+    (root as HTMLElement | null);
+  if (!textEl) return { found: false, ellipsized: false, text: '' };
+  const style = getComputedStyle(textEl);
+  const clamp = style.webkitLineClamp;
+  const text = (textEl.textContent || '').trim();
+  const ellipsized =
+    (clamp && clamp !== 'none' && Number(clamp) > 0 && textEl.scrollHeight > textEl.clientHeight + 1) ||
+    (style.textOverflow === 'ellipsis' && textEl.scrollWidth > textEl.clientWidth + 1);
+  return { found: true, ellipsized: !!ellipsized, text, clamp: clamp || null };
 };
 
 test.describe('Tyra T1 notes panel', () => {
@@ -181,20 +203,33 @@ test.describe('Tyra T1 notes panel', () => {
     });
     await page.waitForTimeout(400);
 
-    await page.screenshot({ path: path.join(OUT, 'panel-closed-430x932.png'), fullPage: false });
-    metrics['otd-closed-430'] = {
-      ...(await page.evaluate(OVERFLOW_FN)),
-      ...(await page.evaluate(YEAR_TAB_FN)),
-    };
+    // Today caption stays one line (Today-only clamp).
+    const todayCaption = await page.evaluate(CAPTION_ELLIPSIS_FN, '.dc-today-card .dc-tyra-line--caption');
+    metrics['today-caption'] = todayCaption;
+    if (todayCaption.found) {
+      expect(todayCaption.ellipsized || todayCaption.clamp === '1').toBeTruthy();
+    }
 
-    // Year clearance at 375 / 390 / 430 (default + large text).
+    // Resting clearance + closed-panel shots at 375 / 390 / 430 (default + large text).
     for (const vp of [
       { w: 375, h: 667, key: '375' },
       { w: 390, h: 844, key: '390' },
       { w: 430, h: 932, key: '430' },
     ]) {
       await page.setViewportSize({ width: vp.w, height: vp.h });
+      await page.evaluate(() => {
+        const scrolling =
+          (document.scrollingElement as HTMLElement | null) ||
+          document.documentElement ||
+          document.body;
+        scrolling.scrollTop = 0;
+        window.scrollTo(0, 0);
+      });
       await page.waitForTimeout(250);
+      await page.screenshot({
+        path: path.join(OUT, `resting-closed-${vp.key}-default.png`),
+        fullPage: false,
+      });
       metrics[`clearance-default-${vp.key}`] = {
         ...(await page.evaluate(OVERFLOW_FN)),
         ...(await page.evaluate(YEAR_TAB_FN)),
@@ -202,11 +237,25 @@ test.describe('Tyra T1 notes panel', () => {
       expect(
         (metrics[`clearance-default-${vp.key}`] as { yearClearsTabBar?: boolean }).yearClearsTabBar
       ).toBe(true);
+      expect((metrics[`clearance-default-${vp.key}`] as { scrollTop?: number }).scrollTop).toBe(0);
+
       await page.addStyleTag({
         content: 'html.tyra-clearance-large { font-size: 18px !important; }',
       });
       await page.evaluate(() => document.documentElement.classList.add('tyra-clearance-large'));
+      await page.evaluate(() => {
+        const scrolling =
+          (document.scrollingElement as HTMLElement | null) ||
+          document.documentElement ||
+          document.body;
+        scrolling.scrollTop = 0;
+        window.scrollTo(0, 0);
+      });
       await page.waitForTimeout(250);
+      await page.screenshot({
+        path: path.join(OUT, `resting-closed-${vp.key}-large.png`),
+        fullPage: false,
+      });
       metrics[`clearance-large-${vp.key}`] = {
         ...(await page.evaluate(OVERFLOW_FN)),
         ...(await page.evaluate(YEAR_TAB_FN)),
@@ -214,12 +263,19 @@ test.describe('Tyra T1 notes panel', () => {
       expect(
         (metrics[`clearance-large-${vp.key}`] as { yearClearsTabBar?: boolean }).yearClearsTabBar
       ).toBe(true);
+      expect((metrics[`clearance-large-${vp.key}`] as { scrollTop?: number }).scrollTop).toBe(0);
       await page.evaluate(() => document.documentElement.classList.remove('tyra-clearance-large'));
       await page.waitForTimeout(150);
     }
+
     await page.setViewportSize({ width: 430, height: 932 });
     await page.evaluate(() => window.scrollTo(0, 0)).catch(() => undefined);
     await page.waitForTimeout(200);
+    await page.screenshot({ path: path.join(OUT, 'panel-closed-430x932.png'), fullPage: false });
+    metrics['otd-closed-430'] = {
+      ...(await page.evaluate(OVERFLOW_FN)),
+      ...(await page.evaluate(YEAR_TAB_FN)),
+    };
 
     const toggle = page.locator('#dc-tyra-notes-toggle');
     await expect(toggle).toBeEnabled({ timeout: 20_000 });
@@ -311,6 +367,7 @@ test.describe('Tyra T1 notes panel', () => {
       { w: 375, h: 667, key: '375' },
       { w: 430, h: 932, key: '430' },
       { w: 820, h: 1180, key: '820' },
+      { w: 1440, h: 900, key: '1440' },
     ]) {
       await page.setViewportSize({ width: vp.w, height: vp.h });
       await page.waitForTimeout(250);
@@ -318,8 +375,10 @@ test.describe('Tyra T1 notes panel', () => {
       await page.keyboard.press('Escape');
       await page.waitForTimeout(200);
       metrics[`overflow-closed-${vp.key}`] = await page.evaluate(OVERFLOW_FN);
-      await toggle.click().catch(() => undefined);
-      await page.waitForTimeout(200);
+      if (vp.key !== '1440') {
+        await toggle.click().catch(() => undefined);
+        await page.waitForTimeout(200);
+      }
     }
 
     await page.setViewportSize({ width: 430, height: 932 });
@@ -373,15 +432,34 @@ test.describe('Tyra T1 notes panel', () => {
         }
         return false;
       }, tab.key);
+      const inlineCap = await page.evaluate(
+        CAPTION_ELLIPSIS_FN,
+        '.dc-mobile-tab-summary .dc-tyra-line--caption, .dc-mobile-tab-summary dc-tyra-line'
+      );
       metrics[`${tab.file}-open`] = {
         noteText,
         hasInline: (await page.locator('.dc-mobile-tab-summary dc-tyra-line').count()) > 0,
         tabReady,
+        inlineCaption: inlineCap,
       };
       // Fail when the tab already shows settled numbers but Tyra still says assembling.
       if (tabReady) {
         expect(noteText).toBeTruthy();
         expect(/still assembling/i.test(noteText)).toBe(false);
+      }
+      if (tab.key === 'firsts' && tabReady) {
+        // Firsts caption must show full activity + date (no Today-style ellipsis clamp).
+        expect(inlineCap.found).toBe(true);
+        expect(inlineCap.ellipsized).toBe(false);
+        expect(/Homecoming/i.test(inlineCap.text) || /Homecoming/i.test(noteText)).toBe(true);
+        const dateHit =
+          /\d{4}-\d{2}-\d{2}/.test(inlineCap.text) ||
+          /\d{4}-\d{2}-\d{2}/.test(noteText) ||
+          /\b20\d{2}\b/.test(inlineCap.text);
+        expect(dateHit).toBe(true);
+        // Visible inline text should carry activity + date, not an ellipsis-only stub.
+        expect(inlineCap.text.length).toBeGreaterThan(24);
+        expect(inlineCap.text.includes('…') || inlineCap.text.endsWith('...')).toBe(false);
       }
     }
 
@@ -444,6 +522,8 @@ test.describe('Tyra T1 notes panel', () => {
       'overflow-closed-430',
       'overflow-open-820',
       'overflow-closed-820',
+      'overflow-open-1440',
+      'overflow-closed-1440',
     ]) {
       const m = metrics[key] as { overflows?: boolean } | undefined;
       expect(m?.overflows).toBe(false);

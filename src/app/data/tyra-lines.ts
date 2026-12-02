@@ -52,12 +52,12 @@ export const TYRA_LINES: readonly TyraLineDef[] = [
   {
     id: 36,
     slot: 'greeting',
-    template: 'Good afternoon, {name}. The ledger for {date} is open.',
+    template: 'Good afternoon, {name}. The day’s ledger is ready.',
   },
   {
     id: 6,
     slot: 'greeting',
-    template: 'Good evening, {name}. The records for {date} are on the table.',
+    template: 'Good evening, {name}. The day’s ledger is ready.',
   },
 
   // Loading / decrypt (engram) — T0
