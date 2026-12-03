@@ -537,7 +537,10 @@ test.describe('Tyra T1 notes panel', () => {
     const insightTextBlob = [
       ...Object.entries(metrics)
         .filter(([key]) => key.endsWith('-open') || key === 'otd-open-430')
-        .map(([, val]) => String((val as { noteText?: string; notesText?: string })?.noteText || (val as { notesText?: string })?.notesText || '')),
+        .map(([, val]) => {
+          const row = val as { noteText?: string; notesText?: string };
+          return [row?.noteText || '', row?.notesText || ''].join('\n');
+        }),
     ].join('\n');
     const insightHit =
       /busiest .* on file/i.test(insightTextBlob) ||
