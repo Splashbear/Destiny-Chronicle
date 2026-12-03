@@ -177,15 +177,16 @@ describe('selectTyraPanelNotes — insights batch 1', () => {
   });
 
   it('Breakdown never restates hours; speaks an insight or stays quiet', () => {
-    const quiet = selectTyraPanelNotes(
+    // Hours ready but no Time Story snapshot yet → assembling (not line 33).
+    const waiting = selectTyraPanelNotes(
       base({
         tab: 'breakdown',
         breakdown: { hoursLabel: '120h 5m', typesLabel: '14' },
         insights: { pending: false },
       })
     );
-    expect(quiet[0].id).toBe(33);
-    expect(quiet[0].text).not.toMatch(/on record in activities/i);
+    expect(waiting[0].id).toBe(32);
+    expect(waiting[0].text).not.toMatch(/on record in activities/i);
 
     const withInsight = selectTyraPanelNotes(
       base({

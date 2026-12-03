@@ -4,6 +4,7 @@ import type { TyraInsightSources, TyraTodayYearSlice } from './tyra-insights';
 import type { TimeStoryEraItem } from './time-story-eras';
 import type { TimeStoryYearBar } from './time-story-by-year';
 import type { TyraDayRollup } from './tyra-day-rollup';
+import { isTyraInsightSnapshotReady } from './tyra-insight-snapshot';
 
 /** Minimal host surface for building Tyra dossier notes (pure; no Angular). */
 export interface TyraNotesContextHost {
@@ -84,15 +85,14 @@ export function buildTyraNotesContext(
       ? host.localHour
       : new Date().getHours();
 
-  const hasInsightSnapshot = !!(
-    (host.tyraInsightEras && host.tyraInsightEras.length) ||
-    host.tyraInsightDayRollup ||
-    (host.tyraInsightYearBarsByGame &&
-      (host.tyraInsightYearBarsByGame.D1?.years?.length ||
-        host.tyraInsightYearBarsByGame.D2?.years?.length))
-  );
+  const hasInsightSnapshot = isTyraInsightSnapshotReady({
+    eras: host.tyraInsightEras,
+    yearBarsByGame: host.tyraInsightYearBarsByGame,
+    dayRollup: host.tyraInsightDayRollup,
+  });
   // Mid-load silence only while the snapshot itself is missing/in-flight —
   // career sync alone must not blank eligible era / streak facts.
+  // An empty dayRollup shell is NOT a ready snapshot.
   const insights: TyraInsightSources = {
     pending: !!host.tyraInsightPending || (careerPending && !hasInsightSnapshot),
     eras: host.tyraInsightEras || null,
@@ -126,8 +126,8 @@ export function buildTyraNotesContext(
     const yearSlices = buildTodayYearSlices(groups);
     for (const slice of yearSlices) {
       if (oldest == null || slice.year < oldest) oldest = slice.year;
-      if (slice.hasRaid && slice.highlight && !raidName) {
-        raidName = slice.highlight;
+      if (slice.hasRaid && (slice.raidName || slice.highlight) && !raidName) {
+        raidName = slice.raidName || slice.highlight;
         raidYear = slice.year;
       }
     }
@@ -229,18 +229,22 @@ export function buildTodayYearSlices(groups: any[] | null | undefined): TyraToda
       let hasRaid = false;
       let bestName: string | null = null;
       let bestCount = -1;
+      let raidName: string | null = null;
+      let raidCount = -1;
       for (const tg of yg.typeGroups || []) {
         const n = tg.activities?.length || 0;
         count += n;
         const type = String(tg.type || tg.name || '');
         const name = String(tg.name || '').trim() || null;
-        if (/raid/i.test(type) && n > 0) {
+        const isRaid = /raid/i.test(type);
+        if (isRaid && n > 0) {
           hasRaid = true;
-          if (!bestName || n >= bestCount) {
-            bestName = name;
-            bestCount = n;
+          if (n > raidCount) {
+            raidName = name;
+            raidCount = n;
           }
-        } else if (n > bestCount) {
+        }
+        if (n > bestCount) {
           bestName = name;
           bestCount = n;
         }
@@ -254,12 +258,16 @@ export function buildTodayYearSlices(groups: any[] | null | undefined): TyraToda
           activityCount: count,
           highlight: bestName,
           hasRaid,
+          raidName,
         });
       } else {
         existing.activityCount += count;
         existing.hasRaid = existing.hasRaid || hasRaid;
-        if (bestCount > 0 && (!existing.highlight || bestCount >= (existing.activityCount || 0))) {
+        if (bestCount > 0 && (!existing.highlight || bestCount > (existing.activityCount || 0))) {
           existing.highlight = bestName || existing.highlight;
+        }
+        if (hasRaid && raidName && (!existing.raidName || raidCount > 0)) {
+          existing.raidName = raidName;
         }
       }
     }

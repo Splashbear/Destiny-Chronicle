@@ -15,6 +15,8 @@ import {
 import { buildTyraDayRollup } from './tyra-day-rollup';
 import type { TimeStoryEraItem } from './time-story-eras';
 import type { TimeStoryYearBar } from './time-story-by-year';
+import { formatSelectedDateLabel } from './format-selected-date-label';
+import { buildTodayYearSlices } from './build-tyra-notes-context';
 
 const HOUR = 3600;
 
@@ -145,6 +147,17 @@ describe('tyra insights — idea 3 this-date', () => {
     expect(line?.text).toContain('39'); // 8+26+5
   });
 
+  it('strips the year from a real formatSelectedDateLabel() path for line 39', () => {
+    // Production label always includes the year; greetings keep it, rank must not.
+    const full = formatSelectedDateLabel(2026, 12, 2);
+    expect(full).toBe('December 2, 2026');
+    const line = selectThisDateRankInsight(nov30, full);
+    expect(line?.lineId).toBe(39);
+    expect(line?.text).toContain('Your busiest December 2 on file is');
+    expect(line?.text).not.toMatch(/December 2, 2026/);
+    expect(line?.text).toContain('2018'); // rank year stays
+  });
+
   it('then-vs-now uses different highlights', () => {
     const line = selectThisDateThenVsNowInsight(nov30);
     expect(line?.lineId).toBe(40);
@@ -157,17 +170,49 @@ describe('tyra insights — idea 3 this-date', () => {
     expect(selectRareRaidOnDateInsight(nov30)?.text).toMatch(/uncommon/);
     expect(
       selectRareRaidOnDateInsight([
-        { year: 2018, game: 'D2', activityCount: 5, highlight: 'Last Wish', hasRaid: true },
-        { year: 2019, game: 'D2', activityCount: 5, highlight: 'Garden', hasRaid: true },
+        { year: 2018, game: 'D2', activityCount: 5, highlight: 'Last Wish', hasRaid: true, raidName: 'Last Wish' },
+        { year: 2019, game: 'D2', activityCount: 5, highlight: 'Garden', hasRaid: true, raidName: 'Garden' },
         { year: 2020, game: 'D2', activityCount: 5, highlight: 'Strike', hasRaid: false },
       ])
     ).toBeNull();
     expect(
       selectRareRaidOnDateInsight([
-        { year: 2018, game: 'D2', activityCount: 5, highlight: 'Last Wish', hasRaid: true },
+        { year: 2018, game: 'D2', activityCount: 5, highlight: 'Last Wish', hasRaid: true, raidName: 'Last Wish' },
         { year: 2019, game: 'D2', activityCount: 5, highlight: 'Strike', hasRaid: false },
       ])
     ).toBeNull();
+  });
+
+  it('names the raid even when a non-raid highlight leads the year', () => {
+    const slices = buildTodayYearSlices([
+      {
+        game: 'D2',
+        yearGroups: [
+          {
+            year: 2018,
+            typeGroups: [
+              { name: 'The Arms Dealer', type: 'Strike', activities: [{}, {}, {}, {}, {}] },
+              { name: 'Last Wish', type: 'Raid', activities: [{}] },
+            ],
+          },
+          {
+            year: 2019,
+            typeGroups: [{ name: 'Strike', type: 'Strike', activities: [{}] }],
+          },
+          {
+            year: 2020,
+            typeGroups: [{ name: 'Nightfall', type: 'Nightfall', activities: [{}] }],
+          },
+        ],
+      },
+    ]);
+    const y2018 = slices.find(s => s.year === 2018);
+    expect(y2018?.highlight).toBe('The Arms Dealer');
+    expect(y2018?.hasRaid).toBe(true);
+    expect(y2018?.raidName).toBe('Last Wish');
+    const line = selectRareRaidOnDateInsight(slices);
+    expect(line?.text).toContain('Last Wish');
+    expect(line?.text).not.toContain('The Arms Dealer');
   });
 
   it('stays silent on ties / single year / n < 5', () => {
@@ -272,6 +317,30 @@ describe('tyra insights — idea 7 day rollup', () => {
     );
     expect(selectLongestDailyStreakInsight(short)).toBeNull();
     expect(selectBusiestMonthInsight(short)).toBeNull();
+  });
+
+  it('stays silent when D1 and D2 streaks are equal length', () => {
+    const rows = [];
+    for (let d = 1; d <= 8; d++) {
+      rows.push({
+        period: `2024-01-${String(d).padStart(2, '0')}T12:00:00Z`,
+        game: 'D2' as const,
+        mode: 4,
+        referenceId: 'raid',
+        seconds: 3600,
+      });
+      rows.push({
+        period: `2024-02-${String(d).padStart(2, '0')}T12:00:00Z`,
+        game: 'D1' as const,
+        mode: 4,
+        referenceId: 'raid',
+        seconds: 3600,
+      });
+    }
+    const rollup = buildTyraDayRollup(rows, 'UTC');
+    expect(rollup.D1.longestStreak?.days).toBe(8);
+    expect(rollup.D2.longestStreak?.days).toBe(8);
+    expect(selectLongestDailyStreakInsight(rollup)).toBeNull();
   });
 
   it('picks a unique busiest month across ≥3 months', () => {

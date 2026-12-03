@@ -1,9 +1,14 @@
 import { fillTyraTemplate, tyraLineById } from '../data/tyra-lines';
-import { TIME_STORY_GROUP_LABELS, type TimeStoryGroupId } from './time-story-groups';
+import {
+  TIME_STORY_GROUP_LABELS,
+  timeStoryGroupFromSection,
+  type TimeStoryGroupId,
+} from './time-story-groups';
 import { groupSharePercent, type TimeStoryYearBar } from './time-story-by-year';
 import type { TimeStoryEraItem } from './time-story-eras';
 import type { TyraDayRollup } from './tyra-day-rollup';
 import { tyraPickIndex } from './tyra-hash';
+import { monthDayFromDateLabel } from './format-selected-date-label';
 
 export type TyraInsightRarity = 'common' | 'uncommon' | 'rare';
 
@@ -24,6 +29,8 @@ export interface TyraTodayYearSlice {
   activityCount: number;
   highlight: string | null;
   hasRaid: boolean;
+  /** Raid activity name when hasRaid — never a non-raid highlight. */
+  raidName?: string | null;
 }
 
 export interface TyraInsightSources {
@@ -50,6 +57,11 @@ function hoursCompact(seconds: number): string {
 function groupLabel(group: string): string {
   if (group in TIME_STORY_GROUP_LABELS) {
     return TIME_STORY_GROUP_LABELS[group as TimeStoryGroupId];
+  }
+  // Year bars may still carry section keys like "mode-6" — map to the story group label.
+  const mapped = timeStoryGroupFromSection(group);
+  if (mapped in TIME_STORY_GROUP_LABELS) {
+    return TIME_STORY_GROUP_LABELS[mapped];
   }
   return group;
 }
@@ -203,7 +215,8 @@ export function selectThisDateRankInsight(
   dateLabel: string | null | undefined
 ): TyraInsightLine | null {
   if (!years || years.length < 2) return null;
-  const label = String(dateLabel || '').trim();
+  // Line 39 is month + day only — never reuse the greeting’s full "Month Day, Year".
+  const label = monthDayFromDateLabel(dateLabel);
   if (!label) return null;
   const total = years.reduce((s, y) => s + (y.activityCount || 0), 0);
   if (total <= 0) return null;
@@ -261,17 +274,19 @@ export function selectRareRaidOnDateInsight(
   years: TyraTodayYearSlice[] | null | undefined
 ): TyraInsightLine | null {
   if (!years || years.length < 3) return null;
-  const raidYears = years.filter(y => y.hasRaid && y.highlight);
+  const raidYears = years.filter(y => y.hasRaid && (y.raidName || y.highlight));
   if (raidYears.length !== 1) return null;
   const only = raidYears[0];
+  const raidName = only.raidName || only.highlight;
+  if (!raidName) return null;
   const text = filled(14, {
-    raidName: only.highlight,
+    raidName,
     raidYear: only.year,
     years: years.length,
   });
   if (!text) return null;
   return {
-    factId: `rare-raid:${only.year}:${only.highlight}`,
+    factId: `rare-raid:${only.year}:${raidName}`,
     lineId: 14,
     rarity: 'rare',
     dateTied: true,
@@ -364,13 +379,14 @@ export function selectLargestEraRecordInsight(
   return null;
 }
 
-/** Idea 7a — longest daily streak (≥7). D1/D2 stay separate; pick the longer. */
+/** Idea 7a — longest daily streak (≥7). D1/D2 stay separate; pick the longer. Skip ties. */
 export function selectLongestDailyStreakInsight(
   dayRollup: TyraDayRollup | null | undefined
 ): TyraInsightLine | null {
   if (!dayRollup) return null;
   const d2 = dayRollup.D2?.longestStreak;
   const d1 = dayRollup.D1?.longestStreak;
+  if (d2 && d1 && d1.days === d2.days) return null; // never merge / prefer a game on a tie
   const pick =
     d2 && d1 ? (d1.days > d2.days ? d1 : d2) : d2 || d1 || null;
   if (!pick || pick.days < 7) return null;

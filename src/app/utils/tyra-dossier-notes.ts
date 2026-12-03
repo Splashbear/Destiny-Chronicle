@@ -7,6 +7,7 @@ import {
   type TyraTodayYearSlice,
 } from './tyra-insights';
 import { loadTyraSeenFactIds, rememberTyraSeenFactIds } from './tyra-seen-facts';
+import { isTyraInsightSnapshotReady } from './tyra-insight-snapshot';
 
 export type TyraNotesTab =
   | 'activities'
@@ -243,7 +244,13 @@ function selectBreakdownPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
   }
   // Never restate headline hours (19/35). Offer an insight when eligible.
   const sources = insightSourcesFor(ctx);
-  if (sources.pending) {
+  const snapshotReady = isTyraInsightSnapshotReady({
+    eras: sources.eras,
+    yearBarsByGame: sources.yearBarsByGame,
+    dayRollup: sources.dayRollup,
+  });
+  // Hours on screen but Time Story snapshot still empty → assembling, not line 33.
+  if (sources.pending || !snapshotReady) {
     return pack([ASSEMBLING], {});
   }
   const pool = collectTyraInsights(sources).filter(i => !i.dateTied);
@@ -274,13 +281,13 @@ function selectTitlesPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
 
 function insightSourcesFor(ctx: TyraDossierNotesContext): TyraInsightSources {
   const base = ctx.insights || {};
-  const hasSnapshot = !!(
-    (base.eras && base.eras.length) ||
-    base.dayRollup ||
-    (base.yearBarsByGame &&
-      (base.yearBarsByGame.D1?.years?.length || base.yearBarsByGame.D2?.years?.length)) ||
-    (ctx.today?.yearSlices && ctx.today.yearSlices.length)
-  );
+  const todayYears = ctx.today?.yearSlices || base.todayYears || null;
+  const hasSnapshot = isTyraInsightSnapshotReady({
+    eras: base.eras,
+    yearBarsByGame: base.yearBarsByGame,
+    dayRollup: base.dayRollup,
+    todayYears,
+  });
   return {
     // Tab-level statsPending still blocks empty mid-load tabs, but a ready
     // insight snapshot may speak even while career sync continues.
@@ -288,7 +295,7 @@ function insightSourcesFor(ctx: TyraDossierNotesContext): TyraInsightSources {
     eras: base.eras,
     yearBarsByGame: base.yearBarsByGame,
     dayRollup: base.dayRollup,
-    todayYears: ctx.today?.yearSlices || base.todayYears || null,
+    todayYears,
     dateLabel: ctx.dateLabel || base.dateLabel || null,
   };
 }

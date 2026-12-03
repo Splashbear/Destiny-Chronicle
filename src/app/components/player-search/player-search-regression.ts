@@ -24,6 +24,22 @@ export function installRegressionProbe(c: any): void {
       hasScrollDepthBeacon: () => !!c.scrollDepthBeacon,
       selectedPlayersLength: () => c.selectedPlayers?.length ?? 0,
       publishTyraNotesContext: () => c.publishTyraNotesContext?.(),
+      loadActivityBreakdown: (opts?: { preserveView?: boolean }) => c.loadActivityBreakdown?.(opts),
+      get breakdownActiveTimeSeconds() {
+        return c.breakdownActiveTimeSeconds || 0;
+      },
+      get tyraInsightEras() {
+        return c.tyraInsightEras || null;
+      },
+      get tyraInsightYearBarsByGame() {
+        return c.tyraInsightYearBarsByGame || null;
+      },
+      get tyraInsightDayRollup() {
+        return c.tyraInsightDayRollup || null;
+      },
+      get tyraInsightPending() {
+        return !!c.tyraInsightPending;
+      },
     }),
   };
 }
