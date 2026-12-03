@@ -1541,6 +1541,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     try {
       if (this.timeStoryService && this.timeStoryScopes?.length) {
         const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        this.tyraInsightPending = true;
         const view = await this.timeStoryService.getUnifiedView(
           this.timeStoryScopes,
           this.getBreakdownIdentityByMembership(),
@@ -1556,12 +1557,31 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
         } else if (!this.breakdownActiveTimeSeconds) {
           this.breakdownActiveDurationIncomplete = !!view.activeDurationIncomplete;
         }
+        // Insight snapshot: already built with the unified view — no extra walk.
+        this.tyraInsightEras = view.eras || [];
+        this.tyraInsightYearBarsByGame = view.yearBarsByGame
+          ? {
+              D1: view.yearBarsByGame.D1
+                ? { years: view.yearBarsByGame.D1.years || [] }
+                : undefined,
+              D2: view.yearBarsByGame.D2
+                ? { years: view.yearBarsByGame.D2.years || [] }
+                : undefined,
+            }
+          : null;
+        this.tyraInsightDayRollup = view.dayRollup || null;
+        this.tyraInsightPending = false;
       } else if (!this.breakdownActiveTimeSeconds) {
         this.breakdownActiveTimeSeconds = 0;
         this.breakdownActiveDurationIncomplete = false;
+        this.tyraInsightEras = null;
+        this.tyraInsightYearBarsByGame = null;
+        this.tyraInsightDayRollup = null;
+        this.tyraInsightPending = false;
       }
     } catch (err) {
       console.error('[ActivityBreakdown] Failed to refresh Active time', err);
+      this.tyraInsightPending = false;
     } finally {
       // Active-time fetch is done; type cards arrive via onUnifiedYearView.
       // Never leave this flag stuck true after the mixin returns.

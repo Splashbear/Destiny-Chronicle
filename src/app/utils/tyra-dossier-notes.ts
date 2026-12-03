@@ -1,5 +1,12 @@
 import { fillTyraTemplate, tyraLineById } from '../data/tyra-lines';
 import { tyraPickIndex } from './tyra-hash';
+import {
+  collectTyraInsights,
+  pickTyraInsights,
+  type TyraInsightSources,
+  type TyraTodayYearSlice,
+} from './tyra-insights';
+import { loadTyraSeenFactIds, rememberTyraSeenFactIds } from './tyra-seen-facts';
 
 export type TyraNotesTab =
   | 'activities'
@@ -39,6 +46,8 @@ export interface TyraDossierNotesContext {
     firstYear: number | null;
     raidName: string | null;
     raidYear: number | null;
+    /** Per-year slices for this-date insights (idea 3). */
+    yearSlices?: TyraTodayYearSlice[] | null;
   };
   firsts?: {
     d2Activity: string | null;
@@ -54,11 +63,15 @@ export interface TyraDossierNotesContext {
   titles?: {
     owned: number | null;
   };
+  /** Cached Time Story / day-rollup insight sources (no network). */
+  insights?: TyraInsightSources | null;
 }
 
 export interface TyraNoteLine {
   id: number;
   text: string;
+  /** Optional insight fact id for seen-tracking. */
+  factId?: string;
 }
 
 const ASSEMBLING = 32;
@@ -121,10 +134,34 @@ export function selectTodayGreetingId(localHour: number): 5 | 36 | 6 {
   return 6;
 }
 
+/**
+ * “Tell me something” — walk unused pool rare→uncommon→common.
+ * Empty pool → line 33. Never refills with a restatement.
+ */
+export function selectTellMeSomething(ctx: TyraDossierNotesContext | null | undefined): TyraNoteLine {
+  if (!ctx || ctx.statsPending) {
+    return filled(ASSEMBLING, {}) || filled(NO_VIEW, {})!;
+  }
+  const sources = insightSourcesFor(ctx);
+  const pool = collectTyraInsights(sources);
+  const seen = loadTyraSeenFactIds();
+  const picked = pickTyraInsights(pool, {
+    seed: seed(ctx, 'tell-me'),
+    seenFactIds: seen,
+    max: 1,
+    preferDateTied: ctx.tab === 'activities',
+  });
+  if (!picked.length) {
+    return filled(NO_VIEW, {})!;
+  }
+  rememberTyraSeenFactIds(picked.map(p => p.factId));
+  return { id: picked[0].lineId, text: picked[0].text, factId: picked[0].factId };
+}
+
 function selectTodayPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
   const t = ctx.today;
   if (!t) {
-    return pack(ctx, [ASSEMBLING], {});
+    return pack([ASSEMBLING], {});
   }
   if (t.emptyDay) {
     return pickFilled(ctx, 'today-empty', [
@@ -142,46 +179,10 @@ function selectTodayPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
   const hasSettledFigure =
     count != null || years != null || !!duration || !!featured || !!oldest;
 
-  // Mid-load with no today figures yet — assembling. Career statsPending alone
-  // must not blank a day that already shows activities / duration / featured.
   if (ctx.statsPending && !hasSettledFigure) {
-    return pack(ctx, [ASSEMBLING], {});
+    return pack([ASSEMBLING], {});
   }
 
-  const candidates: Array<() => TyraNoteLine | null> = [];
-  if (count != null && years != null && oldest != null) {
-    candidates.push(() =>
-      filled(1, { name, count, years, oldestYear: oldest })
-    );
-  }
-  if (count != null && years != null) {
-    candidates.push(() =>
-      filled(2, { name, count, date: ctx.dateLabel, years })
-    );
-  }
-  if (count != null && duration) {
-    candidates.push(() =>
-      filled(3, { date: ctx.dateLabel, count, duration })
-    );
-  }
-  if (count != null && featured) {
-    candidates.push(() => filled(4, { count, featured }));
-  }
-  if (count != null && years != null && duration) {
-    candidates.push(() => filled(12, { count, years, duration }));
-  }
-  if (nonEmpty(t.firstActivity) && t.firstYear) {
-    candidates.push(() =>
-      filled(13, { firstActivity: t.firstActivity, firstYear: t.firstYear })
-    );
-  }
-  if (nonEmpty(t.raidName) && t.raidYear) {
-    candidates.push(() =>
-      filled(14, { raidName: t.raidName, raidYear: t.raidYear })
-    );
-  }
-
-  // Exactly one greeting, always present in the panel (not only when hash picks it).
   const greetingId = selectTodayGreetingId(
     ctx.localHour != null ? ctx.localHour : new Date().getHours()
   );
@@ -191,65 +192,96 @@ function selectTodayPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
       : greetingId === 36
         ? filled(36, { name, date: ctx.dateLabel })
         : filled(6, { name, date: ctx.dateLabel });
-  const rest = pickUpTo(ctx, 'today', candidates, 2);
-  return greeting ? [greeting, ...rest.filter(n => n.id !== greeting.id)].slice(0, 3) : rest;
+
+  // Insights only — retired restatements (1/2/3/4/12/13) stay quiet.
+  const sources = insightSourcesFor(ctx);
+  const pool = collectTyraInsights(sources).filter(i => i.dateTied || i.lineId === 14);
+  const seen = loadTyraSeenFactIds();
+  const insights = pickTyraInsights(pool, {
+    seed: seed(ctx, 'today'),
+    seenFactIds: seen,
+    max: 1,
+    preferDateTied: true,
+  });
+  if (insights.length) {
+    rememberTyraSeenFactIds(insights.map(i => i.factId));
+  }
+  const rest: TyraNoteLine[] = insights.map(i => ({
+    id: i.lineId,
+    text: i.text,
+    factId: i.factId,
+  }));
+  return greeting ? [greeting, ...rest].slice(0, 3) : rest;
 }
 
 function selectFirstsPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
   const f = ctx.firsts;
   if (!f) {
-    return pack(ctx, [ASSEMBLING], {});
+    return pack([ASSEMBLING], {});
   }
-  const out: TyraNoteLine[] = [];
-  if (nonEmpty(f.d2Activity) && nonEmpty(f.d2Date)) {
-    const line = filled(17, { activity: f.d2Activity, date: f.d2Date });
-    if (line) out.push(line);
+  const hasFirst =
+    (nonEmpty(f.d2Activity) && nonEmpty(f.d2Date)) ||
+    (nonEmpty(f.d1Activity) && nonEmpty(f.d1Date));
+  if (!hasFirst) {
+    return pack([ASSEMBLING], {});
   }
-  if (nonEmpty(f.d1Activity) && nonEmpty(f.d1Date)) {
-    const line = filled(18, { activity: f.d1Activity, date: f.d1Date });
-    if (line) out.push(line);
-  }
-  if (!out.length) {
-    // Genuinely still loading firsts — assembling. statsPending alone is not enough
-    // once a first-ever row exists (caller must fill activity+date).
-    return pack(ctx, [ASSEMBLING], {});
-  }
-  return out.slice(0, 3);
+  // Batch 1: no Firsts insight — stay quiet (line 33), do not restate 17/18.
+  return pack([NO_VIEW], {});
 }
 
 function selectBreakdownPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
   const b = ctx.breakdown;
   if (!b) {
-    return pack(ctx, [ASSEMBLING], {});
+    return pack([ASSEMBLING], {});
   }
   const hours = nonEmpty(b.hoursLabel);
-  const types = nonEmpty(b.typesLabel);
   if (!hours) {
-    return pack(ctx, [ASSEMBLING], {});
+    return pack([ASSEMBLING], {});
   }
-  // Skip bare 0 flashes
-  if (/^0+h/.test(hours) || (types && /^0+(\s|$)/.test(types))) {
-    return pack(ctx, [ASSEMBLING], {});
+  if (/^0+h/.test(hours)) {
+    return pack([ASSEMBLING], {});
   }
-  if (types) {
-    const withTypes = filled(19, { hours, types });
-    if (withTypes) return [withTypes];
+  // Never restate headline hours (19/35). Offer an insight when eligible.
+  const sources = insightSourcesFor(ctx);
+  if (sources.pending) {
+    return pack([ASSEMBLING], {});
   }
-  // Hours settled, type cards not ready — same as mobileBreakdownSummaryLine.
-  const hoursOnly = filled(35, { hours });
-  return hoursOnly ? [hoursOnly] : pack(ctx, [ASSEMBLING], {});
+  const pool = collectTyraInsights(sources).filter(i => !i.dateTied);
+  const seen = loadTyraSeenFactIds();
+  const insights = pickTyraInsights(pool, {
+    seed: seed(ctx, 'breakdown'),
+    seenFactIds: seen,
+    max: 1,
+  });
+  if (!insights.length) {
+    return pack([NO_VIEW], {});
+  }
+  rememberTyraSeenFactIds(insights.map(i => i.factId));
+  return insights.map(i => ({ id: i.lineId, text: i.text, factId: i.factId }));
 }
 
 function selectTitlesPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
   const owned = ctx.titles?.owned;
   if (owned == null || !Number.isFinite(owned) || owned < 0) {
-    return pack(ctx, [ASSEMBLING], {});
+    return pack([ASSEMBLING], {});
   }
   if (ctx.statsPending && owned === 0) {
-    return pack(ctx, [ASSEMBLING], {});
+    return pack([ASSEMBLING], {});
   }
-  const line = filled(20, { owned });
-  return line ? [line] : [];
+  // Batch 1: no Titles insight — stay quiet, do not restate seal counts (20).
+  return pack([NO_VIEW], {});
+}
+
+function insightSourcesFor(ctx: TyraDossierNotesContext): TyraInsightSources {
+  const base = ctx.insights || {};
+  return {
+    pending: !!base.pending || !!ctx.statsPending,
+    eras: base.eras,
+    yearBarsByGame: base.yearBarsByGame,
+    dayRollup: base.dayRollup,
+    todayYears: ctx.today?.yearSlices || base.todayYears || null,
+    dateLabel: ctx.dateLabel || base.dateLabel || null,
+  };
 }
 
 function pickFilled(
@@ -263,36 +295,10 @@ function pickFilled(
   return [ready[idx]];
 }
 
-function pickUpTo(
-  ctx: TyraDossierNotesContext,
-  slot: string,
-  builders: Array<() => TyraNoteLine | null>,
-  max: number
-): TyraNoteLine[] {
-  const ready = builders.map(b => b()).filter((x): x is TyraNoteLine => !!x);
-  if (!ready.length) {
-    const assembling = filled(ASSEMBLING, {});
-    return assembling ? [assembling] : [];
-  }
-  // Rotate start index; take up to max unique ids
-  const start = tyraPickIndex(seed(ctx, slot), ready.length);
-  const out: TyraNoteLine[] = [];
-  const seen = new Set<number>();
-  for (let i = 0; i < ready.length && out.length < max; i++) {
-    const line = ready[(start + i) % ready.length];
-    if (seen.has(line.id)) continue;
-    seen.add(line.id);
-    out.push(line);
-  }
-  return out;
-}
-
 function pack(
-  ctx: TyraDossierNotesContext,
   ids: number[],
   vars: Record<string, string | number | undefined | null>
 ): TyraNoteLine[] {
-  void ctx;
   return ids.map(id => filled(id, vars)).filter((x): x is TyraNoteLine => !!x);
 }
 

@@ -19,6 +19,7 @@ import {
   type TimeStorySourceRow,
 } from '../utils/time-story-source';
 import {
+  buildTimeStoryByYear,
   type TimeStoryByYearResult,
   type TimeStoryYearFilter,
 } from '../utils/time-story-by-year';
@@ -37,6 +38,7 @@ import {
   filterUnifiedByYear,
   type UnifiedBreakdownSource,
 } from '../utils/unified-breakdown-year';
+import { buildTyraDayRollup, type TyraDayRollup } from '../utils/tyra-day-rollup';
 
 export interface TimeStoryLeanRow {
   instanceId?: string;
@@ -54,6 +56,11 @@ export interface UnifiedBreakdownView {
    * backfill — Active is then a lower bound (do not dump the gap into Orbit).
    */
   activeDurationIncomplete?: boolean;
+  /** Cached once with the unified view — Tyra insights only; no panel-open walk. */
+  eras?: TimeStoryEraItem[];
+  dayRollup?: TyraDayRollup;
+  /** Per-game year bars so D1/D2 mode-mix never merges. */
+  yearBarsByGame?: Partial<Record<'D1' | 'D2', TimeStoryByYearResult>>;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -91,11 +98,28 @@ export class TimeStoryService {
         bars: { years: [], totalSeconds: 0, totalGames: 0 },
         timeZone,
         activeDurationIncomplete: false,
+        eras: [],
+        dayRollup: buildTyraDayRollup([], timeZone),
+        yearBarsByGame: {},
       };
     }
     const key = this.unifiedCacheKey(scopes, identityByMembership, timeZone);
     if (this.unifiedCache?.key === key) return this.unifiedCache.view;
     const sources = await this.dedupedSourceRows(scopes, identityByMembership);
+    const games = Array.from(new Set(scopes.map(s => s.game)));
+    const eras = buildTimeStoryEras(
+      sources.map(row => ({
+        period: row.period,
+        game: row.game,
+        activityHash: row.activityHash,
+        timeSeconds: timeStorySourceSeconds(row),
+      })),
+      {
+        timeZone,
+        games,
+        resolveActivityName: (game, hash) => this.activityNameForEra(game, hash),
+      }
+    );
     const records = sources
       .map(row => this.breakdown.describeLeanRow(row))
       .filter((row): row is UnifiedBreakdownSource => row != null);
@@ -104,11 +128,34 @@ export class TimeStoryService {
       const order = this.breakdown.sectionOrder(a) - this.breakdown.sectionOrder(b);
       return order !== 0 ? order : a.localeCompare(b);
     });
+    const yearBarsByGame: Partial<Record<'D1' | 'D2', TimeStoryByYearResult>> = {};
+    for (const game of ['D1', 'D2'] as const) {
+      const gameRecords = records.filter(r => r.game === game);
+      if (!gameRecords.length) continue;
+      yearBarsByGame[game] = buildTimeStoryByYear(
+        gameRecords.map(row => ({ period: row.period, timeSeconds: row.seconds, activity: row })),
+        row => (row as UnifiedBreakdownSource).sectionKey,
+        timeZone,
+        keys
+      );
+    }
     const view: UnifiedBreakdownView = {
       records,
       bars: buildUnifiedYearBars(records, timeZone, keys),
       timeZone,
       activeDurationIncomplete: sources.some(row => needsD1DurationBackfill(row)),
+      eras,
+      dayRollup: buildTyraDayRollup(
+        records.map(row => ({
+          period: row.period,
+          game: row.game,
+          mode: row.mode,
+          referenceId: row.referenceId,
+          seconds: row.seconds,
+        })),
+        timeZone
+      ),
+      yearBarsByGame,
     };
     this.unifiedCache = { key, view };
     return view;
@@ -189,21 +236,8 @@ export class TimeStoryService {
     timeZone?: string
   ): Promise<TimeStoryEraItem[]> {
     if (!scopes.length) return [];
-    const sources = await this.dedupedSourceRows(scopes, identityByMembership);
-    const games = Array.from(new Set(scopes.map(s => s.game)));
-    return buildTimeStoryEras(
-      sources.map(row => ({
-        period: row.period,
-        game: row.game,
-        activityHash: row.activityHash,
-        timeSeconds: timeStorySourceSeconds(row),
-      })),
-      {
-        timeZone,
-        games,
-        resolveActivityName: (game, hash) => this.activityNameForEra(game, hash),
-      }
-    );
+    const view = await this.getUnifiedView(scopes, identityByMembership, timeZone);
+    return view.eras || [];
   }
 
   /**

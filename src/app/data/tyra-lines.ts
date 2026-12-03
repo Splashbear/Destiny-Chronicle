@@ -101,7 +101,9 @@ export const TYRA_LINES: readonly TyraLineDef[] = [
   {
     id: 14,
     slot: 'today',
-    template: 'A raid is on file for this date: {raidName} ({raidYear}).',
+    // Rare only: exactly one year has a raid across ≥3 years on this date.
+    template:
+      'A raid is uncommon on this date: {raidName} in {raidYear} is the only one on file across {years} years.',
   },
   {
     id: 15,
@@ -114,7 +116,7 @@ export const TYRA_LINES: readonly TyraLineDef[] = [
     template: 'The archive is silent for {date}. I can turn the page back one day.',
   },
 
-  // Tab intros — T1+
+  // Tab intros — library kept; settled selectors no longer fire these restatements.
   {
     id: 17,
     slot: 'tab-firsts',
@@ -128,13 +130,11 @@ export const TYRA_LINES: readonly TyraLineDef[] = [
   {
     id: 19,
     slot: 'tab-breakdown',
-    // Match the ≤1024 Breakdown headline (hours · types) — never career game totals.
     template: 'Breakdown. {hours} on record in activities · {types} types.',
   },
   {
     id: 35,
     slot: 'tab-breakdown',
-    // Hours-only when type cards are not ready yet (same as mobileBreakdownSummaryLine).
     template: 'Breakdown. {hours} on record in activities.',
   },
   {
@@ -151,6 +151,54 @@ export const TYRA_LINES: readonly TyraLineDef[] = [
     id: 22,
     slot: 'tab-played-with',
     template: 'Played With. Across Destiny 1 and 2, these are the Guardians on file with you.',
+  },
+
+  // Insights batch 1 (ideas 1, 2, 3, 4, 7)
+  {
+    id: 37,
+    slot: 'tab-breakdown',
+    template:
+      'In {earlyEra} you spent {earlyHours} in {earlyActivity}. In this era, {currentActivity} leads at {currentHours}.',
+  },
+  {
+    id: 38,
+    slot: 'tab-breakdown',
+    template:
+      'In {yearA}, {group} was {pctA} of your time in activities. In {yearB} it is {pctB}. ({game})',
+  },
+  {
+    id: 39,
+    slot: 'today',
+    template: 'Your busiest {date} on file is {year}: {n} of this date’s {count} games.',
+  },
+  {
+    id: 40,
+    slot: 'today',
+    template:
+      'On this date in {oldestYear} the records show {oldHighlight}. In {newestYear} they show {newHighlight}.',
+  },
+  {
+    id: 41,
+    slot: 'tab-breakdown',
+    template:
+      'The {activity} led {streakCount} {streakWord} in a row. In {currentEra}, {newLeader} has taken the lead at {hours}.',
+  },
+  {
+    id: 42,
+    slot: 'tab-breakdown',
+    template:
+      'The largest single-era record on file is {activity} during {era}: {hours}. No later era has matched it.',
+  },
+  {
+    id: 43,
+    slot: 'tab-breakdown',
+    template:
+      'The longest stretch of daily play on file is {n} days, {start} to {end}. ({game})',
+  },
+  {
+    id: 44,
+    slot: 'tab-breakdown',
+    template: 'Your busiest month on file is {month} {year}: {hours} in activities. ({game})',
   },
 
   // Buttons & misc

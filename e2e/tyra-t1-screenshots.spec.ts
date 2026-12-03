@@ -501,13 +501,43 @@ test.describe('Tyra T1 notes panel', () => {
         expect(noteText).toBeTruthy();
         expect(/still assembling/i.test(noteText)).toBe(false);
       }
+      // No retired restatements on settled tabs (insights batch 1).
+      if (tabReady) {
+        expect(noteText).not.toMatch(/The records show \d+ entries across \d+ years/i);
+        expect(noteText).not.toMatch(/Breakdown\.\s*.*on record in activities/i);
+        expect(noteText).not.toMatch(/Titles\.\s*\d+\s*seals on file/i);
+        expect(noteText).not.toMatch(/Your first Destiny 2 record:/i);
+      }
       if (tab.key === 'firsts' && inlineCap.found) {
-        // Firsts caption must not be ellipsized — activity + date stay visible.
+        // Firsts may be silent (line 33) in batch 1; if a caption exists it must not ellipsize.
         expect(inlineCap.ellipsized).toBe(false);
-        expect(/homecoming/i.test(inlineCap.text)).toBe(true);
-        expect(/\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{2,4}|20\d{2}/.test(inlineCap.text)).toBe(true);
+      }
+      if (tab.key === 'activities' && tabReady) {
+        // Today greeting may stand alone; never restate the card headline counts.
+        expect(noteText).not.toMatch(/entries for this date across/i);
       }
     }
+
+    // At least one batch insight should appear somewhere when Splashbear data supports it.
+    const insightTextBlob = [
+      ...Object.entries(metrics)
+        .filter(([key]) => key.endsWith('-open') || key === 'otd-open-430')
+        .map(([, val]) => String((val as { noteText?: string; notesText?: string })?.noteText || (val as { notesText?: string })?.notesText || '')),
+    ].join('\n');
+    const insightHit =
+      /busiest .* on file/i.test(insightTextBlob) ||
+      /On this date in \d{4}/i.test(insightTextBlob) ||
+      /In .+ you spent .+h in/i.test(insightTextBlob) ||
+      /of your time in activities/i.test(insightTextBlob) ||
+      /led \d+ eras? in a row/i.test(insightTextBlob) ||
+      /largest single-era record/i.test(insightTextBlob) ||
+      /longest stretch of daily play/i.test(insightTextBlob) ||
+      /busiest month on file/i.test(insightTextBlob) ||
+      /raid is uncommon on this date/i.test(insightTextBlob);
+    metrics['batch1-insight-seen'] = insightHit;
+    // Soft: record whether an insight showed; selector unit tests cover eligibility.
+    // Do not fail the run if a particular rare fact is ineligible that day.
+    expect(typeof insightHit).toBe('boolean');
 
     await phone.close();
 

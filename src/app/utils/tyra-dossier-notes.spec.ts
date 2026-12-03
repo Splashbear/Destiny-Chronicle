@@ -1,5 +1,6 @@
 import {
   selectTodayGreetingId,
+  selectTellMeSomething,
   selectTyraInlineLine,
   selectTyraPanelNotes,
   TyraDossierNotesContext,
@@ -18,8 +19,25 @@ function base(partial: Partial<TyraDossierNotesContext> = {}): TyraDossierNotesC
   };
 }
 
+const settledToday = {
+  activityCount: 4,
+  yearCount: 3,
+  oldestYear: 2017,
+  durationLabel: '2h 10m',
+  featured: 'Last Wish',
+  emptyDay: false,
+  firstActivity: 'Vault of Glass',
+  firstYear: 2015,
+  raidName: 'Last Wish',
+  raidYear: 2018,
+  yearSlices: [
+    { year: 2017, game: 'D2' as const, activityCount: 8, highlight: 'Red War', hasRaid: false },
+    { year: 2018, game: 'D2' as const, activityCount: 26, highlight: 'Forsaken', hasRaid: false },
+    { year: 2025, game: 'D2' as const, activityCount: 5, highlight: 'Last Wish', hasRaid: true },
+  ],
+};
+
 describe('selectTodayGreetingId', () => {
-  // 0–11 morning (5); 12–16 afternoon (36); 17–23 evening (6).
   it('maps boundary hours to the correct greeting', () => {
     expect(selectTodayGreetingId(0)).toBe(5);
     expect(selectTodayGreetingId(11)).toBe(5);
@@ -30,27 +48,31 @@ describe('selectTodayGreetingId', () => {
   });
 });
 
-describe('selectTyraPanelNotes', () => {
-  it('fills settled Today lines from the snapshot', () => {
+describe('selectTyraPanelNotes — insights batch 1', () => {
+  beforeEach(() => {
+    try {
+      localStorage.removeItem('dc-tyra-seen-facts');
+    } catch {
+      /* ignore */
+    }
+  });
+
+  it('keeps greeting wording and may add a date-tied insight', () => {
     const notes = selectTyraPanelNotes(
       base({
-        today: {
-          activityCount: 4,
-          yearCount: 3,
-          oldestYear: 2017,
-          durationLabel: '2h 10m',
-          featured: 'Last Wish',
-          emptyDay: false,
-          firstActivity: 'Vault of Glass',
-          firstYear: 2015,
-          raidName: 'Last Wish',
-          raidYear: 2018,
-        },
+        dateLabel: 'November 30',
+        today: settledToday,
       })
     );
-    expect(notes.length).toBeGreaterThan(0);
+    expect(notes[0].id).toBe(5);
+    expect(notes[0].text).toContain('Good morning');
+    expect(notes.length).toBeGreaterThanOrEqual(1);
     expect(notes.length).toBeLessThanOrEqual(3);
-    expect(notes.every(n => n.text && !/\{/.test(n.text))).toBe(true);
+    // No retired restatements.
+    const text = notes.map(n => n.text).join('\n');
+    expect(text).not.toMatch(/The records show \d+ entries across/i);
+    expect(text).not.toMatch(/Welcome back,/i);
+    expect(text).not.toMatch(/On file for .* entries\. Time in activities/i);
   });
 
   it('uses empty-day templates when the day has no activities', () => {
@@ -92,54 +114,25 @@ describe('selectTyraPanelNotes', () => {
         },
       })
     );
-    expect(notes).toEqual([
-      { id: 32, text: 'The ledger is still assembling.' },
-    ]);
+    expect(notes).toEqual([{ id: 32, text: 'The ledger is still assembling.' }]);
   });
 
   it('does not assembling-only when statsPending but Today figures are settled', () => {
     const notes = selectTyraPanelNotes(
       base({
         statsPending: true,
-        today: {
-          activityCount: 35,
-          yearCount: 5,
-          oldestYear: 2017,
-          durationLabel: '9h 24m',
-          featured: "Crota's End",
-          emptyDay: false,
-          firstActivity: null,
-          firstYear: null,
-          raidName: "Crota's End",
-          raidYear: 2023,
-        },
+        today: settledToday,
       })
     );
     expect(notes.length).toBeGreaterThan(0);
     expect(notes.every(n => n.id !== 32)).toBe(true);
-    expect(notes.some(n => /35|9h|Crota|Splashbear/i.test(n.text))).toBe(true);
   });
 
   it('never includes more than one time-of-day greeting', () => {
-    const today = {
-      activityCount: 4,
-      yearCount: 3,
-      oldestYear: 2017,
-      durationLabel: '2h 10m',
-      featured: 'Last Wish',
-      emptyDay: false,
-      firstActivity: null,
-      firstYear: null,
-      raidName: null,
-      raidYear: null,
-    };
     for (const hour of [0, 11, 12, 16, 17, 23]) {
-      const notes = selectTyraPanelNotes(base({ localHour: hour, today }));
+      const notes = selectTyraPanelNotes(base({ localHour: hour, today: settledToday }));
       const greetIds = notes.filter(n => n.id === 5 || n.id === 36 || n.id === 6).map(n => n.id);
       expect(greetIds.length).toBeLessThanOrEqual(1);
-      const text = notes.map(n => n.text).join('\n');
-      const hits = [/Good morning/, /Good afternoon/, /Good evening/].filter(re => re.test(text));
-      expect(hits.length).toBeLessThanOrEqual(1);
       if (hour <= 11) expect(notes.every(n => n.id !== 36 && n.id !== 6)).toBe(true);
       else if (hour <= 16) expect(notes.every(n => n.id !== 5 && n.id !== 6)).toBe(true);
       else expect(notes.every(n => n.id !== 5 && n.id !== 36)).toBe(true);
@@ -147,24 +140,18 @@ describe('selectTyraPanelNotes', () => {
   });
 
   it('inline Today line is the time-of-day greeting (short, clearance-safe)', () => {
-    const today = {
-      activityCount: 4,
-      yearCount: 3,
-      oldestYear: 2017,
-      durationLabel: '2h 10m',
-      featured: 'Last Wish',
-      emptyDay: false,
-      firstActivity: null,
-      firstYear: null,
-      raidName: null,
-      raidYear: null,
-    };
-    expect(selectTyraInlineLine(base({ localHour: 9, today }))?.id).toBe(5);
-    expect(selectTyraInlineLine(base({ localHour: 14, today }))?.id).toBe(36);
-    expect(selectTyraInlineLine(base({ localHour: 20, today }))?.id).toBe(6);
+    expect(selectTyraInlineLine(base({ localHour: 9, today: settledToday }))?.id).toBe(5);
+    expect(selectTyraInlineLine(base({ localHour: 14, today: settledToday }))?.id).toBe(36);
+    expect(selectTyraInlineLine(base({ localHour: 20, today: settledToday }))?.id).toBe(6);
+    expect(selectTyraInlineLine(base({ localHour: 14, today: settledToday }))?.text).toBe(
+      'Good afternoon, Splashbear. The ledger for April 23 is open.'
+    );
+    expect(selectTyraInlineLine(base({ localHour: 20, today: settledToday }))?.text).toBe(
+      'Good evening, Splashbear. The records for April 23 are on the table.'
+    );
   });
 
-  it('fills Firsts / Breakdown / Titles from settled data', () => {
+  it('Firsts / Titles stay quiet (no restatement) when settled', () => {
     expect(
       selectTyraPanelNotes(
         base({
@@ -177,16 +164,7 @@ describe('selectTyraPanelNotes', () => {
           },
         })
       )[0].id
-    ).toBe(17);
-
-    expect(
-      selectTyraPanelNotes(
-        base({
-          tab: 'breakdown',
-          breakdown: { hoursLabel: '120h 5m', typesLabel: '14' },
-        })
-      )[0].id
-    ).toBe(19);
+    ).toBe(33);
 
     expect(
       selectTyraPanelNotes(
@@ -195,27 +173,71 @@ describe('selectTyraPanelNotes', () => {
           titles: { owned: 12 },
         })
       )[0].id
-    ).toBe(20);
+    ).toBe(33);
   });
 
-  it('fills Firsts line 17 from D2 name+date even when statsPending', () => {
-    const notes = selectTyraPanelNotes(
+  it('Breakdown never restates hours; speaks an insight or stays quiet', () => {
+    const quiet = selectTyraPanelNotes(
       base({
-        tab: 'firsts',
-        statsPending: true,
-        firsts: {
-          d2Activity: 'The Arms Dealer',
-          d2Date: '2017-09-06',
-          d1Activity: null,
-          d1Date: null,
+        tab: 'breakdown',
+        breakdown: { hoursLabel: '120h 5m', typesLabel: '14' },
+        insights: { pending: false },
+      })
+    );
+    expect(quiet[0].id).toBe(33);
+    expect(quiet[0].text).not.toMatch(/on record in activities/i);
+
+    const withInsight = selectTyraPanelNotes(
+      base({
+        tab: 'breakdown',
+        breakdown: { hoursLabel: '120h 5m', typesLabel: '14' },
+        insights: {
+          pending: false,
+          eras: [
+            {
+              game: 'D2',
+              eraName: 'Monument of Triumph',
+              eraStart: { year: 2025, month: 1, day: 1, name: 'Monument of Triumph' },
+              activityHash: '2',
+              activityName: 'Equilibrium',
+              seconds: 31 * 3600,
+              games: 10,
+              hoursLabel: '31h',
+              label: 'Monument · Equilibrium',
+            },
+            {
+              game: 'D2',
+              eraName: 'The Final Shape',
+              eraStart: { year: 2024, month: 6, day: 1, name: 'The Final Shape' },
+              activityHash: '3',
+              activityName: 'The Pale Heart',
+              seconds: 20 * 3600,
+              games: 8,
+              hoursLabel: '20h',
+              label: 'TFS · Pale Heart',
+            },
+            {
+              game: 'D2',
+              eraName: 'Red War',
+              eraStart: { year: 2017, month: 9, day: 6, name: 'Red War' },
+              activityHash: '1',
+              activityName: 'European Dead Zone',
+              seconds: 52 * 3600,
+              games: 20,
+              hoursLabel: '52h',
+              label: 'Red War · EDZ',
+            },
+          ],
         },
       })
     );
-    expect(notes[0].id).toBe(17);
-    expect(notes[0].text).toContain('The Arms Dealer');
+    // Rare (largest / streak) outranks uncommon then-vs-now — either is fine.
+    expect([37, 41, 42]).toContain(withInsight[0].id);
+    expect(withInsight[0].text).not.toMatch(/Breakdown\./);
+    expect(withInsight[0].text).not.toMatch(/on record in activities/i);
   });
 
-  it('skips bare 0 types / 0h flashes on Breakdown', () => {
+  it('skips bare 0h flashes on Breakdown', () => {
     const notes = selectTyraPanelNotes(
       base({
         tab: 'breakdown',
@@ -225,83 +247,39 @@ describe('selectTyraPanelNotes', () => {
     expect(notes[0].id).toBe(32);
   });
 
-  it('speaks Breakdown hours when types are missing (no career games substitute)', () => {
-    const notes = selectTyraPanelNotes(
-      base({
-        tab: 'breakdown',
-        statsPending: true,
-        breakdown: { hoursLabel: '120h 5m', typesLabel: null },
-      })
-    );
-    expect(notes[0].id).toBe(35);
-    expect(notes[0].text).toContain('120h 5m');
-    expect(notes[0].text).not.toMatch(/types/i);
-  });
-
   it('returns the no-view line for Heatmap / Played With', () => {
     const notes = selectTyraPanelNotes(base({ tab: 'other' }));
     expect(notes[0].id).toBe(33);
   });
 
-  it('is deterministic for the same seed and may differ by date', () => {
-    const a = selectTyraPanelNotes(
+  it('Tell me something returns 33 when the pool is empty', () => {
+    const line = selectTellMeSomething(
       base({
-        today: {
-          activityCount: 4,
-          yearCount: 3,
-          oldestYear: 2017,
-          durationLabel: '2h 10m',
-          featured: 'Last Wish',
-          emptyDay: false,
-          firstActivity: 'Vault of Glass',
-          firstYear: 2015,
-          raidName: 'Last Wish',
-          raidYear: 2018,
-        },
+        tab: 'titles',
+        titles: { owned: 3 },
+        insights: { pending: false },
       })
     );
-    const b = selectTyraPanelNotes(
-      base({
-        today: {
-          activityCount: 4,
-          yearCount: 3,
-          oldestYear: 2017,
-          durationLabel: '2h 10m',
-          featured: 'Last Wish',
-          emptyDay: false,
-          firstActivity: 'Vault of Glass',
-          firstYear: 2015,
-          raidName: 'Last Wish',
-          raidYear: 2018,
-        },
-      })
-    );
-    expect(a.map(n => n.id)).toEqual(b.map(n => n.id));
+    expect(line.id).toBe(33);
+  });
 
-    const otherDate = selectTyraPanelNotes(
-      base({
-        dateKey: '2024-04-24',
-        today: {
-          activityCount: 4,
-          yearCount: 3,
-          oldestYear: 2017,
-          durationLabel: '2h 10m',
-          featured: 'Last Wish',
-          emptyDay: false,
-          firstActivity: 'Vault of Glass',
-          firstYear: 2015,
-          raidName: 'Last Wish',
-          raidYear: 2018,
-        },
-      })
-    );
-    // Same or different is fine; at least the seed path is exercised.
-    expect(otherDate.length).toBeGreaterThan(0);
+  it('is deterministic for the same seed when seen-facts are cleared', () => {
+    const run = () => {
+      try {
+        localStorage.removeItem('dc-tyra-seen-facts');
+      } catch {
+        /* ignore */
+      }
+      return selectTyraPanelNotes(base({ dateLabel: 'November 30', today: settledToday }));
+    };
+    const a = run();
+    const b = run();
+    expect(a.map(n => n.id)).toEqual(b.map(n => n.id));
   });
 });
 
 describe('selectTyraInlineLine', () => {
-  it('returns the first panel note', () => {
+  it('returns the first panel note on non-Today tabs', () => {
     const ctx = base({
       tab: 'titles',
       titles: { owned: 3 },

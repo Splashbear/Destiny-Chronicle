@@ -1,5 +1,9 @@
 import { formatSecondsToHoursMinutes } from './format-duration';
 import { TyraDossierNotesContext, TyraNotesTab } from './tyra-dossier-notes';
+import type { TyraInsightSources, TyraTodayYearSlice } from './tyra-insights';
+import type { TimeStoryEraItem } from './time-story-eras';
+import type { TimeStoryYearBar } from './time-story-by-year';
+import type { TyraDayRollup } from './tyra-day-rollup';
 
 /** Minimal host surface for building Tyra dossier notes (pure; no Angular). */
 export interface TyraNotesContextHost {
@@ -31,6 +35,11 @@ export interface TyraNotesContextHost {
   loadingTitlesOverall?: boolean;
   /** Injected for tests; defaults to `new Date().getHours()`. */
   localHour?: number;
+  /** Cached Time Story insight snapshot (eras / year bars / day rollup). */
+  tyraInsightEras?: TimeStoryEraItem[] | null;
+  tyraInsightYearBarsByGame?: Partial<Record<'D1' | 'D2', { years: TimeStoryYearBar[] }>> | null;
+  tyraInsightDayRollup?: TyraDayRollup | null;
+  tyraInsightPending?: boolean;
 }
 
 /**
@@ -75,6 +84,14 @@ export function buildTyraNotesContext(
       ? host.localHour
       : new Date().getHours();
 
+  const insights: TyraInsightSources = {
+    pending: !!host.tyraInsightPending || careerPending,
+    eras: host.tyraInsightEras || null,
+    yearBarsByGame: host.tyraInsightYearBarsByGame || null,
+    dayRollup: host.tyraInsightDayRollup || null,
+    dateLabel,
+  };
+
   const ctx: TyraDossierNotesContext = {
     tab: notesTab,
     name,
@@ -83,6 +100,7 @@ export function buildTyraNotesContext(
     dateLabel,
     statsPending: careerPending,
     localHour,
+    insights,
   };
 
   if (notesTab === 'activities') {
@@ -96,17 +114,12 @@ export function buildTyraNotesContext(
     let oldest: number | null = null;
     let raidName: string | null = null;
     let raidYear: number | null = null;
-    for (const game of groups) {
-      for (const yg of game.yearGroups || []) {
-        const yr = Number(yg.year);
-        if (Number.isFinite(yr) && (oldest == null || yr < oldest)) oldest = yr;
-        for (const tg of yg.typeGroups || []) {
-          const type = String(tg.type || tg.name || '').toLowerCase();
-          if (!raidName && type.includes('raid') && (tg.activities?.length || 0) > 0) {
-            raidName = tg.name || 'Raid';
-            raidYear = yr;
-          }
-        }
+    const yearSlices = buildTodayYearSlices(groups);
+    for (const slice of yearSlices) {
+      if (oldest == null || slice.year < oldest) oldest = slice.year;
+      if (slice.hasRaid && slice.highlight && !raidName) {
+        raidName = slice.highlight;
+        raidYear = slice.year;
       }
     }
     const countRaw = Number(summary.activityCount) || 0;
@@ -128,7 +141,11 @@ export function buildTyraNotesContext(
       firstYear: feat?.kind === 'First' ? feat.year ?? null : null,
       raidName: todayPending ? null : raidName,
       raidYear: todayPending ? null : raidYear,
+      yearSlices: todayPending || emptyDay ? null : yearSlices,
     };
+    insights.todayYears = ctx.today.yearSlices;
+    insights.pending = todayPending;
+    insights.dateLabel = dateLabel;
   }
 
   if (notesTab === 'firsts') {
@@ -175,6 +192,7 @@ export function buildTyraNotesContext(
       typesLabel: types > 0 ? String(types) : null,
     };
     ctx.statsPending = !hoursReady;
+    insights.pending = !hoursReady || !!host.tyraInsightPending || careerPending;
   }
 
   if (notesTab === 'titles') {
@@ -187,4 +205,59 @@ export function buildTyraNotesContext(
   }
 
   return ctx;
+}
+
+/** Build per-year this-date slices for idea 3. D1 and D2 stay separate — use the game with more games on this date. */
+export function buildTodayYearSlices(groups: any[] | null | undefined): TyraTodayYearSlice[] {
+  const byGameYear = new Map<string, TyraTodayYearSlice>();
+  for (const game of groups || []) {
+    const gameTag: 'D1' | 'D2' = game?.game === 'D1' ? 'D1' : 'D2';
+    for (const yg of game.yearGroups || []) {
+      const year = Number(yg.year);
+      if (!Number.isFinite(year)) continue;
+      let count = 0;
+      let hasRaid = false;
+      let bestName: string | null = null;
+      let bestCount = -1;
+      for (const tg of yg.typeGroups || []) {
+        const n = tg.activities?.length || 0;
+        count += n;
+        const type = String(tg.type || tg.name || '');
+        const name = String(tg.name || '').trim() || null;
+        if (/raid/i.test(type) && n > 0) {
+          hasRaid = true;
+          if (!bestName || n >= bestCount) {
+            bestName = name;
+            bestCount = n;
+          }
+        } else if (n > bestCount) {
+          bestName = name;
+          bestCount = n;
+        }
+      }
+      const key = `${gameTag}|${year}`;
+      const existing = byGameYear.get(key);
+      if (!existing) {
+        byGameYear.set(key, {
+          year,
+          game: gameTag,
+          activityCount: count,
+          highlight: bestName,
+          hasRaid,
+        });
+      } else {
+        existing.activityCount += count;
+        existing.hasRaid = existing.hasRaid || hasRaid;
+        if (bestCount > 0 && (!existing.highlight || bestCount >= (existing.activityCount || 0))) {
+          existing.highlight = bestName || existing.highlight;
+        }
+      }
+    }
+  }
+  const all = [...byGameYear.values()];
+  const totals: Record<'D1' | 'D2', number> = { D1: 0, D2: 0 };
+  for (const slice of all) totals[slice.game] += slice.activityCount;
+  const preferred: 'D1' | 'D2' =
+    totals.D2 > totals.D1 ? 'D2' : totals.D1 > totals.D2 ? 'D1' : 'D2';
+  return all.filter(s => s.game === preferred).sort((a, b) => a.year - b.year);
 }
