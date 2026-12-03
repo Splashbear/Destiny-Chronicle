@@ -1049,6 +1049,27 @@ body {
     color: var(--destiny-gold, #e2a868);
   }
 
+  /* Today kicker only — one-line clamp for year clearance.
+     Firsts / Breakdown / Titles captions stay unclamped and may wrap. */
+  .dc-today-card .dc-tyra-line--caption {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    width: 100%;
+  }
+  .dc-today-card .dc-tyra-line--caption .dc-tyra-line__icon {
+    width: 18px;
+    height: 18px;
+  }
+  .dc-today-card .dc-tyra-line--caption .dc-tyra-line__text {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    overflow: hidden;
+    text-align: left;
+  }
+
   .dc-today-card__stats {
     margin: 0 0 6px;
     font-size: 16px;
@@ -1110,15 +1131,20 @@ body {
 
   .dc-today-card__chips {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 6px;
     margin-top: 6px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px;
   }
 
   .dc-today-card__chip {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    flex: 0 0 auto;
     min-height: 44px;
     min-width: 44px;
     padding: 0 12px;
@@ -1262,6 +1288,203 @@ body {
   .destiny-year-block {
     margin-bottom: 0.35rem !important;
     padding: 0.35rem 0.65rem !important;
+  }
+
+  /* Compact media queries MUST follow base Today / year styles above so they win
+     cascade. Keep featured / chips / OTD toolbar / era toggle visible. */
+  @media (max-width: 430px) {
+    main.max-w-\[1600px\] {
+      padding-top: 0.25rem !important;
+      padding-bottom: 0.25rem !important;
+    }
+    .dc-today-card {
+      padding: 6px 10px 4px;
+      margin-bottom: 0.25rem;
+    }
+    .dc-today-card__kicker {
+      margin-bottom: 2px;
+    }
+    .dc-today-card__stats {
+      margin-bottom: 2px;
+      font-size: 15px;
+    }
+    .dc-today-card__feature {
+      padding: 4px;
+      gap: 8px;
+      min-height: 44px;
+    }
+    .dc-today-card__feature img {
+      width: 40px;
+      height: 40px;
+    }
+    .dc-today-card__feature-name {
+      font-size: 14px;
+    }
+    .dc-today-card__feature-detail {
+      display: none;
+    }
+    .dc-today-card__chips {
+      display: flex;
+      flex-wrap: nowrap;
+      margin-top: 4px;
+      gap: 6px;
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      -webkit-overflow-scrolling: touch;
+      padding-bottom: 2px;
+    }
+    .dc-today-card__chip {
+      flex: 0 0 auto;
+      min-height: 44px;
+    }
+    .dc-mobile-datebar {
+      padding: 4px 6px;
+    }
+    .dc-mobile-acct-chips {
+      padding-top: 2px;
+      padding-bottom: 2px;
+    }
+    .dc-dossier-hdr__career-line {
+      margin-top: 0.15rem;
+      padding: 0.35rem 0.55rem;
+    }
+    /* Toolbar stays available but after year headings so the first year can clear the tab bar. */
+    .activities-glass-view {
+      display: flex;
+      flex-direction: column;
+    }
+    .activities-glass-view > .dc-otd-toolbar {
+      order: 20;
+      margin-top: 0.5rem;
+    }
+    .activities-glass-view > .space-y-6 {
+      order: 10;
+    }
+    .destiny-year-block {
+      margin-bottom: 0.5rem !important;
+      padding: 0.35rem !important;
+    }
+    .activity-year-heading {
+      margin-bottom: 0.25rem !important;
+      min-height: 44px;
+    }
+    /* Labels only — not controls. Reclaim a few px for resting year clearance. */
+    .activity-year-heading__sum,
+    .activity-year-season {
+      display: none !important;
+    }
+  }
+
+  @media (max-width: 390px) {
+    .dc-dossier-hdr__name-btn h1 {
+      font-size: 1.15rem !important;
+      line-height: 1.15;
+    }
+    .dc-today-card .dc-tyra-line--caption .dc-tyra-line__icon {
+      width: 16px;
+      height: 16px;
+    }
+    .dc-today-card__feature-lbl {
+      display: none;
+    }
+    .dc-today-card {
+      padding: 4px 8px 2px;
+      margin-bottom: 0.15rem;
+    }
+    .dc-today-card__stats {
+      font-size: 14px;
+      line-height: 1.2;
+      margin-bottom: 0;
+    }
+    .dc-today-card .dc-tyra-line--caption {
+      gap: 0.35rem;
+    }
+    .dc-today-card .dc-tyra-line--caption .dc-tyra-line__text {
+      font-size: 11px;
+      line-height: 1.2;
+    }
+    .dc-today-card__feature {
+      min-height: 44px;
+      padding: 2px 4px;
+      gap: 6px;
+    }
+    .dc-today-card__feature img {
+      width: 36px;
+      height: 36px;
+    }
+    .dc-today-card__chips {
+      margin-top: 2px;
+    }
+    /* Era toggle stays available but after year headings on short phones. */
+    .activities-glass-view > .space-y-6 {
+      display: flex;
+      flex-direction: column;
+    }
+    .activities-glass-view > .space-y-6 > .activity-collapse-toggle {
+      order: 5;
+      margin-top: 0.35rem;
+      margin-bottom: 0.25rem !important;
+    }
+    .activities-glass-view > .space-y-6 > div {
+      order: 1;
+    }
+  }
+
+  @media (max-width: 375px) {
+    .dc-mobile-sticky-chrome {
+      border-top-width: 0;
+    }
+    .dc-mobile-datebar {
+      padding: 2px 4px;
+      gap: 4px;
+    }
+    .dc-mobile-acct-chips {
+      padding-top: 0;
+      padding-bottom: 0;
+    }
+    .dc-dossier-hdr__career-line {
+      margin-top: 0.05rem;
+      padding: 0.25rem 0.45rem;
+      font-size: 0.75rem;
+    }
+    .dc-flow-activities-host {
+      margin-top: -28px;
+    }
+    .dc-today-card {
+      margin-bottom: 0;
+      padding: 2px 8px 0;
+    }
+    .dc-today-card__stats {
+      margin-bottom: 0;
+      line-height: 1.15;
+    }
+    /* Keep the featured control; drop the thumb only to reclaim vertical space. */
+    .dc-today-card__feature img {
+      display: none;
+    }
+    .dc-today-card__feature {
+      min-height: 44px;
+      padding: 0 4px;
+    }
+    .dc-today-card__chips {
+      margin-top: 0;
+    }
+    .dc-today-card .dc-tyra-line--caption .dc-tyra-line__text {
+      font-size: 10px;
+      line-height: 1.15;
+    }
+    .activities-glass-view > .space-y-6 > div > .destiny-surface-panel {
+      padding: 0.35rem !important;
+    }
+    .destiny-year-block {
+      margin-bottom: 0.25rem !important;
+      padding: 0.2rem !important;
+    }
+    .activity-year-heading {
+      margin-bottom: 0 !important;
+      padding-top: 0.15rem;
+      padding-bottom: 0.15rem;
+    }
   }
 }
 

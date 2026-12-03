@@ -49,6 +49,22 @@
   opacity: 0.55;
 }
 
+/* Last-resort resting clearance on narrow phones: hide brand tagline only.
+   Do not touch toggle typography/padding; do not hide dossier controls. */
+@media (max-width: 430px) {
+  header.glass-effect > div {
+    padding-top: 0.5rem !important;
+    padding-bottom: 0.5rem !important;
+  }
+  header.glass-effect h1 {
+    font-size: 1.35rem !important;
+    line-height: 1.15;
+  }
+  header.glass-effect p.text-destiny-text-secondary {
+    display: none;
+  }
+}
+
 .app-container {
   min-height: 100vh;
   background-color: #1a1b1e;
