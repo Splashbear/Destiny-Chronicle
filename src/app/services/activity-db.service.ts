@@ -2820,7 +2820,12 @@ export class ActivityDbService extends Dexie {
 
     const firstsMap = new Map<
       string,
-      { firstSolo?: StoredActivity; firstFlawless?: StoredActivity; hasFlawless?: boolean }
+      {
+        firstSolo?: StoredActivity;
+        firstFlawless?: StoredActivity;
+        firstFireteamFlawless?: StoredActivity;
+        hasFlawless?: boolean;
+      }
     >();
 
     // Ensure we only consider activities that belong to the requested account
@@ -2944,16 +2949,51 @@ export class ActivityDbService extends Dexie {
         const result = await this.detectSoloFromPGCR(activity, membershipId);
         solo = result.isSolo;
         flawless = result.isSoloFlawless;
+        // detectSoloFromPGCR may have cached the PGCR — use it for fireteam flawless too.
+        if (instanceId && fireteamFlawless == null) {
+          try {
+            const fbPgcr =
+              (pgcrMap.has(instanceId) ? pgcrMap.get(instanceId) : null) ||
+              (await this.pgcrCacheService.getD2PGCR(instanceId));
+            if (fbPgcr) {
+              pgcrMap.set(String(instanceId), fbPgcr);
+              fireteamFlawless = flawlessFromPgcr(fbPgcr);
+            }
+          } catch {
+            // Non-fatal; solo detection already ran.
+          }
+        }
       }
 
-      // Early exit optimisation: if we already have both firsts and this activity is not earlier, skip.
-      // But we still need to process if this activity could update one of them to an earlier date.
       const activityDate = new Date(activity.period).getTime();
+
+      // Record fireteam flawless before any early-continue so the green banner always has a PGCR.
+      if (fireteamFlawless === true || flawless) {
+        entry.hasFlawless = true;
+        if (
+          !entry.firstFireteamFlawless ||
+          activityDate < new Date(entry.firstFireteamFlawless.period).getTime()
+        ) {
+          entry.firstFireteamFlawless = activity;
+        }
+      }
+
+      // Early exit: skip enrichment / solo bookkeeping when nothing earlier can improve.
       const hasEarlierSolo = entry.firstSolo && new Date(entry.firstSolo.period).getTime() <= activityDate;
-      const hasEarlierFlawless = entry.firstFlawless && new Date(entry.firstFlawless.period).getTime() <= activityDate;
-      
-      // If we have both and this activity can't improve either, skip it
-      if (entry.firstSolo && entry.firstFlawless && hasEarlierSolo && hasEarlierFlawless) {
+      const hasEarlierFlawless =
+        entry.firstFlawless && new Date(entry.firstFlawless.period).getTime() <= activityDate;
+      const hasEarlierFireteam =
+        entry.firstFireteamFlawless &&
+        new Date(entry.firstFireteamFlawless.period).getTime() <= activityDate;
+
+      if (
+        entry.firstSolo &&
+        entry.firstFlawless &&
+        entry.firstFireteamFlawless &&
+        hasEarlierSolo &&
+        hasEarlierFlawless &&
+        hasEarlierFireteam
+      ) {
         continue;
       }
 
@@ -3011,10 +3051,6 @@ export class ActivityDbService extends Dexie {
           entry.firstFlawless = activity;
         }
       }
-
-      if (fireteamFlawless === true || flawless) {
-        entry.hasFlawless = true;
-      }
     }
 
     // Convert to the public model.
@@ -3022,12 +3058,13 @@ export class ActivityDbService extends Dexie {
     firstsMap.forEach((value, key) => {
       // Extract base dungeon name for the family field
       const baseDungeonName = this.getBaseDungeonName(key);
-      const entry = { 
-        family: baseDungeonName, 
+      const entry = {
+        family: baseDungeonName,
         fullName: key,
-        firstSolo: value.firstSolo, 
+        firstSolo: value.firstSolo,
         firstFlawless: value.firstFlawless,
-        hasFlawless: !!value.hasFlawless || !!value.firstFlawless,
+        firstFireteamFlawless: value.firstFireteamFlawless,
+        hasFlawless: !!value.hasFlawless || !!value.firstFlawless || !!value.firstFireteamFlawless,
       };
       result.push(entry);
     });
