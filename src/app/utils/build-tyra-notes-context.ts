@@ -84,8 +84,17 @@ export function buildTyraNotesContext(
       ? host.localHour
       : new Date().getHours();
 
+  const hasInsightSnapshot = !!(
+    (host.tyraInsightEras && host.tyraInsightEras.length) ||
+    host.tyraInsightDayRollup ||
+    (host.tyraInsightYearBarsByGame &&
+      (host.tyraInsightYearBarsByGame.D1?.years?.length ||
+        host.tyraInsightYearBarsByGame.D2?.years?.length))
+  );
+  // Mid-load silence only while the snapshot itself is missing/in-flight —
+  // career sync alone must not blank eligible era / streak facts.
   const insights: TyraInsightSources = {
-    pending: !!host.tyraInsightPending || careerPending,
+    pending: !!host.tyraInsightPending || (careerPending && !hasInsightSnapshot),
     eras: host.tyraInsightEras || null,
     yearBarsByGame: host.tyraInsightYearBarsByGame || null,
     dayRollup: host.tyraInsightDayRollup || null,
@@ -192,7 +201,8 @@ export function buildTyraNotesContext(
       typesLabel: types > 0 ? String(types) : null,
     };
     ctx.statsPending = !hoursReady;
-    insights.pending = !hoursReady || !!host.tyraInsightPending || careerPending;
+    insights.pending =
+      !hoursReady || !!host.tyraInsightPending || (careerPending && !hasInsightSnapshot);
   }
 
   if (notesTab === 'titles') {

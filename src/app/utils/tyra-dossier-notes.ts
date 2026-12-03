@@ -274,8 +274,17 @@ function selectTitlesPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
 
 function insightSourcesFor(ctx: TyraDossierNotesContext): TyraInsightSources {
   const base = ctx.insights || {};
+  const hasSnapshot = !!(
+    (base.eras && base.eras.length) ||
+    base.dayRollup ||
+    (base.yearBarsByGame &&
+      (base.yearBarsByGame.D1?.years?.length || base.yearBarsByGame.D2?.years?.length)) ||
+    (ctx.today?.yearSlices && ctx.today.yearSlices.length)
+  );
   return {
-    pending: !!base.pending || !!ctx.statsPending,
+    // Tab-level statsPending still blocks empty mid-load tabs, but a ready
+    // insight snapshot may speak even while career sync continues.
+    pending: !!base.pending || (!!ctx.statsPending && !hasSnapshot),
     eras: base.eras,
     yearBarsByGame: base.yearBarsByGame,
     dayRollup: base.dayRollup,

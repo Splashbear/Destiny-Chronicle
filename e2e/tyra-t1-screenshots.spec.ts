@@ -449,17 +449,32 @@ test.describe('Tyra T1 notes panel', () => {
         await toggle.click().catch(() => undefined);
         await page.waitForTimeout(300);
       }
-      const noteDeadline = Date.now() + 60_000;
+      const noteDeadline = Date.now() + 90_000;
       while (Date.now() < noteDeadline) {
         await page.evaluate(() => {
-          (window as any).__dcRegression?.host?.()?.publishTyraNotesContext?.();
+          const host = (window as any).__dcRegression?.host?.();
+          host?.publishTyraNotesContext?.();
         });
         const text = (
           (await page.locator('.dc-tyra-notes__list li').first().textContent().catch(() => '')) ||
           ''
         ).trim();
-        if (text && !/still assembling/i.test(text)) break;
-        await page.waitForTimeout(1000);
+        if (!text || /still assembling/i.test(text)) {
+          await page.waitForTimeout(1000);
+          continue;
+        }
+        // On Breakdown, wait briefly for the insight snapshot when still on line 33.
+        if (tab.key === 'breakdown' && /nothing further on file/i.test(text)) {
+          const hasSnap = await page.evaluate(() => {
+            const host = (window as any).__dcRegression?.host?.();
+            return !!(host?.tyraInsightEras?.length || host?.tyraInsightDayRollup);
+          });
+          if (!hasSnap) {
+            await page.waitForTimeout(1000);
+            continue;
+          }
+        }
+        break;
       }
       await page.waitForTimeout(400);
       await page.screenshot({
