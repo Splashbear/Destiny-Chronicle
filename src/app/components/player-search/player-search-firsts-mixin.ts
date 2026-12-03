@@ -443,7 +443,7 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
       if (first.isFlawless || first.isSoloFlawless) return true;
       if (!showSoloFlawless) continue;
       const sf = this.getSoloFirstForFirst(first);
-      if (sf?.firstFlawless || sf?.hasFlawless) return true;
+      if (sf?.firstFireteamFlawless || sf?.firstFlawless || sf?.hasFlawless) return true;
     }
     if (showSoloFlawless) {
       const midFromKey = accountKey ? accountKey.split('|')[2] : undefined;
@@ -451,7 +451,13 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
         ? [this.dungeonSoloFirsts[midFromKey]]
         : Object.values(this.dungeonSoloFirsts);
       for (const list of lists) {
-        if (list?.some(d => d.family === item.baseName && (d.hasFlawless || d.firstFlawless))) {
+        if (
+          list?.some(
+            d =>
+              d.family === item.baseName &&
+              (d.hasFlawless || d.firstFireteamFlawless || d.firstFlawless)
+          )
+        ) {
           return true;
         }
       }
@@ -528,24 +534,67 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
 
     if (showSoloFlawless) {
       const midFromKey = accountKey ? accountKey.split('|')[2] : undefined;
+      type StoredHit = {
+        instanceId: string;
+        membershipId?: string;
+        period?: string;
+        ms: number;
+      };
+      let bestFireteam: StoredHit | null = null;
+      let bestSoloFlawless: StoredHit | null = null;
+      const considerStored = (stored: any, solo: boolean) => {
+        const instanceId = stored?.activityDetails?.instanceId;
+        if (!instanceId) return;
+        const ms = stored.period ? Date.parse(String(stored.period)) : Number.POSITIVE_INFINITY;
+        const hit: StoredHit = {
+          instanceId: String(instanceId),
+          membershipId: stored.membershipId ? String(stored.membershipId) : midFromKey,
+          period: stored.period || undefined,
+          ms,
+        };
+        if (solo) {
+          if (!bestSoloFlawless || ms < bestSoloFlawless.ms) bestSoloFlawless = hit;
+        } else if (!bestFireteam || ms < bestFireteam.ms) {
+          bestFireteam = hit;
+        }
+      };
+
+      // Same label resolution as Solo / Solo Flawless row links (fullName + Normal/Standard).
+      for (const variant of item.variants || []) {
+        const first = variant.first;
+        if (!first) continue;
+        if (accountKey && first.membershipId) {
+          const firstPlayer = this.selectedPlayers.find((p) => p.membershipId === first.membershipId);
+          if (firstPlayer && this.getAccountKeyForPlayer(firstPlayer) !== accountKey) continue;
+        }
+        const sf = this.getSoloFirstForFirst(first);
+        if (sf?.firstFireteamFlawless) considerStored(sf.firstFireteamFlawless, false);
+        if (sf?.firstFlawless) considerStored(sf.firstFlawless, true);
+      }
+
+      // Family-wide scan: fireteam badge can light when hasFlawless and no variant row matched.
       const lists = midFromKey
         ? [this.dungeonSoloFirsts[midFromKey]]
         : Object.values(this.dungeonSoloFirsts);
       for (const list of lists) {
-        const hit = list?.find(
-          (d: any) => d.family === item.baseName && d.firstFlawless?.activityDetails?.instanceId
-        );
-        const stored = hit?.firstFlawless;
-        const instanceId = stored?.activityDetails?.instanceId;
-        if (instanceId) {
-          return {
-            instanceId: String(instanceId),
-            isD1: false,
-            membershipId: stored.membershipId ? String(stored.membershipId) : midFromKey,
-            period: stored.period || undefined,
-            activityLabel: `${item.baseName} (Solo Flawless)`,
-          };
+        for (const d of list || []) {
+          if (d.family !== item.baseName) continue;
+          if (d.firstFireteamFlawless) considerStored(d.firstFireteamFlawless, false);
+          if (d.firstFlawless) considerStored(d.firstFlawless, true);
         }
+      }
+
+      const chosen = (bestFireteam || bestSoloFlawless) as StoredHit | null;
+      if (chosen) {
+        return {
+          instanceId: chosen.instanceId,
+          isD1: false,
+          membershipId: chosen.membershipId,
+          period: chosen.period,
+          activityLabel: bestFireteam
+            ? `${item.baseName} (Flawless)`
+            : `${item.baseName} (Solo Flawless)`,
+        };
       }
     }
     return null;
