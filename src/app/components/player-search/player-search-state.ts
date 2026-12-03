@@ -245,6 +245,11 @@ export abstract class PlayerSearchState {
   activityBreakdownGroups: { type: string; label: string; game?: 'D1' | 'D2'; rows: ActivityCountRow[] }[] = [];
   /** Unique-instance activity time from the last Breakdown load. */
   breakdownActiveTimeSeconds = 0;
+  /** Cached Tyra insight snapshot from unified Time Story view (no panel-open walk). */
+  tyraInsightEras: any[] | null = null;
+  tyraInsightYearBarsByGame: Partial<Record<'D1' | 'D2', { years: any[] }>> | null = null;
+  tyraInsightDayRollup: any | null = null;
+  tyraInsightPending = false;
   /** Scoped Active is a lower bound (some D1 durations still missing after cache backfill). */
   breakdownActiveDurationIncomplete = false;
   /** Selected activity card labels for filtering; empty = show all */

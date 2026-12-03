@@ -1,0 +1,510 @@
+import { fillTyraTemplate, tyraLineById } from '../data/tyra-lines';
+import {
+  TIME_STORY_GROUP_LABELS,
+  timeStoryGroupFromSection,
+  type TimeStoryGroupId,
+} from './time-story-groups';
+import { groupSharePercent, type TimeStoryYearBar } from './time-story-by-year';
+import type { TimeStoryEraItem } from './time-story-eras';
+import type { TyraDayRollup } from './tyra-day-rollup';
+import { tyraPickIndex } from './tyra-hash';
+import { monthDayFromDateLabel } from './format-selected-date-label';
+
+export type TyraInsightRarity = 'common' | 'uncommon' | 'rare';
+
+export interface TyraInsightLine {
+  /** Stable fact id for rotation / seen tracking (not a tyra-lines id). */
+  factId: string;
+  /** Library template id used for the spoken line. */
+  lineId: number;
+  rarity: TyraInsightRarity;
+  text: string;
+  /** Prefer date-tied facts when the viewed tab is Today. */
+  dateTied?: boolean;
+}
+
+export interface TyraTodayYearSlice {
+  year: number;
+  game: 'D1' | 'D2';
+  activityCount: number;
+  highlight: string | null;
+  hasRaid: boolean;
+  /** Raid activity name when hasRaid — never a non-raid highlight. */
+  raidName?: string | null;
+}
+
+export interface TyraInsightSources {
+  pending?: boolean;
+  eras?: TimeStoryEraItem[] | null;
+  /** Per-game year bars — D1 and D2 stay separate. */
+  yearBarsByGame?: Partial<Record<'D1' | 'D2', { years: TimeStoryYearBar[] }>> | null;
+  dayRollup?: TyraDayRollup | null;
+  todayYears?: TyraTodayYearSlice[] | null;
+  /** Month name for date rank, e.g. "November 30". */
+  dateLabel?: string | null;
+}
+
+const HOUR = 3600;
+const FLOOR_ERA_SECONDS = 10 * HOUR;
+const FLOOR_YEAR_SECONDS = 20 * HOUR;
+const LEADER_RATIO = 1.25;
+
+function hoursCompact(seconds: number): string {
+  const h = Math.max(0, Math.round(seconds / HOUR));
+  return `${h}h`;
+}
+
+function groupLabel(group: string): string {
+  if (group in TIME_STORY_GROUP_LABELS) {
+    return TIME_STORY_GROUP_LABELS[group as TimeStoryGroupId];
+  }
+  // Year bars may still carry section keys like "mode-6" — map to the story group label.
+  const mapped = timeStoryGroupFromSection(group);
+  if (mapped in TIME_STORY_GROUP_LABELS) {
+    return TIME_STORY_GROUP_LABELS[mapped];
+  }
+  return group;
+}
+
+function monthName(month: number): string {
+  const names = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+  return names[month - 1] || String(month);
+}
+
+function formatYmdShort(ymd: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return ymd;
+  return `${monthName(Number(m[2]))} ${Number(m[3])}, ${m[1]}`;
+}
+
+function filled(lineId: number, vars: Record<string, string | number | null | undefined>): string | null {
+  const def = tyraLineById(lineId);
+  if (!def) return null;
+  const text = fillTyraTemplate(def.template, vars);
+  if (/\{[a-zA-Z0-9_]+\}/.test(text)) return null;
+  return text;
+}
+
+function erasOldestFirst(eras: TimeStoryEraItem[]): TimeStoryEraItem[] {
+  // buildTimeStoryEras is newest-first; reverse for chronological streak walks.
+  return [...eras].reverse();
+}
+
+function erasForGame(eras: TimeStoryEraItem[], game: 'D1' | 'D2'): TimeStoryEraItem[] {
+  return eras.filter(e => e.game === game);
+}
+
+/** Idea 1 — then vs now by activity / era. */
+export function selectThenVsNowEraInsight(eras: TimeStoryEraItem[] | null | undefined): TyraInsightLine | null {
+  if (!eras?.length) return null;
+  for (const game of ['D2', 'D1'] as const) {
+    const list = erasForGame(eras, game);
+    if (list.length < 2) continue;
+    const chrono = erasOldestFirst(list);
+    const current = chrono[chrono.length - 1];
+    if (!current || current.seconds < FLOOR_ERA_SECONDS) continue;
+    // Earliest prior era with a different activity and ≥10h.
+    let early: TimeStoryEraItem | null = null;
+    for (const era of chrono.slice(0, -1)) {
+      if (era.seconds < FLOOR_ERA_SECONDS) continue;
+      if (era.activityName === current.activityName) continue;
+      early = era;
+      break;
+    }
+    if (!early) continue;
+    const text = filled(37, {
+      earlyEra: early.eraName,
+      earlyHours: hoursCompact(early.seconds),
+      earlyActivity: early.activityName,
+      currentActivity: current.activityName,
+      currentHours: hoursCompact(current.seconds),
+    });
+    if (!text) continue;
+    return {
+      factId: `era-then-now:${game}:${early.eraName}:${current.eraName}`,
+      lineId: 37,
+      rarity: 'uncommon',
+      text,
+    };
+  }
+  return null;
+}
+
+/** Idea 2 — mode-mix shift year to year (per game). */
+export function selectModeMixShiftInsight(
+  yearBarsByGame: TyraInsightSources['yearBarsByGame']
+): TyraInsightLine | null {
+  if (!yearBarsByGame) return null;
+  for (const game of ['D2', 'D1'] as const) {
+    const years = (yearBarsByGame[game]?.years || [])
+      .filter(y => y.seconds >= FLOOR_YEAR_SECONDS)
+      .slice()
+      .sort((a, b) => a.year - b.year);
+    if (years.length < 2) continue;
+    // Prefer newest vs previous eligible year.
+    const yearB = years[years.length - 1];
+    const yearA = years[years.length - 2];
+    const hit = bestGroupShift(yearA, yearB);
+    if (!hit) continue;
+    const text = filled(38, {
+      game,
+      yearA: yearA.year,
+      yearB: yearB.year,
+      group: hit.label,
+      pctA: `${hit.pctA}%`,
+      pctB: `${hit.pctB}%`,
+    });
+    if (!text) continue;
+    return {
+      factId: `mode-mix:${game}:${yearA.year}:${yearB.year}:${hit.group}`,
+      lineId: 38,
+      rarity: 'uncommon',
+      text,
+    };
+  }
+  return null;
+}
+
+function bestGroupShift(
+  yearA: TimeStoryYearBar,
+  yearB: TimeStoryYearBar
+): { group: string; label: string; pctA: number; pctB: number } | null {
+  const groups = new Set([
+    ...yearA.groups.map(g => g.group),
+    ...yearB.groups.map(g => g.group),
+  ]);
+  let best: { group: string; label: string; pctA: number; pctB: number; score: number } | null =
+    null;
+  for (const group of groups) {
+    if (group === 'unknown' || group === 'other') continue;
+    const a = yearA.groups.find(g => g.group === group);
+    const b = yearB.groups.find(g => g.group === group);
+    const secsA = a?.seconds || 0;
+    const secsB = b?.seconds || 0;
+    if (secsA <= 0 && secsB <= 0) continue;
+    const pctA = Math.round(groupSharePercent(secsA, yearA.seconds));
+    const pctB = Math.round(groupSharePercent(secsB, yearB.seconds));
+    const delta = Math.abs(pctB - pctA);
+    const ratio =
+      Math.min(pctA, pctB) > 0 ? Math.max(pctA, pctB) / Math.min(pctA, pctB) : pctA === pctB ? 1 : Infinity;
+    if (delta < 10 && ratio < LEADER_RATIO) continue;
+    const score = delta + (ratio >= LEADER_RATIO ? 5 : 0);
+    if (!best || score > best.score) {
+      best = { group, label: groupLabel(group), pctA, pctB, score };
+    }
+  }
+  return best ? { group: best.group, label: best.label, pctA: best.pctA, pctB: best.pctB } : null;
+}
+
+/** Idea 3a — busiest this-date year (share of this date’s games). */
+export function selectThisDateRankInsight(
+  years: TyraTodayYearSlice[] | null | undefined,
+  dateLabel: string | null | undefined
+): TyraInsightLine | null {
+  if (!years || years.length < 2) return null;
+  // Line 39 is month + day only — never reuse the greeting’s full "Month Day, Year".
+  const label = monthDayFromDateLabel(dateLabel);
+  if (!label) return null;
+  const total = years.reduce((s, y) => s + (y.activityCount || 0), 0);
+  if (total <= 0) return null;
+  const sorted = [...years].sort((a, b) => b.activityCount - a.activityCount);
+  const lead = sorted[0];
+  const runner = sorted[1];
+  if (!lead || lead.activityCount < 5) return null;
+  if (runner && lead.activityCount === runner.activityCount) return null; // tie
+  const text = filled(39, {
+    date: label,
+    year: lead.year,
+    n: lead.activityCount,
+    count: total,
+  });
+  if (!text) return null;
+  return {
+    factId: `date-rank:${lead.year}:${lead.activityCount}:${total}`,
+    lineId: 39,
+    rarity: 'common',
+    dateTied: true,
+    text,
+  };
+}
+
+/** Idea 3b — this-date then vs now highlights. */
+export function selectThisDateThenVsNowInsight(
+  years: TyraTodayYearSlice[] | null | undefined
+): TyraInsightLine | null {
+  if (!years || years.length < 2) return null;
+  const withGames = years.filter(y => y.activityCount > 0 && !!y.highlight);
+  if (withGames.length < 2) return null;
+  const chrono = [...withGames].sort((a, b) => a.year - b.year);
+  const oldest = chrono[0];
+  const newest = chrono[chrono.length - 1];
+  if (!oldest.highlight || !newest.highlight) return null;
+  if (oldest.highlight === newest.highlight) return null;
+  const text = filled(40, {
+    oldestYear: oldest.year,
+    oldHighlight: oldest.highlight,
+    newestYear: newest.year,
+    newHighlight: newest.highlight,
+  });
+  if (!text) return null;
+  return {
+    factId: `date-then-now:${oldest.year}:${newest.year}`,
+    lineId: 40,
+    rarity: 'common',
+    dateTied: true,
+    text,
+  };
+}
+
+/** Idea 3c — rare raid on this date (rewritten line 14). */
+export function selectRareRaidOnDateInsight(
+  years: TyraTodayYearSlice[] | null | undefined
+): TyraInsightLine | null {
+  if (!years || years.length < 3) return null;
+  const raidYears = years.filter(y => y.hasRaid && (y.raidName || y.highlight));
+  if (raidYears.length !== 1) return null;
+  const only = raidYears[0];
+  const raidName = only.raidName || only.highlight;
+  if (!raidName) return null;
+  const text = filled(14, {
+    raidName,
+    raidYear: only.year,
+    years: years.length,
+  });
+  if (!text) return null;
+  return {
+    factId: `rare-raid:${only.year}:${raidName}`,
+    lineId: 14,
+    rarity: 'rare',
+    dateTied: true,
+    text,
+  };
+}
+
+/** Idea 4a — era-lead streak broken. */
+export function selectEraLeadStreakInsight(eras: TimeStoryEraItem[] | null | undefined): TyraInsightLine | null {
+  if (!eras?.length) return null;
+  for (const game of ['D2', 'D1'] as const) {
+    const chrono = erasOldestFirst(erasForGame(eras, game));
+    if (chrono.length < 3) continue;
+    const current = chrono[chrono.length - 1];
+    if (!current || current.seconds < FLOOR_ERA_SECONDS) continue;
+    // Count trailing prior eras with the same leader, immediately before current.
+    let streak = 0;
+    let streakName: string | null = null;
+    for (let i = chrono.length - 2; i >= 0; i--) {
+      const era = chrono[i];
+      if (!streakName) {
+        streakName = era.activityName;
+        streak = 1;
+        continue;
+      }
+      if (era.activityName === streakName) {
+        streak += 1;
+      } else {
+        break;
+      }
+    }
+    if (!streakName || streak < 2) continue;
+    if (current.activityName === streakName) continue;
+    const text = filled(41, {
+      activity: streakName,
+      streakCount: streak,
+      streakWord: streak === 1 ? 'era' : 'eras',
+      currentEra: current.eraName,
+      newLeader: current.activityName,
+      hours: hoursCompact(current.seconds),
+    });
+    if (!text) continue;
+    return {
+      factId: `era-streak:${game}:${streakName}:${streak}:${current.eraName}`,
+      lineId: 41,
+      rarity: 'rare',
+      text,
+    };
+  }
+  return null;
+}
+
+/** Idea 4b — largest single-era record unmatched later. */
+export function selectLargestEraRecordInsight(
+  eras: TimeStoryEraItem[] | null | undefined
+): TyraInsightLine | null {
+  if (!eras?.length) return null;
+  for (const game of ['D2', 'D1'] as const) {
+    const chrono = erasOldestFirst(erasForGame(eras, game));
+    if (chrono.length < 2) continue;
+    let bestIdx = -1;
+    let bestSecs = -1;
+    let tie = false;
+    for (let i = 0; i < chrono.length; i++) {
+      const secs = chrono[i].seconds;
+      if (secs > bestSecs) {
+        bestSecs = secs;
+        bestIdx = i;
+        tie = false;
+      } else if (secs === bestSecs) {
+        tie = true;
+      }
+    }
+    if (tie || bestIdx < 0 || bestSecs < FLOOR_ERA_SECONDS) continue;
+    if (bestIdx >= chrono.length - 1) continue; // need a later era to compare
+    const best = chrono[bestIdx];
+    const text = filled(42, {
+      activity: best.activityName,
+      era: best.eraName,
+      hours: hoursCompact(best.seconds),
+    });
+    if (!text) continue;
+    return {
+      factId: `era-largest:${game}:${best.eraName}:${best.activityHash}`,
+      lineId: 42,
+      rarity: 'rare',
+      text,
+    };
+  }
+  return null;
+}
+
+/** Idea 7a — longest daily streak (≥7). D1/D2 stay separate; pick the longer. Skip ties. */
+export function selectLongestDailyStreakInsight(
+  dayRollup: TyraDayRollup | null | undefined
+): TyraInsightLine | null {
+  if (!dayRollup) return null;
+  const d2 = dayRollup.D2?.longestStreak;
+  const d1 = dayRollup.D1?.longestStreak;
+  if (d2 && d1 && d1.days === d2.days) return null; // never merge / prefer a game on a tie
+  const pick =
+    d2 && d1 ? (d1.days > d2.days ? d1 : d2) : d2 || d1 || null;
+  if (!pick || pick.days < 7) return null;
+  const text = filled(43, {
+    n: pick.days,
+    start: formatYmdShort(pick.startYmd),
+    end: formatYmdShort(pick.endYmd),
+    game: pick.game,
+  });
+  if (!text) return null;
+  return {
+    factId: `daily-streak:${pick.game}:${pick.startYmd}:${pick.endYmd}`,
+    lineId: 43,
+    rarity: 'rare',
+    text,
+  };
+}
+
+/** Idea 7b — busiest month. */
+export function selectBusiestMonthInsight(
+  dayRollup: TyraDayRollup | null | undefined
+): TyraInsightLine | null {
+  if (!dayRollup) return null;
+  const candidates = [dayRollup.D2?.busiestMonth, dayRollup.D1?.busiestMonth].filter(
+    (m): m is NonNullable<typeof m> => !!m && m.monthCount >= 3 && m.seconds > 0
+  );
+  if (!candidates.length) return null;
+  candidates.sort((a, b) => b.seconds - a.seconds);
+  if (candidates.length > 1 && candidates[0].seconds === candidates[1].seconds) {
+    // Cross-game tie — stay quiet rather than merging.
+    if (candidates[0].game !== candidates[1].game) return null;
+  }
+  const best = candidates[0];
+  // Unique within that game already enforced by rollup builder.
+  const text = filled(44, {
+    month: monthName(best.month),
+    year: best.year,
+    hours: hoursCompact(best.seconds),
+    game: best.game,
+  });
+  if (!text) return null;
+  return {
+    factId: `busy-month:${best.game}:${best.year}-${best.month}`,
+    lineId: 44,
+    rarity: 'uncommon',
+    text,
+  };
+}
+
+/**
+ * Collect eligible insights for the current sources.
+ * Mid-load / empty sources → []. Never invents restatements.
+ */
+export function collectTyraInsights(sources: TyraInsightSources | null | undefined): TyraInsightLine[] {
+  if (!sources || sources.pending) return [];
+  const out: TyraInsightLine[] = [];
+  const push = (line: TyraInsightLine | null) => {
+    if (line) out.push(line);
+  };
+  push(selectThisDateRankInsight(sources.todayYears, sources.dateLabel));
+  push(selectThisDateThenVsNowInsight(sources.todayYears));
+  push(selectRareRaidOnDateInsight(sources.todayYears));
+  push(selectThenVsNowEraInsight(sources.eras));
+  push(selectModeMixShiftInsight(sources.yearBarsByGame));
+  push(selectEraLeadStreakInsight(sources.eras));
+  push(selectLargestEraRecordInsight(sources.eras));
+  push(selectLongestDailyStreakInsight(sources.dayRollup));
+  push(selectBusiestMonthInsight(sources.dayRollup));
+  return out;
+}
+
+const RARITY_RANK: Record<TyraInsightRarity, number> = {
+  rare: 0,
+  uncommon: 1,
+  common: 2,
+};
+
+/**
+ * Pick insights for a tab: rare → uncommon → common, stable for seed,
+ * skipping fact ids already seen today.
+ */
+export function pickTyraInsights(
+  pool: TyraInsightLine[],
+  opts: {
+    seed: string;
+    seenFactIds?: ReadonlySet<string> | readonly string[];
+    max?: number;
+    /** When true, prefer dateTied facts first (Today). */
+    preferDateTied?: boolean;
+  }
+): TyraInsightLine[] {
+  const max = opts.max ?? 1;
+  const seen = new Set(
+    opts.seenFactIds instanceof Set ? [...opts.seenFactIds] : [...(opts.seenFactIds || [])]
+  );
+  let candidates = pool.filter(p => !seen.has(p.factId));
+  if (!candidates.length) return [];
+  if (opts.preferDateTied) {
+    const tied = candidates.filter(c => c.dateTied);
+    if (tied.length) candidates = tied;
+  }
+  candidates = [...candidates].sort((a, b) => {
+    const r = RARITY_RANK[a.rarity] - RARITY_RANK[b.rarity];
+    if (r !== 0) return r;
+    return a.factId.localeCompare(b.factId);
+  });
+  // Within the best rarity band, rotate with the seed.
+  const bestRarity = candidates[0].rarity;
+  const band = candidates.filter(c => c.rarity === bestRarity);
+  const start = tyraPickIndex(opts.seed, band.length);
+  const ordered = [...band.slice(start), ...band.slice(0, start), ...candidates.filter(c => c.rarity !== bestRarity)];
+  const out: TyraInsightLine[] = [];
+  const used = new Set<string>();
+  for (const line of ordered) {
+    if (used.has(line.factId)) continue;
+    used.add(line.factId);
+    out.push(line);
+    if (out.length >= max) break;
+  }
+  return out;
+}

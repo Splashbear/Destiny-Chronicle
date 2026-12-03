@@ -42,6 +42,10 @@ export function resetSessionForPrimarySelect(c: any): void {
   c.activityBreakdownRows = null;
   c.activityBreakdownGroups = [];
   c.breakdownActiveTimeSeconds = 0;
+  c.tyraInsightEras = null;
+  c.tyraInsightYearBarsByGame = null;
+  c.tyraInsightDayRollup = null;
+  c.tyraInsightPending = false;
   c.breakdownActiveDurationIncomplete = false;
   c.syncActivityStore();
   c.guardianFirsts = [];
