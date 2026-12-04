@@ -3,11 +3,16 @@ import { tyraPickIndex } from './tyra-hash';
 import {
   collectTyraInsights,
   pickTyraInsights,
+  selectFirstsAnniversaryInsight,
   type TyraInsightSources,
   type TyraTodayYearSlice,
 } from './tyra-insights';
 import { loadTyraSeenFactIds, rememberTyraSeenFactIds } from './tyra-seen-facts';
 import { isTyraInsightSnapshotReady } from './tyra-insight-snapshot';
+import {
+  assembleYearInReviewCard,
+  type TyraYearInReviewCard,
+} from './tyra-year-review';
 
 export type TyraNotesTab =
   | 'activities'
@@ -66,6 +71,8 @@ export interface TyraDossierNotesContext {
   };
   /** Cached Time Story / day-rollup insight sources (no network). */
   insights?: TyraInsightSources | null;
+  /** Year in Review card for the open notes panel (not inline). */
+  yearInReview?: TyraYearInReviewCard | null;
 }
 
 export interface TyraNoteLine {
@@ -226,7 +233,21 @@ function selectFirstsPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
   if (!hasFirst) {
     return pack([ASSEMBLING], {});
   }
-  // Batch 1: no Firsts insight — stay quiet (line 33), do not restate 17/18.
+  // Anniversary only — never restate 17/18. Non-anniversary → line 33.
+  const firstEver = [];
+  if (f.d2Activity && f.d2Date) {
+    firstEver.push({ game: 'D2' as const, name: f.d2Activity, date: f.d2Date });
+  }
+  if (f.d1Activity && f.d1Date) {
+    firstEver.push({ game: 'D1' as const, name: f.d1Activity, date: f.d1Date });
+  }
+  const viewed =
+    ctx.insights?.viewedDateKey || ctx.dateKey;
+  const anni = selectFirstsAnniversaryInsight(firstEver, viewed);
+  if (anni) {
+    rememberTyraSeenFactIds([anni.factId]);
+    return [{ id: anni.lineId, text: anni.text, factId: anni.factId }];
+  }
   return pack([NO_VIEW], {});
 }
 
@@ -249,11 +270,15 @@ function selectBreakdownPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
     yearBarsByGame: sources.yearBarsByGame,
     dayRollup: sources.dayRollup,
   });
-  // Hours on screen but Time Story snapshot still empty → assembling, not line 33.
-  if (sources.pending || !snapshotReady) {
+  if (sources.pending) {
     return pack([ASSEMBLING], {});
   }
+  // Class / type / fireteam lines may speak before the full Time Story snapshot
+  // is ready; stay on assembling only when nothing eligible is available yet.
   const pool = collectTyraInsights(sources).filter(i => !i.dateTied);
+  if (!pool.length && !snapshotReady) {
+    return pack([ASSEMBLING], {});
+  }
   const seen = loadTyraSeenFactIds();
   const insights = pickTyraInsights(pool, {
     seed: seed(ctx, 'breakdown'),
@@ -275,7 +300,7 @@ function selectTitlesPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
   if (ctx.statsPending && owned === 0) {
     return pack([ASSEMBLING], {});
   }
-  // Batch 1: no Titles insight — stay quiet, do not restate seal counts (20).
+  // Earn dates are not recorded by Bungie — stay on line 33; do not restate seals (20).
   return pack([NO_VIEW], {});
 }
 
@@ -292,12 +317,28 @@ function insightSourcesFor(ctx: TyraDossierNotesContext): TyraInsightSources {
     // Tab-level statsPending still blocks empty mid-load tabs, but a ready
     // insight snapshot may speak even while career sync continues.
     pending: !!base.pending || (!!ctx.statsPending && !hasSnapshot),
+    historyComplete: base.historyComplete,
     eras: base.eras,
     yearBarsByGame: base.yearBarsByGame,
     dayRollup: base.dayRollup,
     todayYears,
     dateLabel: ctx.dateLabel || base.dateLabel || null,
+    viewedDateKey: base.viewedDateKey || ctx.dateKey || null,
+    classSeconds: base.classSeconds,
+    breakdownRows: base.breakdownRows,
+    playedWithPartners: base.playedWithPartners,
+    firstEver: base.firstEver,
   };
+}
+
+/** Year in Review card for the open panel (Breakdown preferred; Today allowed). */
+export function selectYearInReviewForPanel(
+  ctx: TyraDossierNotesContext | null | undefined
+): TyraYearInReviewCard | null {
+  if (!ctx || ctx.statsPending) return null;
+  // Prefer Breakdown so Today stays greeting-first; still allow Today when settled.
+  if (ctx.tab !== 'breakdown' && ctx.tab !== 'activities') return null;
+  return assembleYearInReviewCard(insightSourcesFor(ctx));
 }
 
 function pickFilled(

@@ -41,6 +41,33 @@ export interface TyraNotesContextHost {
   tyraInsightYearBarsByGame?: Partial<Record<'D1' | 'D2', { years: TimeStoryYearBar[] }>> | null;
   tyraInsightDayRollup?: TyraDayRollup | null;
   tyraInsightPending?: boolean;
+  /** Class playtime seconds (Bungie minutesPlayed; includes orbit). */
+  tyraClassSeconds?: { Hunter: number; Titan: number; Warlock: number } | null;
+  /** All-years breakdown rows for idea 10 (not the year-filtered UI slice). */
+  tyraAllYearsBreakdownRows?: Array<{
+    game: 'D1' | 'D2';
+    mode?: number | null;
+    referenceId?: string | number | null;
+    baseName?: string | null;
+    timeSeconds?: number;
+    runs?: number;
+  }> | null;
+  /** Fallback only when the all-years snapshot is missing. */
+  activityBreakdownRows?: Array<{
+    game: 'D1' | 'D2';
+    mode?: number | null;
+    referenceId?: string | number | null;
+    baseName?: string | null;
+    timeSeconds?: number;
+    runs?: number;
+  }> | null;
+  /** In-memory Played With partners only. */
+  getTyraPlayedWithPartners?: () => Array<{
+    displayName: string;
+    activitiesTogether: number;
+    firstPlayedTogether?: string | null;
+  }>;
+  breakdownActiveDurationIncomplete?: boolean;
 }
 
 /**
@@ -93,12 +120,36 @@ export function buildTyraNotesContext(
   // Mid-load silence only while the snapshot itself is missing/in-flight —
   // career sync alone must not blank eligible era / streak facts.
   // An empty dayRollup shell is NOT a ready snapshot.
+  const partners =
+    typeof host.getTyraPlayedWithPartners === 'function'
+      ? host.getTyraPlayedWithPartners() || null
+      : null;
+  const rawBreakdown =
+    host.tyraAllYearsBreakdownRows || host.activityBreakdownRows || [];
+  const breakdownRows = rawBreakdown
+    .filter(r => r && (r.game === 'D1' || r.game === 'D2'))
+    .map(r => ({
+      game: r.game as 'D1' | 'D2',
+      mode: r.mode,
+      referenceId: r.referenceId,
+      baseName: r.baseName || null,
+      timeSeconds: Number(r.timeSeconds) || 0,
+      runs: r.runs,
+    }));
   const insights: TyraInsightSources = {
     pending: !!host.tyraInsightPending || (careerPending && !hasInsightSnapshot),
+    historyComplete:
+      !host.tyraInsightPending &&
+      !careerPending &&
+      !host.breakdownActiveDurationIncomplete,
     eras: host.tyraInsightEras || null,
     yearBarsByGame: host.tyraInsightYearBarsByGame || null,
     dayRollup: host.tyraInsightDayRollup || null,
     dateLabel,
+    viewedDateKey: dateKey,
+    classSeconds: host.tyraClassSeconds || null,
+    breakdownRows: breakdownRows.length ? breakdownRows : null,
+    playedWithPartners: partners && partners.length ? partners : null,
   };
 
   const ctx: TyraDossierNotesContext = {
@@ -184,6 +235,15 @@ export function buildTyraNotesContext(
       d1Activity: pickName(d1, true),
       d1Date: pickDate(d1),
     };
+    const firstEver = [];
+    if (ctx.firsts.d2Activity && ctx.firsts.d2Date) {
+      firstEver.push({ game: 'D2' as const, name: ctx.firsts.d2Activity, date: ctx.firsts.d2Date });
+    }
+    if (ctx.firsts.d1Activity && ctx.firsts.d1Date) {
+      firstEver.push({ game: 'D1' as const, name: ctx.firsts.d1Activity, date: ctx.firsts.d1Date });
+    }
+    insights.firstEver = firstEver.length ? firstEver : null;
+    insights.viewedDateKey = dateKey;
     const hasFirst = !!(ctx.firsts.d2Activity || ctx.firsts.d1Activity);
     ctx.statsPending = !hasFirst && (!!host.loadingGuardianFirsts || careerPending);
   }

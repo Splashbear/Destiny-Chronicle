@@ -40,6 +40,19 @@ export function installRegressionProbe(c: any): void {
       get tyraInsightPending() {
         return !!c.tyraInsightPending;
       },
+      get tyraClassSeconds() {
+        return c.tyraClassSeconds || null;
+      },
+      get tyraAllYearsBreakdownRows() {
+        return c.tyraAllYearsBreakdownRows || null;
+      },
+      getTyraPlayedWithPartners: () => c.getTyraPlayedWithPartners?.() || [],
+      get tyraNotesContext() {
+        return c.tyra?.notesContext?.() || null;
+      },
+      get dossierHeaderClassTimes() {
+        return c.dossierHeaderClassTimes || null;
+      },
     }),
   };
 }

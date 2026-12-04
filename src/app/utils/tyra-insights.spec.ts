@@ -2,14 +2,21 @@ import {
   collectTyraInsights,
   pickTyraInsights,
   selectBusiestMonthInsight,
+  selectClassSplitInsight,
+  selectComebackInsight,
   selectEraLeadStreakInsight,
+  selectFirstsAnniversaryInsight,
+  selectFirstTogetherAnniversaryInsight,
   selectLargestEraRecordInsight,
   selectLongestDailyStreakInsight,
   selectModeMixShiftInsight,
+  selectMostPlayedTypeInsight,
+  selectRaidShareInsight,
   selectRareRaidOnDateInsight,
   selectThenVsNowEraInsight,
   selectThisDateRankInsight,
   selectThisDateThenVsNowInsight,
+  selectTopFireteammateInsight,
   type TyraTodayYearSlice,
 } from './tyra-insights';
 import { buildTyraDayRollup } from './tyra-day-rollup';
@@ -17,6 +24,8 @@ import type { TimeStoryEraItem } from './time-story-eras';
 import type { TimeStoryYearBar } from './time-story-by-year';
 import { formatSelectedDateLabel } from './format-selected-date-label';
 import { buildTodayYearSlices } from './build-tyra-notes-context';
+import { ratioTimesPhrase } from './format-duration';
+import { assembleYearInReviewCard } from './tyra-year-review';
 
 const HOUR = 3600;
 
@@ -373,5 +382,213 @@ describe('collect + pick', () => {
       max: 1,
     });
     expect(picked).toEqual([]);
+  });
+});
+
+describe('tyra insights batch 2 — idea 6 class split', () => {
+  // Splashbear#1078 design-audit shape (Hunter 6,156h 19m / Titan 1,566h 02m / Warlock 579h 08m).
+  const splashbearClass = {
+    Hunter: (6156 * 3600) + (19 * 60),
+    Titan: (1566 * 3600) + (2 * 60),
+    Warlock: (579 * 3600) + (8 * 60),
+  };
+
+  it('matches the Splashbear fixture wording (almost four times)', () => {
+    const ratio = splashbearClass.Hunter / splashbearClass.Titan;
+    expect(ratioTimesPhrase(ratio)).toBe('almost four times');
+    const line = selectClassSplitInsight(splashbearClass);
+    expect(line?.lineId).toBe(45);
+    expect(line?.text).toContain('Hunter playtime at 6,156h 19m');
+    expect(line?.text).toContain('almost four times that of Titan');
+  });
+
+  it('stays silent on ties, below 1.25×, mid-load zeros, or a single class', () => {
+    expect(selectClassSplitInsight(null)).toBeNull();
+    expect(selectClassSplitInsight({ Hunter: 0, Titan: 0, Warlock: 0 })).toBeNull();
+    expect(selectClassSplitInsight({ Hunter: 100, Titan: 0, Warlock: 0 })).toBeNull();
+    expect(
+      selectClassSplitInsight({ Hunter: 100 * HOUR, Titan: 100 * HOUR, Warlock: 50 * HOUR })
+    ).toBeNull();
+    expect(
+      selectClassSplitInsight({ Hunter: 120 * HOUR, Titan: 100 * HOUR, Warlock: 80 * HOUR })
+    ).toBeNull();
+  });
+});
+
+describe('tyra insights batch 2 — idea 8 comeback', () => {
+  it('fires on a unique ≥30-day gap with a return', () => {
+    const rows = [
+      { period: '2023-01-01T12:00:00Z', game: 'D2' as const, mode: 4, referenceId: '1', seconds: 3600 },
+      { period: '2023-03-15T12:00:00Z', game: 'D2' as const, mode: 4, referenceId: '1', seconds: 3600 },
+      { period: '2023-04-01T12:00:00Z', game: 'D2' as const, mode: 4, referenceId: '1', seconds: 3600 },
+    ];
+    const rollup = buildTyraDayRollup(rows, 'UTC');
+    expect(rollup.D2.longestGap?.days).toBeGreaterThanOrEqual(30);
+    const line = selectComebackInsight(rollup, true);
+    expect(line?.lineId).toBe(46);
+    expect(line?.text).toMatch(/After \d+ days away/);
+    expect(line?.text).toContain('records resume');
+  });
+
+  it('stays silent when history is incomplete, gap <30, or D1/D2 gap lengths tie', () => {
+    const rows = [
+      { period: '2023-01-01T12:00:00Z', game: 'D2' as const, mode: 4, referenceId: '1', seconds: 3600 },
+      { period: '2023-01-20T12:00:00Z', game: 'D2' as const, mode: 4, referenceId: '1', seconds: 3600 },
+    ];
+    const short = buildTyraDayRollup(rows, 'UTC');
+    expect(selectComebackInsight(short, true)).toBeNull();
+    expect(selectComebackInsight(short, false)).toBeNull();
+
+    const tied = [];
+    for (const game of ['D1', 'D2'] as const) {
+      tied.push({
+        period: '2022-01-01T12:00:00Z',
+        game,
+        mode: 4,
+        referenceId: '1',
+        seconds: 3600,
+      });
+      tied.push({
+        period: '2022-03-15T12:00:00Z',
+        game,
+        mode: 4,
+        referenceId: '1',
+        seconds: 3600,
+      });
+    }
+    const rollup = buildTyraDayRollup(tied, 'UTC');
+    expect(rollup.D1.longestGap?.days).toBe(rollup.D2.longestGap?.days);
+    expect(selectComebackInsight(rollup, true)).toBeNull();
+  });
+
+  it('does not count social-only days toward the gap window play days', () => {
+    const rows = [
+      { period: '2023-01-01T12:00:00Z', game: 'D2' as const, mode: 4, referenceId: '1', seconds: 3600 },
+      // Social mode 40 — must not create a play day.
+      { period: '2023-02-01T12:00:00Z', game: 'D2' as const, mode: 40, referenceId: 'tower', seconds: 7200 },
+      { period: '2023-04-01T12:00:00Z', game: 'D2' as const, mode: 4, referenceId: '1', seconds: 3600 },
+    ];
+    const rollup = buildTyraDayRollup(rows, 'UTC');
+    expect(rollup.D2.daySeconds['2023-02-01']).toBeUndefined();
+    expect(selectComebackInsight(rollup, true)?.lineId).toBe(46);
+  });
+});
+
+describe('tyra insights batch 2 — idea 10 type / raid share', () => {
+  const rows = [
+    { game: 'D2' as const, mode: 4, baseName: 'Last Wish', timeSeconds: 80 * HOUR, runs: 40 },
+    { game: 'D2' as const, mode: 4, baseName: 'Vault of Glass', timeSeconds: 30 * HOUR, runs: 20 },
+    { game: 'D2' as const, mode: 82, baseName: 'Duality', timeSeconds: 25 * HOUR, runs: 30 },
+    { game: 'D2' as const, mode: 3, baseName: 'Strike', timeSeconds: 22 * HOUR, runs: 50 },
+    { game: 'D1' as const, mode: 4, baseName: "King's Fall", timeSeconds: 40 * HOUR, runs: 15 },
+    { game: 'D1' as const, mode: 3, baseName: 'Strike', timeSeconds: 10 * HOUR, runs: 20 },
+  ];
+
+  it('picks a unique most-played type (D2 preferred) above the hour floor', () => {
+    const line = selectMostPlayedTypeInsight(rows);
+    expect(line?.lineId).toBe(47);
+    expect(line?.text).toMatch(/Raids accounts for \d+% of your time in activities in Destiny 2/);
+  });
+
+  it('picks raid share within D2 raid time', () => {
+    const line = selectRaidShareInsight(rows);
+    expect(line?.lineId).toBe(48);
+    expect(line?.text).toContain('Last Wish is');
+    expect(line?.text).toContain('of your raid time in Destiny 2');
+  });
+
+  it('stays silent below floor, on ties, or when year-filtered thin rows leak in', () => {
+    expect(selectMostPlayedTypeInsight([])).toBeNull();
+    expect(
+      selectMostPlayedTypeInsight([
+        { game: 'D2', mode: 4, baseName: 'A', timeSeconds: 10 * HOUR },
+        { game: 'D2', mode: 3, baseName: 'B', timeSeconds: 8 * HOUR },
+      ])
+    ).toBeNull();
+    expect(
+      selectRaidShareInsight([
+        { game: 'D2', mode: 4, baseName: 'A', timeSeconds: 50 * HOUR },
+        { game: 'D2', mode: 4, baseName: 'B', timeSeconds: 50 * HOUR },
+      ])
+    ).toBeNull();
+    // Social-only must not invent a type lead.
+    expect(
+      selectMostPlayedTypeInsight([
+        { game: 'D2', mode: 40, baseName: 'Tower', timeSeconds: 100 * HOUR },
+        { game: 'D2', mode: 4, baseName: 'Raid', timeSeconds: 5 * HOUR },
+      ])
+    ).toBeNull();
+  });
+});
+
+describe('tyra insights batch 2 — Firsts anniversary + fireteammate', () => {
+  it('speaks only when viewed month-day matches first-ever', () => {
+    const firstEver = [{ game: 'D2' as const, name: 'The Arms Dealer', date: '2017-09-06' }];
+    expect(selectFirstsAnniversaryInsight(firstEver, '2024-09-06')?.lineId).toBe(49);
+    expect(selectFirstsAnniversaryInsight(firstEver, '2024-09-06')?.text).toContain(
+      'On this date in 2017'
+    );
+    expect(selectFirstsAnniversaryInsight(firstEver, '2024-04-23')).toBeNull();
+  });
+
+  it('top fireteammate requires in-memory partners, ≥20 games, and 1.25× lead', () => {
+    expect(selectTopFireteammateInsight(null)).toBeNull();
+    expect(selectTopFireteammateInsight([])).toBeNull();
+    expect(
+      selectTopFireteammateInsight([
+        { displayName: 'Ally', activitiesTogether: 40 },
+        { displayName: 'Backup', activitiesTogether: 35 },
+      ])
+    ).toBeNull();
+    const line = selectTopFireteammateInsight([
+      { displayName: 'Ally', activitiesTogether: 50 },
+      { displayName: 'Backup', activitiesTogether: 20 },
+    ]);
+    expect(line?.lineId).toBe(50);
+    expect(line?.text).toContain('In Destiny 2, Ally has joined you for 50 games');
+  });
+
+  it('first-together anniversary is date-tied', () => {
+    const partners = [
+      {
+        displayName: 'Ally',
+        activitiesTogether: 50,
+        firstPlayedTogether: '2019-04-23',
+      },
+    ];
+    expect(selectFirstTogetherAnniversaryInsight(partners, '2024-04-23')?.lineId).toBe(51);
+    expect(selectFirstTogetherAnniversaryInsight(partners, '2024-04-24')).toBeNull();
+  });
+});
+
+describe('tyra insights batch 2 — Year in Review assembly', () => {
+  it('assembles eligible lines and omits fireteammate', () => {
+    const card = assembleYearInReviewCard({
+      pending: false,
+      historyComplete: true,
+      eras: [
+        era({ eraName: 'Monument of Triumph', activityName: 'Equilibrium', seconds: 31 * HOUR }),
+        era({ eraName: 'The Final Shape', activityName: 'The Pale Heart', seconds: 20 * HOUR }),
+        era({ eraName: 'Red War', activityName: 'European Dead Zone', seconds: 52 * HOUR }),
+      ],
+      breakdownRows: [
+        { game: 'D2', mode: 4, baseName: 'Last Wish', timeSeconds: 80 * HOUR },
+        { game: 'D2', mode: 82, baseName: 'Duality', timeSeconds: 25 * HOUR },
+        { game: 'D2', mode: 3, baseName: 'Strike', timeSeconds: 22 * HOUR },
+      ],
+      playedWithPartners: [
+        { displayName: 'Ally', activitiesTogether: 99 },
+        { displayName: 'Backup', activitiesTogether: 10 },
+      ],
+    });
+    expect(card?.year).toBe(2025);
+    expect(card!.lines.length).toBeGreaterThanOrEqual(1);
+    expect(card!.lines.length).toBeLessThanOrEqual(6);
+    expect(card!.lines.every(l => l.lineId !== 50 && l.lineId !== 51)).toBe(true);
+  });
+
+  it('returns null while pending or with an empty pool', () => {
+    expect(assembleYearInReviewCard({ pending: true })).toBeNull();
+    expect(assembleYearInReviewCard({ pending: false })).toBeNull();
   });
 });

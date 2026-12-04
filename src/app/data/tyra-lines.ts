@@ -201,6 +201,47 @@ export const TYRA_LINES: readonly TyraLineDef[] = [
     template: 'Your busiest month on file is {month} {year}: {hours} in activities. ({game})',
   },
 
+  // Insights batch 2 (ideas 5, 6, 8, 10, Firsts anniversary, YIR helpers)
+  {
+    id: 45,
+    slot: 'tab-breakdown',
+    template:
+      'The records show {leadClass} playtime at {leadHours}, {ratioPhrase} that of {runnerClass}.',
+  },
+  {
+    id: 46,
+    slot: 'tab-breakdown',
+    template: 'After {n} days away, the records resume on {returnDate}.',
+  },
+  {
+    id: 47,
+    slot: 'tab-breakdown',
+    template:
+      '{type} accounts for {pct} of your time in activities in Destiny {gameNum} — more than any other type on file.',
+  },
+  {
+    id: 48,
+    slot: 'tab-breakdown',
+    template: '{raidName} is {pct} of your raid time in Destiny 2.',
+  },
+  {
+    id: 49,
+    slot: 'tab-firsts',
+    template:
+      'On this date in {year}, the records show your first Destiny {gameNum} activity: {name}.',
+  },
+  {
+    id: 50,
+    slot: 'tab-played-with',
+    template:
+      'In Destiny 2, {name} has joined you for {n} games — more than anyone else on file.',
+  },
+  {
+    id: 51,
+    slot: 'tab-played-with',
+    template: 'In Destiny 2, the first game on file with {name} was {date}.',
+  },
+
   // Buttons & misc
   { id: 23, slot: 'button', template: 'Open {year}' },
   { id: 24, slot: 'button', template: 'Show my firsts' },

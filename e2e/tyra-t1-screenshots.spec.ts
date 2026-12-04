@@ -353,7 +353,7 @@ test.describe('Tyra T1 notes panel', () => {
       };
     });
     const todayAllNotes = (
-      (await page.locator('.dc-tyra-notes__list').innerText().catch(() => '')) || ''
+      (await page.locator('.dc-tyra-notes__list').first().innerText().catch(() => '')) || ''
     ).trim();
     const switchHit = await page.evaluate(() => {
       const hit = document.querySelector('.dc-tyra-notes__switch-hit') as HTMLElement | null;
@@ -372,7 +372,7 @@ test.describe('Tyra T1 notes panel', () => {
     metrics['otd-open-430'] = {
       ...(await page.evaluate(OVERFLOW_FN)),
       panelOpen: await page.locator('#dc-tyra-notes-panel').isVisible(),
-      noteCount: await page.locator('.dc-tyra-notes__list li').count(),
+      noteCount: await page.locator('.dc-tyra-notes__list').first().locator('li').count(),
       noteText: todayNote,
       notesText: todayAllNotes,
       headlineHasNumbers: todayHeadline.hasActivities || todayHeadline.hasHours,
@@ -503,7 +503,7 @@ test.describe('Tyra T1 notes panel', () => {
         (await page.locator('.dc-tyra-notes__list li').first().textContent().catch(() => '')) || ''
       ).trim();
       const notesText = (
-        (await page.locator('.dc-tyra-notes__list').innerText().catch(() => '')) || ''
+        (await page.locator('.dc-tyra-notes__list').first().innerText().catch(() => '')) || ''
       ).trim();
       const tabReady = await page.evaluate((key) => {
         const summary =
@@ -569,7 +569,57 @@ test.describe('Tyra T1 notes panel', () => {
       }
     }
 
-    // Hard: Splashbear#1078 D2 PSN must show a batch insight on Breakdown (ideas 1/2/4/7).
+    // Hard: Splashbear#1078 must expose a batch-2 insight on Breakdown when class/type settle.
+    // Walk the unused pool via publish (inline/panel selection remembers fact ids). Rare batch-1
+    // lines often show first; assert the walked seen-set includes a batch-2 fact id.
+    await goTab(page, /Breakdown/i, 'breakdown');
+    if (!(await page.locator('#dc-tyra-notes-panel').isVisible().catch(() => false))) {
+      await toggle.click().catch(() => undefined);
+      await page.waitForTimeout(400);
+    }
+    await page.evaluate(() => {
+      try {
+        localStorage.removeItem('dc-tyra-seen-facts');
+      } catch {
+        /* ignore */
+      }
+    });
+    let batch2Notes = '';
+    for (let i = 0; i < 14; i++) {
+      await page.evaluate(() => {
+        (window as any).__dcRegression?.host?.()?.publishTyraNotesContext?.();
+      });
+      await page.waitForTimeout(300);
+      batch2Notes = (
+        (await page.locator('.dc-tyra-notes__list').first().innerText().catch(() => '')) || ''
+      ).trim();
+      const hit =
+        /playtime at .+ that of/i.test(batch2Notes) ||
+        /accounts for .+ of your time in activities in Destiny/i.test(batch2Notes) ||
+        /is .+ of your raid time in Destiny 2/i.test(batch2Notes) ||
+        /After \d+ days away/i.test(batch2Notes) ||
+        /In Destiny 2,.+joined you for/i.test(batch2Notes);
+      if (hit) break;
+    }
+    const walked = await page.evaluate(() => {
+      const host = (window as any).__dcRegression?.host?.();
+      let seenIds: string[] = [];
+      try {
+        seenIds = JSON.parse(localStorage.getItem('dc-tyra-seen-facts') || 'null')?.ids || [];
+      } catch {
+        seenIds = [];
+      }
+      const cs = host?.tyraClassSeconds || host?.tyraNotesContext?.insights?.classSeconds || null;
+      const rows =
+        (host?.tyraAllYearsBreakdownRows || host?.tyraNotesContext?.insights?.breakdownRows || [])
+          .length || 0;
+      return {
+        seenIds,
+        classSeconds: cs,
+        allYearsRows: rows,
+        partners: host?.getTyraPlayedWithPartners?.()?.length ?? 0,
+      };
+    });
     const breakdownNotes = String(
       (metrics['breakdown-open'] as { notesText?: string; noteText?: string })?.notesText ||
         (metrics['breakdown-open'] as { noteText?: string })?.noteText ||
@@ -581,12 +631,69 @@ test.describe('Tyra T1 notes panel', () => {
       /led \d+ eras? in a row/i.test(breakdownNotes) ||
       /largest single-era record/i.test(breakdownNotes) ||
       /longest stretch of daily play/i.test(breakdownNotes) ||
-      /busiest month on file/i.test(breakdownNotes);
+      /busiest month on file/i.test(breakdownNotes) ||
+      /playtime at .+ that of/i.test(breakdownNotes) ||
+      /accounts for .+ of your time in activities in Destiny/i.test(breakdownNotes) ||
+      /is .+ of your raid time in Destiny 2/i.test(breakdownNotes) ||
+      /After \d+ days away/i.test(breakdownNotes) ||
+      /In Destiny 2,.+joined you for/i.test(breakdownNotes);
+    const batch2FromNotes =
+      /playtime at .+ that of/i.test(batch2Notes) ||
+      /accounts for .+ of your time in activities in Destiny/i.test(batch2Notes) ||
+      /is .+ of your raid time in Destiny 2/i.test(batch2Notes) ||
+      /After \d+ days away/i.test(batch2Notes) ||
+      /In Destiny 2,.+joined you for/i.test(batch2Notes);
+    const batch2FromSeen = (walked.seenIds || []).some(
+      (id: string) =>
+        id.startsWith('class-split:') ||
+        id.startsWith('type-lead:') ||
+        id.startsWith('raid-share:') ||
+        id.startsWith('comeback:') ||
+        id.startsWith('pw-top:') ||
+        id.startsWith('pw-first:')
+    );
+    const batch2Insight = batch2FromNotes || batch2FromSeen;
     metrics['batch1-insight-seen'] = breakdownInsight;
+    metrics['batch2-insight-seen'] = batch2Insight;
     metrics['breakdown-insight-text'] = breakdownNotes;
+    metrics['batch2-insight-text'] = batch2Notes;
+    metrics['batch2-walk'] = walked;
     expect(breakdownInsight).toBe(true);
+    expect(batch2Insight).toBe(true);
+    expect(walked.classSeconds).toBeTruthy();
+    expect(walked.allYearsRows).toBeGreaterThan(0);
     expect(breakdownNotes).not.toMatch(/nothing further on file/i);
     expect(breakdownNotes).not.toMatch(/Breakdown\.\s*.*on record in activities/i);
+
+    // Year in Review card lives on Breakdown / notes panel only — reopen Breakdown first.
+    await goTab(page, /Breakdown/i, 'breakdown');
+    await page.evaluate(() => {
+      try {
+        localStorage.removeItem('dc-tyra-seen-facts');
+      } catch {
+        /* ignore */
+      }
+      (window as any).__dcRegression?.host?.()?.publishTyraNotesContext?.();
+    });
+    if (!(await page.locator('#dc-tyra-notes-panel').isVisible().catch(() => false))) {
+      await toggle.click().catch(() => undefined);
+      await page.waitForTimeout(400);
+    }
+    await page.waitForTimeout(500);
+    const yir = await page.evaluate(() => {
+      const card = document.querySelector('.dc-tyra-notes__yir') as HTMLElement | null;
+      if (!card) return { present: false, title: '', lines: 0 };
+      return {
+        present: true,
+        title: (card.querySelector('.dc-tyra-notes__yir-title')?.textContent || '').trim(),
+        lines: card.querySelectorAll('.dc-tyra-notes__yir-list li').length,
+      };
+    });
+    metrics['year-in-review'] = yir;
+    await page.screenshot({
+      path: path.join(OUT, 'panel-open-year-in-review-430x932.png'),
+      fullPage: false,
+    });
 
     await phone.close();
 
@@ -600,7 +707,7 @@ test.describe('Tyra T1 notes panel', () => {
     await dpage.waitForTimeout(400);
     await dpage.screenshot({ path: path.join(OUT, 'panel-open-desktop-1440.png'), fullPage: false });
     const deskNotes = (
-      (await dpage.locator('.dc-tyra-notes__list').innerText().catch(() => '')) || ''
+      (await dpage.locator('.dc-tyra-notes__list').first().innerText().catch(() => '')) || ''
     ).trim();
     metrics['desktop-1440'] = {
       ...(await dpage.evaluate(() => {

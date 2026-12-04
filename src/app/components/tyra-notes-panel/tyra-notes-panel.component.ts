@@ -62,6 +62,18 @@ import { TyraLineComponent } from '../tyra-line/tyra-line.component';
                           size="body"></dc-tyra-line>
           </li>
         </ul>
+        <section class="dc-tyra-notes__yir"
+                 *ngIf="tyra.yearInReview() as yir"
+                 aria-label="Year in Review">
+          <h3 class="dc-tyra-notes__yir-title">Year in Review · {{ yir.year }}</h3>
+          <ul class="dc-tyra-notes__yir-list">
+            <li *ngFor="let line of yir.lines">
+              <dc-tyra-line [text]="line.text"
+                            [iconUrl]="tyra.iconUrl()"
+                            size="body"></dc-tyra-line>
+            </li>
+          </ul>
+        </section>
       </div>
     </div>
   `,
@@ -169,6 +181,27 @@ import { TyraLineComponent } from '../tyra-line/tyra-line.component';
       gap: 0.75rem;
     }
     .dc-tyra-notes__list li {
+      margin: 0;
+    }
+    .dc-tyra-notes__yir {
+      margin-top: 0.85rem;
+      padding-top: 0.75rem;
+      border-top: 1px solid rgba(201, 162, 39, 0.28);
+    }
+    .dc-tyra-notes__yir-title {
+      margin: 0 0 0.55rem;
+      font: 600 0.92rem/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: #e4c04a;
+    }
+    .dc-tyra-notes__yir-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+    .dc-tyra-notes__yir-list li {
       margin: 0;
     }
     @media (min-width: 1025px) {

@@ -35,6 +35,10 @@ export abstract class PlayerSearchBreakdownMixin extends PlayerSearchFirstsMixin
   /** Apply the year-filtered lean rows that also drive the yearly bars. */
   onUnifiedYearView(view: UnifiedYearViewEvent): void {
     this.activityBreakdownRows = view.rows;
+    // Idea 10 must use all-years rows — never the “Showing {year}” slice.
+    if (view.year === 'all') {
+      this.tyraAllYearsBreakdownRows = view.rows;
+    }
     this.activityBreakdownGroups = this.activityBreakdownService.groupRowsByType(view.rows || []);
     // Do not overwrite dossier Active time — loadActivityBreakdown owns that total.
     // Time-story chart keeps its own "Time in activities" figure.
