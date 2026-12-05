@@ -577,6 +577,52 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     this.publishTyraNotesContext();
   }
 
+  /** Class playtime seconds for Tyra idea 6 (same source as the dossier header). */
+  get tyraClassSeconds(): { Hunter: number; Titan: number; Warlock: number } | null {
+    const scopedPlayers = this.timeStorySelectedPlayers || [];
+    const haveCharacters = scopedPlayers.some(
+      (pl: any) => (this.characters[this.getPlayerKey(pl)] || []).length > 0
+    );
+    if (!haveCharacters) return null;
+    const classSeconds = { Hunter: 0, Titan: 0, Warlock: 0 };
+    for (const pl of scopedPlayers) {
+      const game = (pl.game === 'D1' ? 'D1' : 'D2') as 'D1' | 'D2';
+      const chars = this.characters[this.getPlayerKey(pl)] || [];
+      for (const ch of chars) {
+        const type = Number(ch?.classType ?? ch?.characterBase?.classType);
+        const name = this.getClassName(type);
+        if (name !== 'Hunter' && name !== 'Titan' && name !== 'Warlock') continue;
+        classSeconds[name] += getCharacterMinutesPlayed(ch, game) * 60;
+      }
+    }
+    return classSeconds;
+  }
+
+  /**
+   * In-memory Played With partners only (idea 5). Empty when Played With was never
+   * opened this session — never creates a session or walks PGCR cache.
+   */
+  getTyraPlayedWithPartners(): Array<{
+    displayName: string;
+    activitiesTogether: number;
+    firstPlayedTogether?: string | null;
+  }> {
+    try {
+      const rows = this.fireteamStats?.getLastKnownPartners?.() || [];
+      return rows
+        .map((p: any) => ({
+          displayName: String(p?.displayName || '').trim(),
+          activitiesTogether: Number(p?.activitiesTogether) || 0,
+          firstPlayedTogether: p?.firstPlayedTogether
+            ? String(p.firstPlayedTogether).slice(0, 10)
+            : null,
+        }))
+        .filter((p: any) => !!p.displayName && p.activitiesTogether > 0);
+    } catch {
+      return [];
+    }
+  }
+
   /** Push dossier snapshot for Tyra’s Notes panel / inline lines (T1). */
   publishTyraNotesContext(): void {
     if (!this.tyra) return;
@@ -1570,6 +1616,13 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
             }
           : null;
         this.tyraInsightDayRollup = view.dayRollup || null;
+        // All-years rows for idea 10 (independent of the year filter UI).
+        try {
+          this.tyraAllYearsBreakdownRows =
+            this.timeStoryService.countRowsForYear(view.records || [], 'all', timeZone) || null;
+        } catch {
+          /* keep prior snapshot */
+        }
         this.tyraInsightPending = false;
       } else if (!this.breakdownActiveTimeSeconds) {
         this.breakdownActiveTimeSeconds = 0;
@@ -1577,6 +1630,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
         this.tyraInsightEras = null;
         this.tyraInsightYearBarsByGame = null;
         this.tyraInsightDayRollup = null;
+        this.tyraAllYearsBreakdownRows = null;
         this.tyraInsightPending = false;
       }
     } catch (err) {

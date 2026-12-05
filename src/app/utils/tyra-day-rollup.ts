@@ -24,12 +24,22 @@ export interface TyraBusiestMonth {
   monthCount: number;
 }
 
+/** Longest run of empty calendar days between two play days (return = first day back). */
+export interface TyraComebackGap {
+  game: 'D1' | 'D2';
+  /** Empty days away (exclusive of the last play day and the return day). */
+  days: number;
+  returnYmd: string;
+  lastPlayYmd: string;
+}
+
 export interface TyraGameDayRollup {
   game: 'D1' | 'D2';
   /** YYYY-MM-DD → seconds (social excluded). */
   daySeconds: Record<string, number>;
   longestStreak: TyraDayStreak | null;
   busiestMonth: TyraBusiestMonth | null;
+  longestGap: TyraComebackGap | null;
 }
 
 export interface TyraDayRollup {
@@ -38,7 +48,43 @@ export interface TyraDayRollup {
 }
 
 function emptyGame(game: 'D1' | 'D2'): TyraGameDayRollup {
-  return { game, daySeconds: {}, longestStreak: null, busiestMonth: null };
+  return { game, daySeconds: {}, longestStreak: null, busiestMonth: null, longestGap: null };
+}
+
+function calendarDaysBetween(
+  a: { year: number; month: number; day: number },
+  b: { year: number; month: number; day: number }
+): number {
+  const ms =
+    Date.UTC(b.year, b.month - 1, b.day) - Date.UTC(a.year, a.month - 1, a.day);
+  return Math.round(ms / 86_400_000);
+}
+
+export function longestGapForDays(
+  game: 'D1' | 'D2',
+  daySeconds: Record<string, number>
+): TyraComebackGap | null {
+  const keys = Object.keys(daySeconds)
+    .filter(k => (daySeconds[k] || 0) > 0)
+    .sort();
+  if (keys.length < 2) return null;
+  let best: TyraComebackGap | null = null;
+  let tie = false;
+  for (let i = 1; i < keys.length; i++) {
+    const prev = parseYmd(keys[i - 1]);
+    const curr = parseYmd(keys[i]);
+    if (!prev || !curr) continue;
+    const empty = calendarDaysBetween(prev, curr) - 1;
+    if (empty < 1) continue;
+    if (!best || empty > best.days) {
+      best = { game, days: empty, returnYmd: keys[i], lastPlayYmd: keys[i - 1] };
+      tie = false;
+    } else if (empty === best.days) {
+      tie = true;
+    }
+  }
+  if (tie || !best) return null;
+  return best;
 }
 
 function ymdKey(ymd: { year: number; month: number; day: number }): string {
@@ -58,7 +104,20 @@ function addDays(ymd: { year: number; month: number; day: number }, delta: numbe
   ).padStart(2, '0')}`;
 }
 
-function longestStreakForDays(
+/** Keep only days whose YYYY prefix matches `year`. */
+export function filterDaySecondsByYear(
+  daySeconds: Record<string, number>,
+  year: number
+): Record<string, number> {
+  const prefix = `${year}-`;
+  const out: Record<string, number> = {};
+  for (const [day, secs] of Object.entries(daySeconds || {})) {
+    if (day.startsWith(prefix) && (secs || 0) > 0) out[day] = secs;
+  }
+  return out;
+}
+
+export function longestStreakForDays(
   game: 'D1' | 'D2',
   daySeconds: Record<string, number>
 ): TyraDayStreak | null {
@@ -93,7 +152,7 @@ function longestStreakForDays(
   return best;
 }
 
-function busiestMonthForDays(
+export function busiestMonthForDays(
   game: 'D1' | 'D2',
   daySeconds: Record<string, number>
 ): TyraBusiestMonth | null {
@@ -152,6 +211,7 @@ export function buildTyraDayRollup(
   for (const game of ['D1', 'D2'] as const) {
     out[game].longestStreak = longestStreakForDays(game, out[game].daySeconds);
     out[game].busiestMonth = busiestMonthForDays(game, out[game].daySeconds);
+    out[game].longestGap = longestGapForDays(game, out[game].daySeconds);
   }
   return out;
 }

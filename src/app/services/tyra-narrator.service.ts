@@ -3,9 +3,11 @@ import { DestinyManifestService } from './destiny-manifest.service';
 import {
   selectTyraInlineLine,
   selectTyraPanelNotes,
+  selectYearInReviewForPanel,
   TyraDossierNotesContext,
   TyraNoteLine,
 } from '../utils/tyra-dossier-notes';
+import type { TyraYearInReviewCard } from '../utils/tyra-year-review';
 
 const STORAGE_KEY = 'dc-tyra-narrator';
 /** DestinyVendorDefinition — Farm Cryptarch (Tyra Karn). */
@@ -101,6 +103,12 @@ export class TyraNarratorService {
       ];
     }
     return selectTyraPanelNotes(this.notesContext());
+  }
+
+  /** Lean Year in Review card for the open notes panel (not a nav tab). */
+  yearInReview(): TyraYearInReviewCard | null {
+    if (!this.enabled()) return null;
+    return selectYearInReviewForPanel(this.notesContext());
   }
 
   inlineLine(): TyraNoteLine | null {

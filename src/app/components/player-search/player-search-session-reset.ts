@@ -40,6 +40,7 @@ export function resetSessionForPrimarySelect(c: any): void {
   };
   c.perPlatformStats = [];
   c.activityBreakdownRows = null;
+  c.tyraAllYearsBreakdownRows = null;
   c.activityBreakdownGroups = [];
   c.breakdownActiveTimeSeconds = 0;
   c.tyraInsightEras = null;

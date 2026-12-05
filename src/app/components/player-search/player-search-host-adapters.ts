@@ -768,6 +768,7 @@ export function build_asActivityBreakdownLoadHost(c: any) {
     },
     clearBreakdownRowsAndGroups: () => {
       c.activityBreakdownRows = null;
+      c.tyraAllYearsBreakdownRows = null;
       c.activityBreakdownGroups = [];
       // Keep breakdownActiveTimeSeconds until setActivityBreakdownGroups so
       // dossier Active/Orbit do not flash empty during background reloads.

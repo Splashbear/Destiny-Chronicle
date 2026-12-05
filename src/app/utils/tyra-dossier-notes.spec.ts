@@ -151,11 +151,12 @@ describe('selectTyraPanelNotes — insights batch 1', () => {
     );
   });
 
-  it('Firsts / Titles stay quiet (no restatement) when settled', () => {
+  it('Firsts stays quiet off-anniversary; Titles stay on line 33 (no earn dates)', () => {
     expect(
       selectTyraPanelNotes(
         base({
           tab: 'firsts',
+          dateKey: '2024-04-23',
           firsts: {
             d2Activity: 'The Arms Dealer',
             d2Date: '2017-09-06',
@@ -169,11 +170,47 @@ describe('selectTyraPanelNotes — insights batch 1', () => {
     expect(
       selectTyraPanelNotes(
         base({
+          tab: 'firsts',
+          dateKey: '2024-09-06',
+          insights: { viewedDateKey: '2024-09-06' },
+          firsts: {
+            d2Activity: 'The Arms Dealer',
+            d2Date: '2017-09-06',
+            d1Activity: null,
+            d1Date: null,
+          },
+        })
+      )[0].id
+    ).toBe(49);
+
+    expect(
+      selectTyraPanelNotes(
+        base({
           tab: 'titles',
           titles: { owned: 12 },
         })
       )[0].id
     ).toBe(33);
+  });
+
+  it('Breakdown can speak class split without a Time Story snapshot', () => {
+    const notes = selectTyraPanelNotes(
+      base({
+        tab: 'breakdown',
+        breakdown: { hoursLabel: '120h 5m', typesLabel: '14' },
+        insights: {
+          pending: false,
+          classSeconds: {
+            Hunter: (6156 * 3600) + (19 * 60),
+            Titan: (1566 * 3600) + (2 * 60),
+            Warlock: (579 * 3600) + (8 * 60),
+          },
+        },
+      })
+    );
+    expect(notes[0].id).toBe(45);
+    expect(notes[0].text).toContain('Hunter playtime');
+    expect(notes[0].text).not.toMatch(/on record in activities/i);
   });
 
   it('Breakdown never restates hours; speaks an insight or stays quiet', () => {

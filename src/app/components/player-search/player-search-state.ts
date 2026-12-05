@@ -7,6 +7,7 @@ import { BehaviorSubject, Subject } from 'rxjs';
 import { type ChartConfiguration, type ChartData, type ChartType } from 'chart.js';
 import { TextViewService } from '../../services/text-view.service';
 import { DecryptLandingService } from '../../services/decrypt-landing.service';
+import { FireteamStatsService } from '../../services/fireteam-stats.service';
 import { environment } from '../../../environments/environment';
 import { ACTIVITY_TYPE_OPTIONS, ActivityTypeOption } from '../../models/activity-types';
 import { ActivityHistory } from '../../models/activity-history.model';
@@ -174,6 +175,8 @@ export abstract class PlayerSearchState {
   protected archiveWatermarkRequested = false;
   readonly textView = inject(TextViewService);
   readonly decryptLanding = inject(DecryptLandingService);
+  /** In-memory Played With partners only — Tyra idea 5 never fetches. */
+  readonly fireteamStats = inject(FireteamStatsService);
   /** True while restoring players from the URL (landing must not show). */
   protected urlRestoreInFlight = false;
   /** Offer to load saved favorites without blocking a fresh search. */
@@ -241,6 +244,11 @@ export abstract class PlayerSearchState {
   showDateOverflow = false;
   /** Activity breakdown: counts per specific activity (e.g. per raid, per playlist). */
   activityBreakdownRows: ActivityCountRow[] | null = null;
+  /**
+   * All-years ActivityCountRow snapshot for Tyra idea 10.
+   * Kept separate so a “Showing {year}” UI slice never leaks into most-played / raid share.
+   */
+  tyraAllYearsBreakdownRows: ActivityCountRow[] | null = null;
   loadingActivityBreakdown = false;
   activityBreakdownGroups: { type: string; label: string; game?: 'D1' | 'D2'; rows: ActivityCountRow[] }[] = [];
   /** Unique-instance activity time from the last Breakdown load. */
