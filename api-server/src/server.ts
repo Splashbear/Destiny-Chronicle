@@ -20,7 +20,7 @@ import { loadPlayedWithConfig, PlayedWithService } from './services/played-with.
 import { SummaryStore } from './services/played-with-summary.store';
 import { PartnerNameRefresher } from './services/partner-name-refresh.service';
 import { installCors } from './http/cors';
-import { freeGiB, installApiGuard, serverStartedAt, SELF_CHECK_TOKEN } from './usage/usage';
+import { freeGiB, getPgcrLimiterStats, installApiGuard, serverStartedAt, SELF_CHECK_TOKEN } from './usage/usage';
 import { startMaintenance } from './usage/maintenance';
 import { installUsageAdminRoute } from './usage/usage-admin';
 import { D1CharacterStatusService } from './services/d1-character-status.service';
@@ -214,11 +214,17 @@ async function startServer(): Promise<void> {
 
   app.get('/health', (req: Request, res: Response) => {
     const dataRoot = config.compactIndexRoot || config.gapIndexRoot || config.leanActivitiesPath;
-    res.json({
-      status: 'ok',
+    const limiter = getPgcrLimiterStats();
+    const watermarkLoaded = watermarkService.getWatermark() !== null;
+    // Sustained limiter saturation must fail health so the existing watchdog restarts the process.
+    // Do not call /api/pgcr/watermark here — that route is heavy and would compete for slots.
+    const busy = !limiter.healthy;
+    const status = busy ? 'busy' : 'ok';
+    const body = {
+      status,
       timestamp: new Date().toISOString(),
       archive_available: archiveService.isAvailable(),
-      watermark_loaded: watermarkService.getWatermark() !== null,
+      watermark_loaded: watermarkLoaded,
       gap_lean_enabled: archiveService.isGapLeanEnabled(),
       gap_index_configured: !!archiveService.getGapIndexRoot(),
       data_root_readable: dataRoot ? fsExists(dataRoot) : false,
@@ -226,7 +232,19 @@ async function startServer(): Promise<void> {
       started_at: serverStartedAt(),
       version: '1.0.0',
       port: config.port,
-    });
+      inflight: limiter.inflight,
+      queued: limiter.queued,
+      oldest_age_ms: limiter.oldest_age_ms,
+      max_inflight: limiter.max_inflight,
+      max_queue: limiter.max_queue,
+      busy_503_count: limiter.busy_503_count,
+      saturated_for_ms: limiter.saturated_for_ms,
+    };
+    if (busy) {
+      res.status(503).json(body);
+      return;
+    }
+    res.json(body);
   });
 
   installUsageAdminRoute(app);
