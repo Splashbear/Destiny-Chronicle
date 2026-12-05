@@ -240,16 +240,28 @@ export class ArchiveService {
       } catch {
         /* */
       }
-      try {
+      const recreate = async () => {
         const { Database } = await import('duckdb-async');
         this.instanceDb = await Database.create(':memory:');
         const threads = Math.max(1, parseInt(process.env.PGCR_DUCKDB_THREADS || '8', 10) || 8);
         const memLimit = process.env.PGCR_DUCKDB_MEMORY || '8GB';
         await this.instanceDbAll(`SET threads=${threads}`);
         await this.instanceDbAll(`SET memory_limit='${memLimit.replace(/'/g, '')}'`);
+      };
+      try {
+        await recreate();
       } catch (error) {
-        logger.error('Failed to recreate instance DuckDB after interrupt', { error, reason });
+        logger.error('Failed to recreate instance DuckDB after interrupt; retrying once', { error, reason });
         this.instanceDb = null;
+        try {
+          await recreate();
+        } catch (retryError) {
+          logger.error('Instance DuckDB recreate retry failed; lookups will miss until next reset', {
+            error: retryError,
+            reason,
+          });
+          this.instanceDb = null;
+        }
       }
     })().finally(() => {
       this.instanceDbReset = null;

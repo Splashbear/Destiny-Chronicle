@@ -137,6 +137,87 @@ function coverageOf(body: unknown): { level?: string; source?: string; rows?: nu
   };
 }
 
+export type PgcrLimiterStats = {
+  inflight: number;
+  queued: number;
+  oldest_age_ms: number;
+  max_inflight: number;
+  max_queue: number;
+  busy_503_count: number;
+  saturated_for_ms: number;
+  healthy: boolean;
+};
+
+type LimiterWaiter = {
+  aborted: boolean;
+  start: () => void;
+};
+
+type LimiterRuntime = {
+  maxInflight: number;
+  maxQueue: number;
+  busyMaxMs: number;
+  inflight: number;
+  busy503Count: number;
+  waiters: LimiterWaiter[];
+  activeStartedAt: number[];
+  lastReleaseAt: number;
+  queueFullSince: number | null;
+  inflightStuckSince: number | null;
+};
+
+let limiterRuntime: LimiterRuntime | null = null;
+
+function syncSaturationMarkers(rt: LimiterRuntime, now: number): void {
+  if (rt.waiters.length >= rt.maxQueue) {
+    if (rt.queueFullSince == null) rt.queueFullSince = now;
+  } else {
+    rt.queueFullSince = null;
+  }
+  if (rt.inflight >= rt.maxInflight && now - rt.lastReleaseAt >= rt.busyMaxMs) {
+    if (rt.inflightStuckSince == null) rt.inflightStuckSince = now;
+  } else if (rt.inflight < rt.maxInflight) {
+    rt.inflightStuckSince = null;
+  }
+}
+
+/** Limiter snapshot for /health. Safe when the guard is not installed. */
+export function getPgcrLimiterStats(): PgcrLimiterStats {
+  const maxInflight = envInt('PGCR_MAX_INFLIGHT', 4);
+  const maxQueue = envInt('PGCR_MAX_QUEUE', 32);
+  const busyMaxMs = envInt('PGCR_HEALTH_BUSY_MAX_MS', 180000);
+  if (!limiterRuntime) {
+    return {
+      inflight: 0,
+      queued: 0,
+      oldest_age_ms: 0,
+      max_inflight: maxInflight,
+      max_queue: maxQueue,
+      busy_503_count: 0,
+      saturated_for_ms: 0,
+      healthy: true,
+    };
+  }
+  const rt = limiterRuntime;
+  const now = Date.now();
+  syncSaturationMarkers(rt, now);
+  const oldestStart = rt.activeStartedAt.length ? Math.min(...rt.activeStartedAt) : 0;
+  const queueFullFor = rt.queueFullSince != null ? now - rt.queueFullSince : 0;
+  const stuckFor = rt.inflightStuckSince != null ? now - rt.inflightStuckSince : 0;
+  const saturatedFor = Math.max(queueFullFor, stuckFor);
+  const healthy = saturatedFor < rt.busyMaxMs;
+  return {
+    inflight: rt.inflight,
+    queued: rt.waiters.length,
+    oldest_age_ms: oldestStart ? Math.max(0, now - oldestStart) : 0,
+    max_inflight: rt.maxInflight,
+    max_queue: rt.maxQueue,
+    busy_503_count: rt.busy503Count,
+    saturated_for_ms: saturatedFor,
+    healthy,
+  };
+}
+
 /**
  * Caps, in-memory rate limit, inflight queue, and usage JSONL.
  * Rate-limit keys stay in memory and are never written.
@@ -150,10 +231,33 @@ export function installApiGuard(app: Express): void {
   const ratePerMin = envInt('PGCR_RATE_PER_MIN', 240);
   const globalPerMin = envInt('PGCR_GLOBAL_RATE_PER_MIN', 3000);
   const timeoutMs = envInt('PGCR_REQUEST_TIMEOUT_MS', 120000);
+  const busyMaxMs = envInt('PGCR_HEALTH_BUSY_MAX_MS', 180000);
   const hits = new Map<string, number[]>();
   const globalHits: number[] = [];
-  let inflight = 0;
-  const waiters: Array<() => void> = [];
+  const waiters: LimiterWaiter[] = [];
+  const activeStartedAt: number[] = [];
+  const rt: LimiterRuntime = {
+    maxInflight,
+    maxQueue,
+    busyMaxMs,
+    inflight: 0,
+    busy503Count: 0,
+    waiters,
+    activeStartedAt,
+    lastReleaseAt: Date.now(),
+    queueFullSince: null,
+    inflightStuckSince: null,
+  };
+  limiterRuntime = rt;
+
+  const wakeNext = () => {
+    while (waiters.length) {
+      const nextWaiter = waiters.shift()!;
+      if (nextWaiter.aborted) continue;
+      nextWaiter.start();
+      return;
+    }
+  };
 
   app.use((req: Request, res: Response, next: NextFunction) => {
     if (req.path === '/health') return next();
@@ -183,7 +287,6 @@ export function installApiGuard(app: Express): void {
       if (Number.isFinite(span) && span > maxSpanDays) {
         return res.status(400).json({ error: `date span exceeds ${maxSpanDays} days` });
       }
-
     }
     const key = clientKey(req);
     const now = Date.now();
@@ -208,17 +311,61 @@ export function installApiGuard(app: Express): void {
       }
     }
 
-    const heavy = req.path.startsWith('/players') || req.path.startsWith('/pgcr') || req.path.startsWith('/api/pgcr');
+    const heavy =
+      req.path.startsWith('/players') || req.path.startsWith('/pgcr') || req.path.startsWith('/api/pgcr');
+
+    const logFinishUsage = () => {
+      const look = extractLookup(originalUrl, req.body);
+      const excluded = excludeMids();
+      const ownIds = look.membershipIds.filter((id) => excluded.has(id));
+      const mids = look.membershipIds.filter((id) => !excluded.has(id));
+      const self = selfCheck || (look.membershipIds.length > 0 && mids.length === 0);
+      const cov = coverageOf(res.locals.usageBody);
+      const game = (req.query?.game || req.body?.game || '') as string;
+      appendUsage({
+        ts_utc: new Date().toISOString(),
+        ts_et: etStamp(),
+        route: `${req.method} ${ownIds.reduce((p, id) => p.split(id).join(':excluded'), originalUrl.split('?')[0])}`,
+        game: game || null,
+        membership_ids: mids,
+        excluded_ids: ownIds.length,
+        instance_id: look.instanceId,
+        status: res.statusCode,
+        ms: Date.now() - started,
+        rows: cov.rows ?? null,
+        coverage_level: cov.level ?? null,
+        coverage_source: cov.source ?? null,
+        source: clientSource(req.headers['x-dc-client']),
+        self,
+      });
+    };
+
     const run = () => {
-      inflight += 1;
+      rt.inflight += 1;
+      const startedAt = Date.now();
+      activeStartedAt.push(startedAt);
       let released = false;
+      let hardTimer: ReturnType<typeof setTimeout> | undefined;
       const release = () => {
         if (released) return;
         released = true;
-        inflight -= 1;
-        const wake = waiters.shift();
-        if (wake) wake();
+        if (hardTimer) clearTimeout(hardTimer);
+        rt.inflight = Math.max(0, rt.inflight - 1);
+        const idx = activeStartedAt.indexOf(startedAt);
+        if (idx >= 0) activeStartedAt.splice(idx, 1);
+        rt.lastReleaseAt = Date.now();
+        syncSaturationMarkers(rt, rt.lastReleaseAt);
+        wakeNext();
       };
+
+      hardTimer = setTimeout(() => {
+        if (!res.headersSent) {
+          res.setHeader('Retry-After', '2');
+          res.status(503).json({ error: 'Request timed out' });
+        }
+        release();
+      }, timeoutMs);
+      // Keep socket timeout as a backup; hard timer above always fires.
       res.setTimeout(timeoutMs, () => {
         if (!res.headersSent) {
           res.setHeader('Retry-After', '2');
@@ -228,41 +375,68 @@ export function installApiGuard(app: Express): void {
       });
       res.on('finish', () => {
         release();
-        const look = extractLookup(originalUrl, req.body);
-        const excluded = excludeMids();
-        const ownIds = look.membershipIds.filter((id) => excluded.has(id));
-        const mids = look.membershipIds.filter((id) => !excluded.has(id));
-        const self = selfCheck || (look.membershipIds.length > 0 && mids.length === 0);
-        const cov = coverageOf(res.locals.usageBody);
-        const game = (req.query?.game || req.body?.game || '') as string;
-        appendUsage({
-          ts_utc: new Date().toISOString(),
-          ts_et: etStamp(),
-          route: `${req.method} ${ownIds.reduce((p, id) => p.split(id).join(':excluded'), originalUrl.split('?')[0])}`,
-          game: game || null,
-          membership_ids: mids,
-          excluded_ids: ownIds.length,
-          instance_id: look.instanceId,
-          status: res.statusCode,
-          ms: Date.now() - started,
-          rows: cov.rows ?? null,
-          coverage_level: cov.level ?? null,
-          coverage_source: cov.source ?? null,
-          source: clientSource(req.headers['x-dc-client']),
-          self,
-        });
+        logFinishUsage();
       });
-      res.on('close', release);
+      const onAbortOrClose = () => release();
+      req.on('aborted', onAbortOrClose);
+      res.on('close', onAbortOrClose);
       next();
     };
 
     if (!heavy) return run();
-    if (inflight < maxInflight) return run();
+    if (rt.inflight < maxInflight) return run();
     if (waiters.length >= maxQueue) {
+      rt.busy503Count += 1;
+      syncSaturationMarkers(rt, Date.now());
       res.setHeader('Retry-After', '2');
-      return res.status(503).json({ error: 'Server busy' });
+      const status = 503;
+      res.status(status).json({ error: 'Server busy' });
+      const look = extractLookup(originalUrl, req.body);
+      let routePath = originalUrl.split('?')[0];
+      for (const id of look.membershipIds) routePath = routePath.split(id).join(':id');
+      appendUsage({
+        ts_utc: new Date().toISOString(),
+        ts_et: etStamp(),
+        route: `${req.method} ${routePath}`,
+        game: ((req.query?.game || req.body?.game || '') as string) || null,
+        membership_ids: [],
+        excluded_ids: 0,
+        instance_id: look.instanceId,
+        status,
+        ms: Date.now() - started,
+        rows: null,
+        coverage_level: null,
+        coverage_source: null,
+        source: clientSource(req.headers['x-dc-client']),
+        self: selfCheck,
+        inflight: rt.inflight,
+        queued: waiters.length,
+      });
+      return;
     }
-    waiters.push(run);
+
+    const waiter: LimiterWaiter = {
+      aborted: false,
+      start: () => {
+        if (waiter.aborted) {
+          wakeNext();
+          return;
+        }
+        run();
+      },
+    };
+    const dropQueued = () => {
+      if (waiter.aborted) return;
+      waiter.aborted = true;
+      const i = waiters.indexOf(waiter);
+      if (i >= 0) waiters.splice(i, 1);
+      syncSaturationMarkers(rt, Date.now());
+    };
+    // Attach before the request can finish waiting so a disconnect never wakes into inflight.
+    req.on('aborted', dropQueued);
+    res.on('close', dropQueued);
+    waiters.push(waiter);
+    syncSaturationMarkers(rt, Date.now());
   });
 }
 
