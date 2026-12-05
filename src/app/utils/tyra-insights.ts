@@ -136,6 +136,32 @@ function formatYmdShort(ymd: string): string {
   return `${monthName(Number(m[2]))} ${Number(m[3])}, ${m[1]}`;
 }
 
+/** Drop a leading "The " so "The {activity}" does not become "The The …". */
+export function stripLeadingThe(name: string): string {
+  return String(name || '').replace(/^The\s+/i, '').trim() || String(name || '').trim();
+}
+
+/** Top group by seconds on a year bar (skips unknown/other). */
+export function topGroupOnYearBar(
+  bar: TimeStoryYearBar | null | undefined
+): { group: string; label: string; seconds: number } | null {
+  if (!bar?.groups?.length) return null;
+  let best: { group: string; label: string; seconds: number } | null = null;
+  let tie = false;
+  for (const g of bar.groups) {
+    if (!g || g.group === 'unknown' || g.group === 'other') continue;
+    const secs = Number(g.seconds) || 0;
+    if (secs <= 0) continue;
+    if (!best || secs > best.seconds) {
+      best = { group: g.group, label: groupLabel(g.group), seconds: secs };
+      tie = false;
+    } else if (secs === best.seconds) {
+      tie = true;
+    }
+  }
+  return tie ? null : best;
+}
+
 function filled(lineId: number, vars: Record<string, string | number | null | undefined>): string | null {
   const def = tyraLineById(lineId);
   if (!def) return null;
@@ -189,18 +215,76 @@ export function selectThenVsNowEraInsight(eras: TimeStoryEraItem[] | null | unde
   return null;
 }
 
-/** Idea 2 — mode-mix shift year to year (per game). */
+/**
+ * Last fully complete calendar year as of `asOf`.
+ * The current calendar year is always incomplete for year-pair facts.
+ */
+export function lastCompleteCalendarYear(asOf: Date = new Date()): number {
+  return asOf.getFullYear() - 1;
+}
+
+/** Eligible year bars at or below the last complete calendar year. */
+export function completeYearBars(
+  years: TimeStoryYearBar[] | null | undefined,
+  asOf: Date = new Date()
+): TimeStoryYearBar[] {
+  const maxYear = lastCompleteCalendarYear(asOf);
+  return (years || [])
+    .filter(y => y.year <= maxYear && y.seconds >= FLOOR_YEAR_SECONDS)
+    .slice()
+    .sort((a, b) => a.year - b.year);
+}
+
+/**
+ * Mode-mix for an exact complete-year pair (e.g. 2024 → 2025).
+ * Returns null when either year is missing, below the hour floor, or is the incomplete current year.
+ */
+export function selectModeMixBetweenYears(
+  yearBarsByGame: TyraInsightSources['yearBarsByGame'],
+  yearA: number,
+  yearB: number,
+  asOf: Date = new Date()
+): TyraInsightLine | null {
+  if (!yearBarsByGame) return null;
+  const maxComplete = lastCompleteCalendarYear(asOf);
+  if (yearA > maxComplete || yearB > maxComplete) return null;
+  if (yearA >= yearB) return null;
+  for (const game of ['D2', 'D1'] as const) {
+    const years = completeYearBars(yearBarsByGame[game]?.years, asOf);
+    const a = years.find(y => y.year === yearA);
+    const b = years.find(y => y.year === yearB);
+    if (!a || !b) continue;
+    const hit = bestGroupShift(a, b);
+    if (!hit) continue;
+    const text = filled(38, {
+      game,
+      yearA: a.year,
+      yearB: b.year,
+      group: hit.label,
+      pctA: `${hit.pctA}%`,
+      pctB: `${hit.pctB}%`,
+    });
+    if (!text) continue;
+    return {
+      factId: `mode-mix:${game}:${a.year}:${b.year}:${hit.group}`,
+      lineId: 38,
+      rarity: 'uncommon',
+      text,
+    };
+  }
+  return null;
+}
+
+/** Idea 2 — mode-mix shift year to year (per game). Complete years only. */
 export function selectModeMixShiftInsight(
-  yearBarsByGame: TyraInsightSources['yearBarsByGame']
+  yearBarsByGame: TyraInsightSources['yearBarsByGame'],
+  asOf: Date = new Date()
 ): TyraInsightLine | null {
   if (!yearBarsByGame) return null;
   for (const game of ['D2', 'D1'] as const) {
-    const years = (yearBarsByGame[game]?.years || [])
-      .filter(y => y.seconds >= FLOOR_YEAR_SECONDS)
-      .slice()
-      .sort((a, b) => a.year - b.year);
+    const years = completeYearBars(yearBarsByGame[game]?.years, asOf);
     if (years.length < 2) continue;
-    // Prefer newest vs previous eligible year.
+    // Newest complete vs previous complete — never the incomplete current year.
     const yearB = years[years.length - 1];
     const yearA = years[years.length - 2];
     const hit = bestGroupShift(yearA, yearB);
@@ -224,7 +308,7 @@ export function selectModeMixShiftInsight(
   return null;
 }
 
-function bestGroupShift(
+export function bestGroupShift(
   yearA: TimeStoryYearBar,
   yearB: TimeStoryYearBar
 ): { group: string; label: string; pctA: number; pctB: number } | null {
@@ -367,7 +451,8 @@ export function selectEraLeadStreakInsight(eras: TimeStoryEraItem[] | null | und
     if (!streakName || streak < 2) continue;
     if (current.activityName === streakName) continue;
     const text = filled(41, {
-      activity: streakName,
+      // Template is "The {activity} led…" — strip a leading The to avoid "The The …".
+      activity: stripLeadingThe(streakName),
       streakCount: streak,
       streakWord: streak === 1 ? 'era' : 'eras',
       currentEra: current.eraName,

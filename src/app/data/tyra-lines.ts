@@ -180,6 +180,7 @@ export const TYRA_LINES: readonly TyraLineDef[] = [
   {
     id: 41,
     slot: 'tab-breakdown',
+    // {activity} is the bare name — drop a leading "The " in the filler when present.
     template:
       'The {activity} led {streakCount} {streakWord} in a row. In {currentEra}, {newLeader} has taken the lead at {hours}.',
   },
@@ -240,6 +241,26 @@ export const TYRA_LINES: readonly TyraLineDef[] = [
     id: 51,
     slot: 'tab-played-with',
     template: 'In Destiny 2, the first game on file with {name} was {date}.',
+  },
+
+  // Year in Review (year-scoped; never the incomplete current calendar year)
+  {
+    id: 52,
+    slot: 'tab-breakdown',
+    template:
+      'In {year}, {group} led your time in activities in Destiny {gameNum}. Now, {activity} leads the current era.',
+  },
+  {
+    id: 53,
+    slot: 'tab-breakdown',
+    template:
+      'In {year}, your longest stretch of daily play in Destiny {gameNum} was {n} days ({start} to {end}).',
+  },
+  {
+    id: 54,
+    slot: 'tab-breakdown',
+    template:
+      'In {year}, your busiest month in Destiny {gameNum} was {month}: {hours} in activities.',
   },
 
   // Buttons & misc

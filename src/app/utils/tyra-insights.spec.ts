@@ -17,6 +17,7 @@ import {
   selectThisDateRankInsight,
   selectThisDateThenVsNowInsight,
   selectTopFireteammateInsight,
+  stripLeadingThe,
   type TyraTodayYearSlice,
 } from './tyra-insights';
 import { buildTyraDayRollup } from './tyra-day-rollup';
@@ -25,7 +26,12 @@ import type { TimeStoryYearBar } from './time-story-by-year';
 import { formatSelectedDateLabel } from './format-selected-date-label';
 import { buildTodayYearSlices } from './build-tyra-notes-context';
 import { ratioTimesPhrase } from './format-duration';
-import { assembleYearInReviewCard } from './tyra-year-review';
+import {
+  assembleYearInReviewCard,
+  selectYearReviewFavoriteVsNowLines,
+  selectYearReviewModeMixLines,
+  selectYearReviewStreakLines,
+} from './tyra-year-review';
 
 const HOUR = 3600;
 
@@ -98,45 +104,111 @@ describe('tyra insights — idea 2 mode-mix shift', () => {
   }
 
   it('fires when share moves ≥10pp between eligible years', () => {
-    const line = selectModeMixShiftInsight({
-      D2: {
-        years: [
-          bar(2024, 40 * HOUR, [
-            { group: 'raids', seconds: 8 * HOUR },
-            { group: 'crucible', seconds: 32 * HOUR },
-          ]),
-          bar(2025, 40 * HOUR, [
-            { group: 'raids', seconds: 28 * HOUR },
-            { group: 'crucible', seconds: 12 * HOUR },
-          ]),
-        ],
+    const asOf = new Date(2026, 5, 15); // mid-2026 → 2025 is last complete
+    const line = selectModeMixShiftInsight(
+      {
+        D2: {
+          years: [
+            bar(2024, 40 * HOUR, [
+              { group: 'raids', seconds: 8 * HOUR },
+              { group: 'crucible', seconds: 32 * HOUR },
+            ]),
+            bar(2025, 40 * HOUR, [
+              { group: 'raids', seconds: 28 * HOUR },
+              { group: 'crucible', seconds: 12 * HOUR },
+            ]),
+          ],
+        },
       },
-    });
+      asOf
+    );
     expect(line?.lineId).toBe(38);
     expect(line?.text).toMatch(/Raids/);
     expect(line?.text).toContain('(D2)');
+    expect(line?.text).toContain('2024');
+    expect(line?.text).toContain('2025');
+    expect(line?.text).not.toContain('2026');
+  });
+
+  it('never pairs the incomplete current year against the previous', () => {
+    const asOf = new Date(2026, 11, 4);
+    // 2024≈2025 shares (no ≥10pp shift); 2026 would be a huge shift if wrongly paired.
+    const line = selectModeMixShiftInsight(
+      {
+        D2: {
+          years: [
+            bar(2024, 40 * HOUR, [
+              { group: 'raids', seconds: 20 * HOUR },
+              { group: 'crucible', seconds: 20 * HOUR },
+            ]),
+            bar(2025, 40 * HOUR, [
+              { group: 'raids', seconds: 21 * HOUR },
+              { group: 'crucible', seconds: 19 * HOUR },
+            ]),
+            bar(2026, 40 * HOUR, [
+              { group: 'raids', seconds: 35 * HOUR },
+              { group: 'crucible', seconds: 5 * HOUR },
+            ]),
+          ],
+        },
+      },
+      asOf
+    );
+    expect(line).toBeNull();
+    const withShift = selectModeMixShiftInsight(
+      {
+        D2: {
+          years: [
+            bar(2024, 40 * HOUR, [
+              { group: 'raids', seconds: 8 * HOUR },
+              { group: 'crucible', seconds: 32 * HOUR },
+            ]),
+            bar(2025, 40 * HOUR, [
+              { group: 'raids', seconds: 28 * HOUR },
+              { group: 'crucible', seconds: 12 * HOUR },
+            ]),
+            bar(2026, 80 * HOUR, [
+              { group: 'raids', seconds: 70 * HOUR },
+              { group: 'crucible', seconds: 10 * HOUR },
+            ]),
+          ],
+        },
+      },
+      asOf
+    );
+    expect(withShift?.text).toContain('2024');
+    expect(withShift?.text).toContain('2025');
+    expect(withShift?.text).not.toMatch(/2026/);
+    expect(withShift?.factId).not.toContain(':2026:');
   });
 
   it('stays silent below 20h floor or without a real shift', () => {
+    const asOf = new Date(2026, 5, 15);
     expect(
-      selectModeMixShiftInsight({
-        D2: {
-          years: [
-            bar(2024, 10 * HOUR, [{ group: 'raids', seconds: 10 * HOUR }]),
-            bar(2025, 10 * HOUR, [{ group: 'raids', seconds: 10 * HOUR }]),
-          ],
+      selectModeMixShiftInsight(
+        {
+          D2: {
+            years: [
+              bar(2024, 10 * HOUR, [{ group: 'raids', seconds: 10 * HOUR }]),
+              bar(2025, 10 * HOUR, [{ group: 'raids', seconds: 10 * HOUR }]),
+            ],
+          },
         },
-      })
+        asOf
+      )
     ).toBeNull();
     expect(
-      selectModeMixShiftInsight({
-        D2: {
-          years: [
-            bar(2024, 40 * HOUR, [{ group: 'raids', seconds: 20 * HOUR }]),
-            bar(2025, 40 * HOUR, [{ group: 'raids', seconds: 21 * HOUR }]),
-          ],
+      selectModeMixShiftInsight(
+        {
+          D2: {
+            years: [
+              bar(2024, 40 * HOUR, [{ group: 'raids', seconds: 20 * HOUR }]),
+              bar(2025, 40 * HOUR, [{ group: 'raids', seconds: 21 * HOUR }]),
+            ],
+          },
         },
-      })
+        asOf
+      )
     ).toBeNull();
   });
 });
@@ -254,8 +326,11 @@ describe('tyra insights — idea 4 era records', () => {
     const line = selectEraLeadStreakInsight(eras);
     expect(line?.lineId).toBe(41);
     expect(line?.text).toContain('Desert Perpetual');
+    expect(line?.text).not.toMatch(/The The /);
+    expect(line?.text).toMatch(/^The Desert Perpetual led/);
     expect(line?.text).toContain('Equilibrium');
     expect(line?.text).toContain('3');
+    expect(stripLeadingThe('The Desert Perpetual')).toBe('Desert Perpetual');
   });
 
   it('fires largest unmatched era record', () => {
@@ -562,33 +637,185 @@ describe('tyra insights batch 2 — Firsts anniversary + fireteammate', () => {
 });
 
 describe('tyra insights batch 2 — Year in Review assembly', () => {
-  it('assembles eligible lines and omits fireteammate', () => {
-    const card = assembleYearInReviewCard({
-      pending: false,
-      historyComplete: true,
-      eras: [
-        era({ eraName: 'Monument of Triumph', activityName: 'Equilibrium', seconds: 31 * HOUR }),
-        era({ eraName: 'The Final Shape', activityName: 'The Pale Heart', seconds: 20 * HOUR }),
-        era({ eraName: 'Red War', activityName: 'European Dead Zone', seconds: 52 * HOUR }),
-      ],
-      breakdownRows: [
-        { game: 'D2', mode: 4, baseName: 'Last Wish', timeSeconds: 80 * HOUR },
-        { game: 'D2', mode: 82, baseName: 'Duality', timeSeconds: 25 * HOUR },
-        { game: 'D2', mode: 3, baseName: 'Strike', timeSeconds: 22 * HOUR },
-      ],
-      playedWithPartners: [
-        { displayName: 'Ally', activitiesTogether: 99 },
-        { displayName: 'Backup', activitiesTogether: 10 },
-      ],
-    });
+  const asOf = new Date(2026, 5, 15);
+
+  function bar(
+    year: number,
+    seconds: number,
+    groups: Array<{ group: string; seconds: number }>
+  ): TimeStoryYearBar {
+    return {
+      year,
+      seconds,
+      games: 10,
+      groups: groups.map(g => ({ group: g.group, seconds: g.seconds, games: 5 })),
+    };
+  }
+
+  function daysIn2025(): Array<{
+    period: string;
+    game: 'D1' | 'D2';
+    mode: number;
+    referenceId: string;
+    seconds: number;
+  }> {
+    const rows: Array<{
+      period: string;
+      game: 'D1' | 'D2';
+      mode: number;
+      referenceId: string;
+      seconds: number;
+    }> = [];
+    // Three months of play + an 8-day streak in May.
+    for (const [m, dMax, secs] of [
+      [1, 3, 8 * HOUR],
+      [3, 2, 5 * HOUR],
+      [5, 8, 2 * HOUR],
+    ] as const) {
+      for (let d = 1; d <= dMax; d++) {
+        rows.push({
+          period: `2025-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}T12:00:00Z`,
+          game: 'D2',
+          mode: 4,
+          referenceId: '1',
+          seconds: secs,
+        });
+      }
+    }
+    // Career-wide streak in 2019 must not appear in YIR.
+    for (let d = 1; d <= 20; d++) {
+      rows.push({
+        period: `2019-10-${String(d).padStart(2, '0')}T12:00:00Z`,
+        game: 'D2',
+        mode: 4,
+        referenceId: '1',
+        seconds: HOUR,
+      });
+    }
+    return rows;
+  }
+
+  it('assembles only 2025-scoped lines (2024 ok as mode-mix compare); never 2026 or career eras', () => {
+    const rollup = buildTyraDayRollup(daysIn2025(), 'UTC');
+    const card = assembleYearInReviewCard(
+      {
+        pending: false,
+        historyComplete: true,
+        eras: [
+          era({ eraName: 'Monument of Triumph', activityName: 'Equilibrium', seconds: 31 * HOUR }),
+          era({ eraName: 'The Final Shape', activityName: 'The Pale Heart', seconds: 20 * HOUR }),
+        ],
+        yearBarsByGame: {
+          D2: {
+            years: [
+              bar(2024, 40 * HOUR, [
+                { group: 'raids', seconds: 8 * HOUR },
+                { group: 'crucible', seconds: 32 * HOUR },
+              ]),
+              bar(2025, 40 * HOUR, [
+                { group: 'raids', seconds: 28 * HOUR },
+                { group: 'crucible', seconds: 12 * HOUR },
+              ]),
+              bar(2026, 80 * HOUR, [
+                { group: 'raids', seconds: 70 * HOUR },
+                { group: 'strikes', seconds: 10 * HOUR },
+              ]),
+            ],
+          },
+        },
+        dayRollup: rollup,
+        playedWithPartners: [
+          { displayName: 'Ally', activitiesTogether: 99 },
+          { displayName: 'Backup', activitiesTogether: 10 },
+        ],
+      },
+      2025,
+      asOf
+    );
     expect(card?.year).toBe(2025);
     expect(card!.lines.length).toBeGreaterThanOrEqual(1);
     expect(card!.lines.length).toBeLessThanOrEqual(6);
     expect(card!.lines.every(l => l.lineId !== 50 && l.lineId !== 51)).toBe(true);
+    for (const line of card!.lines) {
+      expect(line.text).not.toMatch(/2026/);
+      expect(line.text).not.toMatch(/on file is \d+ days/i); // career streak wording
+      expect(line.text).not.toMatch(/largest single-era record/i);
+      expect(line.text).not.toMatch(/led \d+ eras? in a row/i);
+      const about2025 = line.text.includes('2025');
+      const about2024 = line.text.includes('2024');
+      expect(about2025 || about2024).toBe(true);
+      if (about2024 && !about2025) {
+        expect(line.lineId).toBe(38); // mode-mix prior year only
+      }
+    }
+    // D1/D2 stay labeled separately when both appear.
+    const games = card!.lines.map(l => {
+      if (/\(D2\)/.test(l.text) || /Destiny 2/.test(l.text)) return 'D2';
+      if (/\(D1\)/.test(l.text) || /Destiny 1/.test(l.text)) return 'D1';
+      return null;
+    });
+    expect(games.every(g => g === 'D2' || g === 'D1' || g === null)).toBe(true);
   });
 
-  it('returns null while pending or with an empty pool', () => {
+  it('mode-mix / favorite / streak helpers stay year-scoped and skip 2026', () => {
+    const mix = selectYearReviewModeMixLines(
+      {
+        D2: {
+          years: [
+            bar(2024, 40 * HOUR, [
+              { group: 'raids', seconds: 8 * HOUR },
+              { group: 'crucible', seconds: 32 * HOUR },
+            ]),
+            bar(2025, 40 * HOUR, [
+              { group: 'raids', seconds: 28 * HOUR },
+              { group: 'crucible', seconds: 12 * HOUR },
+            ]),
+            bar(2026, 80 * HOUR, [{ group: 'raids', seconds: 80 * HOUR }]),
+          ],
+        },
+      },
+      2025,
+      asOf
+    );
+    expect(mix.length).toBe(1);
+    expect(mix[0].text).toContain('2024');
+    expect(mix[0].text).toContain('2025');
+    expect(mix[0].text).not.toContain('2026');
+
+    const fav = selectYearReviewFavoriteVsNowLines(
+      {
+        D2: {
+          years: [
+            bar(2025, 40 * HOUR, [
+              { group: 'raids', seconds: 30 * HOUR },
+              { group: 'crucible', seconds: 10 * HOUR },
+            ]),
+          ],
+        },
+      },
+      [era({ eraName: 'Monument of Triumph', activityName: 'Equilibrium', seconds: 31 * HOUR })],
+      2025,
+      asOf
+    );
+    expect(fav[0]?.text).toContain('2025');
+    expect(fav[0]?.text).toContain('Equilibrium');
+    expect(fav[0]?.text).not.toContain('2026');
+
+    const streak = selectYearReviewStreakLines(
+      buildTyraDayRollup(daysIn2025(), 'UTC'),
+      2025,
+      asOf
+    );
+    expect(streak.some(l => l.text.includes('2025'))).toBe(true);
+    expect(streak.every(l => !l.text.includes('2019'))).toBe(true);
+    expect(streak.every(l => !l.text.includes('2026'))).toBe(true);
+  });
+
+  it('returns null while pending, empty, or when review year is still incomplete', () => {
     expect(assembleYearInReviewCard({ pending: true })).toBeNull();
     expect(assembleYearInReviewCard({ pending: false })).toBeNull();
+    expect(
+      assembleYearInReviewCard({ pending: false, yearBarsByGame: { D2: { years: [] } } }, 2026, asOf)
+    ).toBeNull();
   });
 });
