@@ -235,46 +235,6 @@ export function completeYearBars(
     .sort((a, b) => a.year - b.year);
 }
 
-/**
- * Mode-mix for an exact complete-year pair (e.g. 2024 → 2025).
- * Returns null when either year is missing, below the hour floor, or is the incomplete current year.
- */
-export function selectModeMixBetweenYears(
-  yearBarsByGame: TyraInsightSources['yearBarsByGame'],
-  yearA: number,
-  yearB: number,
-  asOf: Date = new Date()
-): TyraInsightLine | null {
-  if (!yearBarsByGame) return null;
-  const maxComplete = lastCompleteCalendarYear(asOf);
-  if (yearA > maxComplete || yearB > maxComplete) return null;
-  if (yearA >= yearB) return null;
-  for (const game of ['D2', 'D1'] as const) {
-    const years = completeYearBars(yearBarsByGame[game]?.years, asOf);
-    const a = years.find(y => y.year === yearA);
-    const b = years.find(y => y.year === yearB);
-    if (!a || !b) continue;
-    const hit = bestGroupShift(a, b);
-    if (!hit) continue;
-    const text = filled(38, {
-      game,
-      yearA: a.year,
-      yearB: b.year,
-      group: hit.label,
-      pctA: `${hit.pctA}%`,
-      pctB: `${hit.pctB}%`,
-    });
-    if (!text) continue;
-    return {
-      factId: `mode-mix:${game}:${a.year}:${b.year}:${hit.group}`,
-      lineId: 38,
-      rarity: 'uncommon',
-      text,
-    };
-  }
-  return null;
-}
-
 /** Idea 2 — mode-mix shift year to year (per game). Complete years only. */
 export function selectModeMixShiftInsight(
   yearBarsByGame: TyraInsightSources['yearBarsByGame'],
@@ -622,6 +582,7 @@ export function selectComebackInsight(
   const text = filled(46, {
     n: best.days,
     returnDate: formatYmdShort(best.returnYmd),
+    game: best.game,
   });
   if (!text) return null;
   return {

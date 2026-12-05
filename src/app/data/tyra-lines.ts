@@ -212,7 +212,7 @@ export const TYRA_LINES: readonly TyraLineDef[] = [
   {
     id: 46,
     slot: 'tab-breakdown',
-    template: 'After {n} days away, the records resume on {returnDate}.',
+    template: 'After {n} days away, the records resume on {returnDate}. ({game})',
   },
   {
     id: 47,

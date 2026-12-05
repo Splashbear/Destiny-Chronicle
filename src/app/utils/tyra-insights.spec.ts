@@ -28,10 +28,14 @@ import { buildTodayYearSlices } from './build-tyra-notes-context';
 import { ratioTimesPhrase } from './format-duration';
 import {
   assembleYearInReviewCard,
+  pickYearReviewLines,
   selectYearReviewFavoriteVsNowLines,
   selectYearReviewModeMixLines,
   selectYearReviewStreakLines,
+  selectYearReviewSurpriseLines,
+  yearReviewGameOfLine,
 } from './tyra-year-review';
+import type { TyraInsightLine } from './tyra-insights';
 
 const HOUR = 3600;
 
@@ -503,6 +507,7 @@ describe('tyra insights batch 2 — idea 8 comeback', () => {
     expect(line?.lineId).toBe(46);
     expect(line?.text).toMatch(/After \d+ days away/);
     expect(line?.text).toContain('records resume');
+    expect(line?.text).toContain('(D2)');
   });
 
   it('stays silent when history is incomplete, gap <30, or D1/D2 gap lengths tie', () => {
@@ -809,6 +814,85 @@ describe('tyra insights batch 2 — Year in Review assembly', () => {
     expect(streak.some(l => l.text.includes('2025'))).toBe(true);
     expect(streak.every(l => !l.text.includes('2019'))).toBe(true);
     expect(streak.every(l => !l.text.includes('2026'))).toBe(true);
+  });
+
+  it('reserves at least one slot per game when D2 would otherwise fill the cap', () => {
+    const d2Heavy: TyraInsightLine[] = [
+      {
+        factId: 'yir-busy:D2:2025-5',
+        lineId: 54,
+        rarity: 'uncommon',
+        text: 'In 2025, your busiest month in Destiny 2 was May: 40h in activities.',
+      },
+      {
+        factId: 'yir-mode-mix:D2:2024:2025:raids',
+        lineId: 38,
+        rarity: 'uncommon',
+        text: 'In 2024, Raids was 20% of your time in activities. In 2025 it is 70%. (D2)',
+      },
+      {
+        factId: 'yir-fav:D2:2025:raids',
+        lineId: 52,
+        rarity: 'uncommon',
+        text: 'In 2025, Raids led your time in activities in Destiny 2. Now, Equilibrium leads the current era.',
+      },
+      {
+        factId: 'yir-streak:D2:2025-05-01:2025-05-10',
+        lineId: 53,
+        rarity: 'rare',
+        text: 'In 2025, your longest stretch of daily play in Destiny 2 was 10 days (May 1, 2025 to May 10, 2025).',
+      },
+      {
+        factId: 'yir-comeback:D2:40:2025-06-01',
+        lineId: 46,
+        rarity: 'rare',
+        text: 'After 40 days away, the records resume on June 1, 2025. (D2)',
+      },
+      {
+        factId: 'yir-busy:D2:2025-1',
+        lineId: 54,
+        rarity: 'uncommon',
+        text: 'In 2025, your busiest month in Destiny 2 was January: 12h in activities.',
+      },
+      {
+        factId: 'yir-streak:D1:2025-02-01:2025-02-08',
+        lineId: 53,
+        rarity: 'rare',
+        text: 'In 2025, your longest stretch of daily play in Destiny 1 was 8 days (February 1, 2025 to February 8, 2025).',
+      },
+      {
+        factId: 'yir-comeback:D1:35:2025-03-01',
+        lineId: 46,
+        rarity: 'rare',
+        text: 'After 35 days away, the records resume on March 1, 2025. (D1)',
+      },
+    ];
+    const picked = pickYearReviewLines(d2Heavy, 2025, asOf, 6);
+    expect(picked.length).toBe(6);
+    const games = new Set(picked.map(yearReviewGameOfLine));
+    expect(games.has('D2')).toBe(true);
+    expect(games.has('D1')).toBe(true);
+    // D1 and D2 comebacks must not read identically.
+    const comebacks = picked.filter(l => l.lineId === 46);
+    if (comebacks.length >= 2) {
+      expect(comebacks[0].text).not.toBe(comebacks[1].text);
+      expect(comebacks.some(l => l.text.includes('(D1)'))).toBe(true);
+      expect(comebacks.some(l => l.text.includes('(D2)'))).toBe(true);
+    }
+  });
+
+  it('YIR comeback lines name the game', () => {
+    const rows = [
+      { period: '2024-01-01T12:00:00Z', game: 'D1' as const, mode: 4, referenceId: '1', seconds: 3600 },
+      { period: '2025-03-01T12:00:00Z', game: 'D1' as const, mode: 4, referenceId: '1', seconds: 3600 },
+      { period: '2024-06-01T12:00:00Z', game: 'D2' as const, mode: 4, referenceId: '1', seconds: 3600 },
+      { period: '2025-08-01T12:00:00Z', game: 'D2' as const, mode: 4, referenceId: '1', seconds: 3600 },
+    ];
+    const lines = selectYearReviewSurpriseLines(buildTyraDayRollup(rows, 'UTC'), 2025, true, asOf);
+    expect(lines.length).toBe(2);
+    expect(lines.some(l => l.text.includes('(D1)'))).toBe(true);
+    expect(lines.some(l => l.text.includes('(D2)'))).toBe(true);
+    expect(lines[0].text).not.toBe(lines[1].text);
   });
 
   it('returns null while pending, empty, or when review year is still incomplete', () => {

@@ -245,6 +245,7 @@ export function selectYearReviewSurpriseLines(
     const text = filled(46, {
       n: gap.days,
       returnDate: formatYmdShort(gap.returnYmd),
+      game,
     });
     if (!text) continue;
     out.push({
@@ -255,6 +256,60 @@ export function selectYearReviewSurpriseLines(
     });
   }
   return out;
+}
+
+/** Game tag from a YIR / insight factId (`…:D2:…` / `…:D1:…`). */
+export function yearReviewGameOfLine(line: TyraInsightLine): 'D1' | 'D2' | null {
+  const m = /:(D1|D2):/.exec(line.factId);
+  return m ? (m[1] as 'D1' | 'D2') : null;
+}
+
+function isYearScopedEligible(line: TyraInsightLine, year: number, incomplete: string): boolean {
+  if (line.text.includes(incomplete)) return false;
+  const mentionsReview = line.text.includes(String(year));
+  const mentionsPrior = line.text.includes(String(year - 1));
+  if (!mentionsReview && !mentionsPrior) return false;
+  if (!mentionsReview && mentionsPrior && line.lineId !== 38) return false;
+  return true;
+}
+
+/**
+ * Cap at 6 while reserving at least one slot per game that has review-year data,
+ * so a full D2 slate cannot starve D1 (and the reverse).
+ */
+export function pickYearReviewLines(
+  candidates: TyraInsightLine[],
+  year: number,
+  asOf: Date = new Date(),
+  max = 6
+): TyraInsightLine[] {
+  const incomplete = String(asOf.getFullYear());
+  const eligible: TyraInsightLine[] = [];
+  const seen = new Set<string>();
+  for (const line of candidates) {
+    if (seen.has(line.factId)) continue;
+    if (!isYearScopedEligible(line, year, incomplete)) continue;
+    seen.add(line.factId);
+    eligible.push(line);
+  }
+  if (!eligible.length) return [];
+
+  const picked: TyraInsightLine[] = [];
+  const pickedIds = new Set<string>();
+  // Reserve one slot per game that has at least one eligible line (D2 then D1).
+  for (const game of ['D2', 'D1'] as const) {
+    const first = eligible.find(l => yearReviewGameOfLine(l) === game);
+    if (!first) continue;
+    picked.push(first);
+    pickedIds.add(first.factId);
+  }
+  for (const line of eligible) {
+    if (picked.length >= max) break;
+    if (pickedIds.has(line.factId)) continue;
+    picked.push(line);
+    pickedIds.add(line.factId);
+  }
+  return picked.slice(0, max);
 }
 
 /**
@@ -283,22 +338,7 @@ export function assembleYearInReviewCard(
     ),
   ];
 
-  const incomplete = String(asOf.getFullYear());
-  const seen = new Set<string>();
-  const lines: TyraInsightLine[] = [];
-  for (const line of candidates) {
-    if (seen.has(line.factId)) continue;
-    // Hard guard: never speak the incomplete current year; require the review year
-    // (or its prior year for mode-mix) in the spoken text.
-    if (line.text.includes(incomplete)) continue;
-    const mentionsReview = line.text.includes(String(year));
-    const mentionsPrior = line.text.includes(String(year - 1));
-    if (!mentionsReview && !mentionsPrior) continue;
-    if (!mentionsReview && mentionsPrior && line.lineId !== 38) continue;
-    seen.add(line.factId);
-    lines.push(line);
-    if (lines.length >= 6) break;
-  }
+  const lines = pickYearReviewLines(candidates, year, asOf, 6);
   if (!lines.length) return null;
   return { year, lines };
 }
