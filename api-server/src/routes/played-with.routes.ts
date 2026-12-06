@@ -8,6 +8,7 @@ import { PartnerNameRefresher } from '../services/partner-name-refresh.service';
 import { AccountSummary, mergeAccounts, readAccountSummary } from '../services/played-with-account';
 import { PRIVATE_GUARDIAN } from '../services/played-with.service';
 import { d1CoverageCaveat } from '../utils/d1-roots';
+import { buildPlayedWithRosters } from '../services/played-with-rosters';
 
 const STALE_MS = Number(process.env.PLAYED_WITH_STALE_MINUTES || 60) * 60_000;
 const PLATFORM: Record<number, string> = { 1: 'Xbox', 2: 'PSN', 3: 'Steam', 4: 'Blizzard', 5: 'Stadia', 6: 'Epic' };
@@ -226,5 +227,60 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
     const nameRefresh = names ? await names.refresh(partners) : undefined;
     return res.json({ pending: false, ...job.result, partners, ms: job.finished - job.started, nameRefresh });
   });
+
+  /**
+   * POST /played-with/rosters
+   * Body: { membershipIds, instanceIds?, fireteamInstanceIds? }
+   * PvE from AccountSummary.g; PvP/Gambit from archive fireteam_id. No worker enqueue.
+   */
+  router.post('/rosters', async (req: Request, res: Response) => {
+    const body = (req.body || {}) as {
+      membershipIds?: unknown;
+      instanceIds?: unknown;
+      fireteamInstanceIds?: unknown;
+    };
+    const membershipIds = Array.isArray(body.membershipIds)
+      ? body.membershipIds.map(String)
+      : [];
+    const instanceIds = Array.isArray(body.instanceIds) ? body.instanceIds.map(String) : [];
+    const fireteamInstanceIds = Array.isArray(body.fireteamInstanceIds)
+      ? body.fireteamInstanceIds.map(String)
+      : [];
+    if (!membershipIds.length) {
+      return res.status(400).json({ error: 'membershipIds required' });
+    }
+    if (!instanceIds.length && !fireteamInstanceIds.length) {
+      return res.json({ pending: false, partial: false, rosters: {} });
+    }
+    const signal = { aborted: false };
+    const markAbort = () => {
+      signal.aborted = true;
+    };
+    req.on('aborted', markAbort);
+    res.on('close', () => {
+      if (!res.writableFinished) markAbort();
+    });
+    try {
+      const result = await buildPlayedWithRosters({
+        store: summaries || null,
+        archive,
+        membershipIds,
+        instanceIds,
+        fireteamInstanceIds,
+        signal,
+      });
+      if (signal.aborted && !res.headersSent) {
+        // Client gone — avoid writing a body onto a closed socket.
+        return;
+      }
+      return res.json(result);
+    } catch (error) {
+      logger.error('Played With rosters failed', { error: String(error) });
+      if (!res.headersSent) {
+        return res.status(500).json({ error: 'played with rosters failed' });
+      }
+    }
+  });
+
   return router;
 }

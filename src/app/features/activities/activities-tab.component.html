@@ -189,6 +189,18 @@
           <div class="destiny-surface-panel p-4 flex flex-wrap items-center justify-between gap-2 dc-otd-toolbar">
             <span class="text-slate-300 dc-otd-toolbar__duration">Total time on the selected date for all activities ({{ ps.formatSelectedDateLabel() }})<span *ngIf="ps.hasAccountFilterForActivities" class="block text-xs text-[var(--destiny-gold)]/90 mt-1">Showing selected accounts only</span></span>
             <div class="flex flex-wrap items-center gap-2">
+              <ng-container *ngIf="fireteam.enabled()">{{ kickFireteamSync() }}</ng-container>
+              <button type="button"
+                      class="activity-toolbar-btn"
+                      [class.activity-segment-btn-active]="fireteam.enabled()"
+                      [attr.aria-pressed]="fireteam.enabled()"
+                      aria-label="Show fireteam on today’s activities"
+                      (click)="onFireteamToggle()">
+                Fireteam
+              </button>
+              <span *ngIf="fireteam.enabled() && fireteamRosters.loading()"
+                    class="text-[11px] text-slate-400 whitespace-nowrap"
+                    aria-live="polite">Loading fireteam…</span>
               <button type="button"
                       class="activity-toolbar-btn"
                       (click)="ps.collapseAllActivityYears()">
@@ -390,6 +402,19 @@
             </span>
             <span *ngIf="ps.selectedPlayers.length > 1"
                   class="activity-row-name activity-row-name--desktop-player text-xs font-medium">{{ ps.getActivityDisplayName(activity) }}</span>
+            <span *ngIf="fireteamLine(activity) as ftLine"
+                  class="activity-fireteam-line text-[11px] text-slate-400 leading-snug whitespace-nowrap overflow-hidden text-ellipsis min-w-0">
+              <ng-container *ngIf="ftLine.kind === 'solo'">Solo</ng-container>
+              <ng-container *ngIf="ftLine.kind === 'with'">
+                with
+                <ng-container *ngFor="let name of ftLine.shownNames; let i = index; let last = last">
+                  <button type="button"
+                          class="activity-fireteam-name"
+                          (click)="onFireteamNameTap($event, activity, i)">{{ name }}</button><span *ngIf="!last">, </span>
+                </ng-container>
+                <span *ngIf="ftLine.more > 0"> +{{ ftLine.more }}</span>
+              </ng-container>
+            </span>
             <button type="button"
                     [attr.data-instance-id]="activity.activityDetails?.instanceId"
                     [attr.data-d1]="(activity.game || gameGroup.game) === 'D1' ? '1' : '0'"
@@ -420,6 +445,19 @@
       <img [src]="ps.getGameIconUrl((row.game || game) === 'D1' ? 'D1' : 'D2')" class="w-4 h-4 shrink-0 object-contain" alt="game" />
       <img [src]="ps.getPlatformIconUrl(row.activity.membershipType || 0)" class="w-4 h-4 platform-icon shrink-0" alt="platform" />
       <span class="text-xs text-slate-300 font-medium truncate shrink-0 max-w-[120px]">{{ ps.getActivityDisplayName(row.activity) }}</span>
+      <span *ngIf="fireteamLine(row.activity) as ftLine"
+            class="activity-fireteam-line text-[11px] text-slate-400 leading-snug whitespace-nowrap overflow-hidden text-ellipsis shrink-0 max-w-[40%]">
+        <ng-container *ngIf="ftLine.kind === 'solo'">Solo</ng-container>
+        <ng-container *ngIf="ftLine.kind === 'with'">
+          with
+          <ng-container *ngFor="let name of ftLine.shownNames; let i = index; let last = last">
+            <button type="button"
+                    class="activity-fireteam-name"
+                    (click)="onFireteamNameTap($event, row.activity, i)">{{ name }}</button><span *ngIf="!last">, </span>
+          </ng-container>
+          <span *ngIf="ftLine.more > 0"> +{{ ftLine.more }}</span>
+        </ng-container>
+      </span>
       <button type="button"
               [attr.data-instance-id]="row.activity.activityDetails?.instanceId"
               [attr.data-d1]="(row.game || game) === 'D1' ? '1' : '0'"

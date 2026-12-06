@@ -67,6 +67,23 @@ export interface PlayedWithApiResult {
   coverage?: PlayedWithCoverageInfo | null;
 }
 
+/** One instance roster from POST /played-with/rosters (Activities fireteam toggle). */
+export interface PlayedWithRosterName {
+  displayName: string;
+  membershipId: string;
+}
+
+export interface PlayedWithInstanceRoster {
+  state: 'with' | 'solo' | 'unknown';
+  names?: PlayedWithRosterName[];
+}
+
+export interface PlayedWithRostersResult {
+  pending: boolean;
+  partial: boolean;
+  rosters: Record<string, PlayedWithInstanceRoster>;
+}
+
 export interface PlayedWithBuildProgress {
   stage: 'loading_games' | 'scanning' | 'ranking' | 'bungie_history' | 'bungie_pgcrs';
   accountsLoaded: number;
@@ -331,6 +348,48 @@ export class PgcrApiService {
         accounts: resp?.accounts ?? [],
         partial: !!resp?.partial,
         coverage: resp?.coverage ?? null
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * POST /played-with/rosters — per-instance fireteam for the Activities toggle.
+   * Does not enqueue a Played With build. Returns null when the feature/API is off.
+   */
+  async fetchPlayedWithRosters(opts: {
+    membershipIds: string[];
+    instanceIds?: string[];
+    fireteamInstanceIds?: string[];
+  }): Promise<PlayedWithRostersResult | null> {
+    if (!environment.enablePlayedWith) {
+      return null;
+    }
+    if (!this.enabled || !opts.membershipIds.length) {
+      return null;
+    }
+    const instanceIds = opts.instanceIds || [];
+    const fireteamInstanceIds = opts.fireteamInstanceIds || [];
+    if (!instanceIds.length && !fireteamInstanceIds.length) {
+      return { pending: false, partial: false, rosters: {} };
+    }
+    try {
+      const resp = await firstValueFrom(
+        this.http.post<PlayedWithRostersResult>(
+          this.url('/played-with/rosters'),
+          {
+            membershipIds: opts.membershipIds,
+            instanceIds,
+            fireteamInstanceIds,
+          },
+          { headers: this.headers() }
+        )
+      );
+      return {
+        pending: !!resp?.pending,
+        partial: !!resp?.partial,
+        rosters: resp?.rosters || {},
       };
     } catch {
       return null;

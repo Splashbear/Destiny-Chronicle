@@ -213,6 +213,31 @@ button.activity-segment-btn {
   }
 }
 
+.activity-fireteam-line {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
+.activity-fireteam-name {
+  appearance: none;
+  background: none;
+  border: none;
+  padding: 0.5rem 0.15rem;
+  margin: -0.5rem 0;
+  min-height: 44px;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  vertical-align: baseline;
+
+  &:hover,
+  &:focus-visible {
+    color: #f0e6c8;
+  }
+}
+
 .activity-pgcr-link--card {
   font-size: 0.75rem;
   font-weight: 500;

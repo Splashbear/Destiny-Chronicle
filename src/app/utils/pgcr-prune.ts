@@ -20,8 +20,26 @@ export interface PrunedPgcr {
     timeSeconds: number;
     /** D1: values.team — used to filter fireteam in the Activities popup. */
     team?: number;
+    /**
+     * True fireteam id from extended.fireteamId (displayValue, matching archive lean rows).
+     * Never confuse with values.team (PvP side).
+     */
+    fireteamId?: string;
   }[];
   entries: any[];
+}
+
+/** Prefer displayValue (archive lean fireteam_id); fall back to value when display is empty. */
+export function resolveEntryFireteamId(entry: any): string {
+  const display = entry?.extended?.fireteamId?.basic?.displayValue;
+  if (display != null && String(display).trim()) {
+    return String(display).trim();
+  }
+  const value = entry?.extended?.fireteamId?.basic?.value;
+  if (value == null) return '';
+  const s = String(value).trim();
+  if (!s || s === '0') return '';
+  return s;
 }
 
 export function resolvePgcrPeriod(
@@ -202,6 +220,7 @@ export function filterToFireteamEntries(entries: any[], anchorMembershipId?: str
 
 function mapEntryToPlayer(e: any) {
   const teamRaw = e.values?.team?.basic?.value;
+  const fireteamId = resolveEntryFireteamId(e);
   return {
     id: e.player?.destinyUserInfo?.membershipId ?? '',
     name: resolvePgcrPlayerName(e.player?.destinyUserInfo),
@@ -215,10 +234,12 @@ function mapEntryToPlayer(e: any) {
       ?? e.values?.activityDurationSeconds?.basic?.value
       ?? 0,
     team: teamRaw !== undefined && teamRaw !== null ? Number(teamRaw) : undefined,
+    ...(fireteamId ? { fireteamId } : {}),
   };
 }
 
 function mapEntryToLiteEntry(e: any) {
+  const fireteamId = resolveEntryFireteamId(e);
   return {
     player: {
       destinyUserInfo: {
@@ -236,6 +257,13 @@ function mapEntryToLiteEntry(e: any) {
       assists: { basic: { value: e.values?.assists?.basic?.value ?? 0 } },
       team: e.values?.team,
     },
+    ...(fireteamId
+      ? {
+          extended: {
+            fireteamId: { basic: { displayValue: fireteamId, value: fireteamId } },
+          },
+        }
+      : {}),
   };
 }
 

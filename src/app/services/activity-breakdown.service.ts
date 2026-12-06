@@ -15,6 +15,7 @@ import { isActivityCompleted, normalizeCompletedFlag } from '../utils/activity-c
 import { timeStoryGroupFromSection, type TimeStoryGroupId } from '../utils/time-story-groups';
 import type { UnifiedBreakdownSource } from '../utils/unified-breakdown-year';
 import { timeStorySourceSeconds, type TimeStorySourceRow } from '../utils/time-story-source';
+import { GAMBIT_MODES } from '../utils/gambit-modes';
 
 /** One membership + game scope for Breakdown (avoids D1/D2 bleed on shared mids). */
 export interface BreakdownMembershipScope {
@@ -368,8 +369,6 @@ const SECTION_OVERRIDE_LABELS: Record<SectionOverrideKey, string> = {
 };
 
 const PRISON_OF_ELDERS_MODES = new Set([21, 22, 30]);
-/** D2-only real Gambit modes. Do NOT include 0 — D2 history often stores unrelated activities as mode 0. */
-const GAMBIT_MODES = new Set([33, 63, 75, 76]);
 /** Mis-tagged D2 Emerald Coast / Gambit rows sometimes report mode 0; match by name only. */
 const GAMBIT_MODE_ZERO_NAMES = new Set(['emerald coast', 'gambit', 'the emerald coast']);
 const NIGHTFALL_MODES = new Set([16, 17, 46, 47]);

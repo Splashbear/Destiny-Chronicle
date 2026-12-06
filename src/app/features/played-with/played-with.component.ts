@@ -117,6 +117,8 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
 
   sortColumn: PlayedWithSortColumn = 'activities';
   sortDirection: 'asc' | 'desc' = 'desc';
+  /** Membership id to highlight after an Activities fireteam-name tap (in memory only). */
+  focusMembershipId: string | null = null;
 
   private subs = new Subscription();
   private reloadToken = 0;
@@ -403,6 +405,30 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
     }
     this.sortedPartners = this.session.sortPartners(this.sortColumn, this.sortDirection);
     this.publishRegressionTop10();
+    this.maybeApplyPartnerFocus();
+  }
+
+  private maybeApplyPartnerFocus(): void {
+    const pending = this.fireteamStats.peekPartnerFocus();
+    if (!pending || !this.sortedPartners.length) {
+      return;
+    }
+    const hit = this.sortedPartners.find(p => String(p.membershipId) === String(pending));
+    if (!hit) {
+      return;
+    }
+    this.focusMembershipId = this.fireteamStats.consumePartnerFocus();
+    // Scroll after the focused class is painted.
+    setTimeout(() => {
+      const el = document.querySelector('.played-with-row--focus');
+      if (el && 'scrollIntoView' in el) {
+        (el as HTMLElement).scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    }, 0);
+  }
+
+  isFocusedPartner(row: FireteamPartnerRow): boolean {
+    return !!this.focusMembershipId && String(row.membershipId) === String(this.focusMembershipId);
   }
 
   /** Feed Played With top 10 into the e2e regression probe (CODE_CLEANUP_SPEC). */
