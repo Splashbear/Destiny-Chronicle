@@ -47,6 +47,14 @@ export function installRegressionProbe(c: any): void {
         return c.tyraAllYearsBreakdownRows || null;
       },
       getTyraPlayedWithPartners: () => c.getTyraPlayedWithPartners?.() || [],
+      getTyraFirstsLean: () => c.getTyraFirstsLean?.() || [],
+      getTyraTitlesLean: () => c.getTyraTitlesLean?.() || [],
+      get tyraSeasonColumns() {
+        return c.tyraSeasonColumns || null;
+      },
+      get tyraMedalsLean() {
+        return c.tyraMedalsLean || null;
+      },
       get tyraNotesContext() {
         return c.tyra?.notesContext?.() || null;
       },

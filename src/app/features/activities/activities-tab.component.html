@@ -62,6 +62,8 @@
                         class="dc-today-card__kicker"
                         [text]="tip.text"
                         [iconUrl]="tyra.iconUrl()"
+                        [tappable]="!!tip.tap"
+                        (activated)="tyra.activateInsightTap(tip.tap)"
                         size="caption"></dc-tyra-line>
           <ng-template #todayKicker>
             <p class="dc-today-card__kicker">On this day · {{ ps.formatSelectedDateLabel() }}</p>

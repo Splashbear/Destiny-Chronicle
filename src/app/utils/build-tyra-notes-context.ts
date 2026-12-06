@@ -1,6 +1,13 @@
 import { formatSecondsToHoursMinutes } from './format-duration';
 import { TyraDossierNotesContext, TyraNotesTab } from './tyra-dossier-notes';
-import type { TyraInsightSources, TyraTodayYearSlice } from './tyra-insights';
+import type {
+  TyraFirstsLeanRow,
+  TyraInsightSources,
+  TyraMedalLean,
+  TyraSeasonColumnLean,
+  TyraTitleLean,
+  TyraTodayYearSlice,
+} from './tyra-insights';
 import type { TimeStoryEraItem } from './time-story-eras';
 import type { TimeStoryYearBar } from './time-story-by-year';
 import type { TyraDayRollup } from './tyra-day-rollup';
@@ -66,7 +73,16 @@ export interface TyraNotesContextHost {
     displayName: string;
     activitiesTogether: number;
     firstPlayedTogether?: string | null;
+    timeTogetherSeconds?: number;
   }>;
+  /** Lean Firsts snapshot (already-loaded raids/dungeons only). */
+  getTyraFirstsLean?: () => TyraFirstsLeanRow[] | null;
+  /** Heatmap season columns when settled. */
+  tyraSeasonColumns?: TyraSeasonColumnLean[] | null;
+  /** Titles lean rows for closest-unearned-seal. */
+  getTyraTitlesLean?: () => TyraTitleLean[] | null;
+  /** Accomplishments medals already in memory (never fetch). */
+  tyraMedalsLean?: TyraMedalLean[] | null;
   breakdownActiveDurationIncomplete?: boolean;
 }
 
@@ -82,9 +98,16 @@ export function buildTyraNotesContext(
 
   let tab = host.activeTab;
   if (tab === 'timeStory') tab = 'breakdown';
+  if (tab === 'heatmap') tab = 'heatmap';
   const notesTab: TyraNotesTab =
-    tab === 'activities' || tab === 'firsts' || tab === 'breakdown' || tab === 'titles'
-      ? tab
+    tab === 'activities' ||
+    tab === 'firsts' ||
+    tab === 'breakdown' ||
+    tab === 'titles' ||
+    tab === 'playedWith' ||
+    tab === 'heatmap' ||
+    tab === 'accomplishments'
+      ? (tab as TyraNotesTab)
       : 'other';
 
   const name =
@@ -136,6 +159,15 @@ export function buildTyraNotesContext(
       timeSeconds: Number(r.timeSeconds) || 0,
       runs: r.runs,
     }));
+  const firstsLean =
+    typeof host.getTyraFirstsLean === 'function' ? host.getTyraFirstsLean() || null : null;
+  // Stay silent on closest-seal while titles are still loading (even if rows exist).
+  const titlesLean =
+    host.loadingTitlesOverall
+      ? null
+      : typeof host.getTyraTitlesLean === 'function'
+        ? host.getTyraTitlesLean() || null
+        : null;
   const insights: TyraInsightSources = {
     pending: !!host.tyraInsightPending || (careerPending && !hasInsightSnapshot),
     historyComplete:
@@ -150,6 +182,12 @@ export function buildTyraNotesContext(
     classSeconds: host.tyraClassSeconds || null,
     breakdownRows: breakdownRows.length ? breakdownRows : null,
     playedWithPartners: partners && partners.length ? partners : null,
+    firstsLean: firstsLean && firstsLean.length ? firstsLean : null,
+    seasonColumns:
+      host.tyraSeasonColumns && host.tyraSeasonColumns.length ? host.tyraSeasonColumns : null,
+    titlesLean: titlesLean && titlesLean.length ? titlesLean : null,
+    medalsLean:
+      host.tyraMedalsLean && host.tyraMedalsLean.length ? host.tyraMedalsLean : null,
   };
 
   const ctx: TyraDossierNotesContext = {

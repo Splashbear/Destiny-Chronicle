@@ -3,6 +3,13 @@
 > **Grokbot / handoff read this section first.**
 > Bot owns `~/agent-tools/cursor-handoff/BOT_DECISIONS.md` (Cursor does not overwrite it).
 
+## Progress (2026-12-06) — Tyra P1 fix-ups on PR #174 (review only)
+
+### Website
+- **Open:** [PR #174](https://github.com/Splashbear/Destiny-Chronicle/pull/174) — Phase P1 insights + fix-ups (wire P1 lean sources through `insightSourcesFor`, D1 firsts-gap game label, tap focus helper + Today tappable, gate `titlesLean` while titles load, heatmap year-mode per-game columns).
+- **Do not merge / deploy** until Splashbear reviews.
+- Part B (Load Selected preselect + decrypt overlay clicks) is a separate PR from `master`.
+
 ## Progress (2026-12-06) — Load Selected + decrypt overlay (review only)
 
 ### Website

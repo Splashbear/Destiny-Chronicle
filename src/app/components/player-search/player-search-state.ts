@@ -256,6 +256,21 @@ export abstract class PlayerSearchState {
   /** Cached Tyra insight snapshot from unified Time Story view (no panel-open walk). */
   tyraInsightEras: any[] | null = null;
   tyraInsightYearBarsByGame: Partial<Record<'D1' | 'D2', { years: any[] }>> | null = null;
+  /** Heatmap season columns for Tyra P1 (settled snapshot only). */
+  tyraSeasonColumns: Array<{
+    name: string;
+    game: 'D1' | 'D2';
+    totalTime: number;
+    daysPlayed: number;
+    totalActivities: number;
+  }> | null = null;
+  /** Accomplishments medals already in memory for Tyra P1. */
+  tyraMedalsLean: Array<{
+    name: string;
+    count: number;
+    modeGroup: string;
+    subtype: string;
+  }> | null = null;
   tyraInsightDayRollup: any | null = null;
   tyraInsightPending = false;
   /** Scoped Active is a lower bound (some D1 durations still missing after cache backfill). */

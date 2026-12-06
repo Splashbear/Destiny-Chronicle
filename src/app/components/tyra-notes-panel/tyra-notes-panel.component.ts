@@ -59,6 +59,8 @@ import { TyraLineComponent } from '../tyra-line/tyra-line.component';
           <li *ngFor="let note of tyra.panelNotes()">
             <dc-tyra-line [text]="note.text"
                           [iconUrl]="tyra.iconUrl()"
+                          [tappable]="!!note.tap"
+                          (activated)="tyra.activateInsightTap(note.tap)"
                           size="body"></dc-tyra-line>
           </li>
         </ul>
