@@ -35,6 +35,7 @@ const BODY_LOCK_CLASS = 'dc-engram-gate-open';
          [class.dc-engram-gate--open]="searchOpen"
          [class.dc-engram-gate--loading]="mode === 'loading'"
          [class.dc-engram-gate--unzip]="unzipping"
+         [class.dc-engram-gate--pass]="mode === 'loading' && (unzipping || dossierReady)"
          role="dialog"
          aria-modal="true"
          aria-labelledby="dc-engram-cap"
@@ -150,6 +151,10 @@ const BODY_LOCK_CLASS = 'dc-engram-gate-open';
     </div>
   `,
   styles: [`
+    /* Host never captures; only the gate (or Skip) opts into hits. */
+    :host {
+      pointer-events: none;
+    }
     .dc-engram-gate {
       position: fixed;
       inset: 0;
@@ -178,13 +183,16 @@ const BODY_LOCK_CLASS = 'dc-engram-gate-open';
       overflow: hidden;
       overscroll-behavior: none;
       touch-action: manipulation;
+      pointer-events: auto;
     }
-    /* Pass clicks through to the dossier during 3D unzip; Skip stays tappable. */
-    .dc-engram-gate--unzip {
+    /* Pass clicks through during unzip or when the dossier is already ready; Skip stays tappable. */
+    .dc-engram-gate--unzip,
+    .dc-engram-gate--pass {
       background: #08090aee;
       pointer-events: none;
     }
-    .dc-engram-gate--unzip .dc-engram-gate__skip {
+    .dc-engram-gate--unzip .dc-engram-gate__skip,
+    .dc-engram-gate--pass .dc-engram-gate__skip {
       pointer-events: auto;
     }
     .dc-engram-gate__stars {

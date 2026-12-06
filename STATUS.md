@@ -3,6 +3,13 @@
 > **Grokbot / handoff read this section first.**
 > Bot owns `~/agent-tools/cursor-handoff/BOT_DECISIONS.md` (Cursor does not overwrite it).
 
+## Progress (2026-12-06) — Load Selected + decrypt overlay (review only)
+
+### Website
+- **Open:** PR for Load Selected preselect (every playable favorite keyed by game+platform+mid, merge favorites into picker) + decrypt overlay pointer-events / unzip fail-safe so PGCR clicks are not swallowed.
+- Related Tyra P1 fix-ups remain on [PR #174](https://github.com/Splashbear/Destiny-Chronicle/pull/174).
+- **Do not merge / deploy** until Splashbear reviews.
+
 ## Progress (2026-10-26) - username search (Bot options 1 + 2 scaffold)
 
 ### Website / API (dev)

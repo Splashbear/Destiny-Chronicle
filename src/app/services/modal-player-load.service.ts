@@ -22,6 +22,9 @@ export interface ModalPlayerLoadHost {
   beginDecryptBatchHold(): void;
   endDecryptBatchHold(): void;
   seedFetchingProfileStatuses(players: PlayerSearchDisplay[]): void;
+  /** Fail-safe: leftover fetching-profile rows must not block decrypt reveal. */
+  terminalizeOrphanFetchingStatuses?(): void;
+  tryRevealDecryptLanding?(): void;
 }
 
 /**
@@ -73,6 +76,9 @@ export class ModalPlayerLoadService {
       host.detectChanges();
     } finally {
       host.endDecryptBatchHold();
+      // Seeded rows that never finished cannot leave the engram gate stuck.
+      host.terminalizeOrphanFetchingStatuses?.();
+      host.tryRevealDecryptLanding?.();
     }
   }
 }

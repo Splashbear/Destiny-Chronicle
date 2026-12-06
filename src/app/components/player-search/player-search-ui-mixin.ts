@@ -52,6 +52,7 @@ import { searchModeErrorMessage } from '../../utils/search-mode-warning';
 import {
   collectModalSearchPlayers,
   filterModalSelectedPlayers,
+  mergeFavoritesIntoModalSearchLists,
 } from '../../utils/modal-search-players';
 import { buildFavoriteAccountsFromPlayers } from '../../utils/favorites-from-modal';
 import { preselectDefaultModalAccounts } from '../../utils/modal-account-preselect';
@@ -715,8 +716,10 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     this.showLoadingModal = false;
     this.isLoadingComplete = false;
     // Keep the gold theater up through lit → unzip; finishUnzip / skip dismiss it.
+    // Still attempt reveal so a ready dossier is not left under a stuck loading gate.
     const phase = this.decryptLanding.phase();
     if (phase === 'loading' || phase === 'unzipping') {
+      this.tryRevealDecryptLanding();
       return;
     }
     this.decryptLanding.hideQuietly();
@@ -1476,18 +1479,66 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
   }
 
   openPlatformPicker(): void {
+    this.mergeFavoriteAccountsIntoModalSearch();
     this.preselectDefaultModalAccounts();
     this.showPlatformPicker = true;
     this.cdr.detectChanges();
   }
 
+  /** Ensure saved favorites appear in the picker even if missing from last search. */
+  protected mergeFavoriteAccountsIntoModalSearch(): void {
+    const merged = mergeFavoritesIntoModalSearchLists(
+      {
+        crossSavePlayer: this.crossSavePlayer,
+        d2SearchResults: this.d2SearchResults || [],
+        d1SearchResults: this.d1SearchResults || [],
+      },
+      this.favoriteAccounts || [],
+      (p) => this.getPlayerKey(p)
+    );
+    this.crossSavePlayer = merged.crossSavePlayer;
+    this.d2SearchResults = merged.d2SearchResults;
+    this.d1SearchResults = merged.d1SearchResults;
+  }
+
   protected preselectDefaultModalAccounts(): void {
+    const favoriteKeys = (this.favoriteAccounts || []).map((f) =>
+      this.getFavoriteKey({
+        membershipId: f.membershipId,
+        game: f.game,
+        membershipType: f.membershipType,
+      })
+    );
     this.modalSelectedPlayers = preselectDefaultModalAccounts({
       crossSavePlayer: this.crossSavePlayer,
       d1SearchResults: this.d1SearchResults,
       d2SearchResults: this.d2SearchResults,
       getPlayerKey: (p) => this.getPlayerKey(p),
+      favoriteKeys,
     });
+  }
+
+  /**
+   * Mark leftover non-terminal loading rows as error so a seeded
+   * fetching-profile status cannot block decrypt reveal forever.
+   */
+  public terminalizeOrphanFetchingStatuses(): void {
+    const map = this.accountLoadingStatus || new Map();
+    let changed = false;
+    for (const [key, status] of map.entries()) {
+      if (!status || status.status === 'complete' || status.status === 'error') continue;
+      map.set(key, {
+        ...status,
+        status: 'error',
+        message: status.message || 'Load did not finish',
+        timestamp: new Date(),
+      });
+      changed = true;
+    }
+    if (!changed) return;
+    this.accountLoadingStatuses = Array.from(map.values());
+    this.tryRevealDecryptLanding();
+    this.cdr?.markForCheck?.();
   }
 
   expandSearchPanel(): void {

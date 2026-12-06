@@ -26,5 +26,7 @@ export function buildModalPlayerLoadHost(c: any) {
     endDecryptBatchHold: () => c.endDecryptBatchHold(),
     seedFetchingProfileStatuses: (players: any[]) =>
       c.seedFetchingProfileStatuses(players),
+    terminalizeOrphanFetchingStatuses: () => c.terminalizeOrphanFetchingStatuses?.(),
+    tryRevealDecryptLanding: () => c.tryRevealDecryptLanding?.(),
   };
 }
