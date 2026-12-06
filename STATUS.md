@@ -10,6 +10,12 @@
 - **Follow-up on #176:** Year in Review added to the mobile bottom-bar More menu (with Accomplishments / Heatmap / Played With), More `aria-selected` includes `yearInReview`, `onMobileMoreTab('yearInReview')` opens the tab.
 - **Do not merge / deploy** until Splashbear reviews.
 
+## Progress (2026-12-06) — Activities Fireteam display / post-watermark fill (review only)
+
+### Website
+- **Open:** Follow-up PR on master `#177` squash — wrap Activities fireteam names like Firsts raid cards (`Fireteam: …`), fill unknown/post-watermark D2 PvE+PvP from client PGCR cache/live (expanded years, concurrency 3, cache `D2|instanceId`). No api-server change.
+- **Do not merge / deploy** until Splashbear reviews.
+
 ## Progress (2026-12-06) — Activities Fireteam toggle (review only)
 
 ### Website / API

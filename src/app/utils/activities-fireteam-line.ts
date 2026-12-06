@@ -10,6 +10,7 @@ import type { PrunedPgcr } from './pgcr-prune';
 import { extractPrunedPlayers, resolveEntryFireteamId } from './pgcr-prune';
 
 export const ACTIVITIES_FIRETEAM_INSTANCE_CAP = 120;
+/** @deprecated Prefer concurrency-only live fill; kept for older call sites. */
 export const ACTIVITIES_FIRETEAM_LIVE_PGCR_CAP = 10;
 export const ACTIVITIES_FIRETEAM_LIVE_CONCURRENCY = 3;
 /** Same set as ActivityBreakdownService — real Gambit only (not Nightfall 47). */
@@ -29,10 +30,10 @@ export interface FireteamInstanceRoster {
 }
 
 export interface FireteamLineView {
-  kind: 'solo' | 'with';
-  /** Up to two short names for the "with A, B +N" line. */
+  kind: 'solo' | 'with' | 'unavailable' | 'loading';
+  /** All short names for the wrapping Fireteam: line (no two-name cap). */
   shownNames: string[];
-  /** Extra count after the two shown names. */
+  /** @deprecated Prefer shownNames / allNames; always 0 for the wrapping layout. */
   more: number;
   /** Full name list (membership ids stay in the roster service map, not the DOM). */
   allNames: FireteamRosterName[];
@@ -122,8 +123,37 @@ export function splitFireteamInstanceIds(
   return { instanceIds, fireteamInstanceIds };
 }
 
-export function formatFireteamLine(roster: FireteamInstanceRoster | null | undefined): FireteamLineView | null {
-  if (!roster || roster.state === 'unknown') return null;
+/** Session / PGCR roster cache key: game + instance (D2 only for this feature). */
+export function fireteamPgcrCacheKey(game: 'D1' | 'D2', instanceId: string): string {
+  return `${game}|${String(instanceId)}`;
+}
+
+/** True when instance id is above the archive max_instance_id watermark. */
+export function isPostWatermarkInstance(
+  instanceId: string,
+  maxInstanceId: string | null | undefined
+): boolean {
+  const id = String(instanceId || '').trim();
+  const max = String(maxInstanceId || '').trim();
+  if (!id || !max || !/^\d+$/.test(id) || !/^\d+$/.test(max)) return false;
+  try {
+    return BigInt(id) > BigInt(max);
+  } catch {
+    return id.length === max.length ? id > max : id.length > max.length;
+  }
+}
+
+/**
+ * Format a roster for the Activities UI.
+ * Unknown → unavailable (never a bare "with"). Loading is handled by the roster service.
+ */
+export function formatFireteamLine(
+  roster: FireteamInstanceRoster | null | undefined
+): FireteamLineView | null {
+  if (!roster) return null;
+  if (roster.state === 'unknown') {
+    return { kind: 'unavailable', shownNames: [], more: 0, allNames: [] };
+  }
   if (roster.state === 'solo') {
     return { kind: 'solo', shownNames: [], more: 0, allNames: [] };
   }
@@ -136,11 +166,11 @@ export function formatFireteamLine(roster: FireteamInstanceRoster | null | undef
   if (!names.length) {
     return { kind: 'solo', shownNames: [], more: 0, allNames: [] };
   }
-  const shownNames = names.slice(0, 2).map(n => n.displayName);
+  const shownNames = names.map(n => n.displayName);
   return {
     kind: 'with',
     shownNames,
-    more: Math.max(0, names.length - 2),
+    more: 0,
     allNames: names,
   };
 }
@@ -224,4 +254,21 @@ export function fireteamCacheKey(
   const a = [...instanceIds].map(String).sort().join(',');
   const b = [...fireteamInstanceIds].map(String).sort().join(',');
   return `${date}|${mids}|${a}|${b}`;
+}
+
+/** Unknown ids from both PvE and PvP buckets that still need cache/live fill. */
+export function unknownIdsForPgcrFill(
+  rosters: Record<string, FireteamInstanceRoster>,
+  instanceIds: string[],
+  fireteamInstanceIds: string[]
+): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const id of [...instanceIds, ...fireteamInstanceIds]) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const r = rosters[id];
+    if (!r || r.state === 'unknown') out.push(id);
+  }
+  return out;
 }

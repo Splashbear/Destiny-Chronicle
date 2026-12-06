@@ -385,43 +385,48 @@
             </span>
           </div>
           <div *ngFor="let activity of versionGroup.activities; trackBy: ps.trackByActivity"
-               class="activity-card-row activity-row min-w-0"
+               class="activity-card-block min-w-0"
                [ngStyle]="{ '--activity-accent': ps.getActivityTypeAccent(typeGroup.type) }">
-            <div class="activity-row-meta" *ngIf="ps.selectedPlayers.length > 1">
-              <img [src]="ps.getGameIconUrl((activity.game || gameGroup.game) === 'D1' ? 'D1' : 'D2')" class="w-4 h-4 shrink-0 object-contain" alt="game" />
-              <img [src]="ps.getPlatformIconUrl(activity.membershipType || 0)" class="w-4 h-4 platform-icon" alt="platform" />
-              <img *ngIf="activity.characterClass as cls" [src]="ps.getClassIconUrl(cls)" class="w-4 h-4 shrink-0" [title]="cls" alt="class" />
-            </div>
-            <!-- Phone/tablet: always activity + version. Desktop multi-account: player label only (compact hidden). -->
-            <span class="activity-row-name activity-row-name--compact"
-                  [class.activity-row-name--compact-multi]="ps.selectedPlayers.length > 1">
-              <span class="activity-row-line1">{{ typeGroup.name }}<span *ngIf="typeGroup.type"> / {{ typeGroup.type | titlecase }}</span></span>
-              <span class="activity-row-line2">
-                {{ versionGroup.version }}<span *ngIf="ps.selectedPlayers.length > 1"> · {{ ps.getActivityDisplayName(activity) }}</span>
+            <div class="activity-card-row activity-row min-w-0">
+              <div class="activity-row-meta" *ngIf="ps.selectedPlayers.length > 1">
+                <img [src]="ps.getGameIconUrl((activity.game || gameGroup.game) === 'D1' ? 'D1' : 'D2')" class="w-4 h-4 shrink-0 object-contain" alt="game" />
+                <img [src]="ps.getPlatformIconUrl(activity.membershipType || 0)" class="w-4 h-4 platform-icon" alt="platform" />
+                <img *ngIf="activity.characterClass as cls" [src]="ps.getClassIconUrl(cls)" class="w-4 h-4 shrink-0" [title]="cls" alt="class" />
+              </div>
+              <!-- Phone/tablet: always activity + version. Desktop multi-account: player label only (compact hidden). -->
+              <span class="activity-row-name activity-row-name--compact"
+                    [class.activity-row-name--compact-multi]="ps.selectedPlayers.length > 1">
+                <span class="activity-row-line1">{{ typeGroup.name }}<span *ngIf="typeGroup.type"> / {{ typeGroup.type | titlecase }}</span></span>
+                <span class="activity-row-line2">
+                  {{ versionGroup.version }}<span *ngIf="ps.selectedPlayers.length > 1"> · {{ ps.getActivityDisplayName(activity) }}</span>
+                </span>
               </span>
-            </span>
-            <span *ngIf="ps.selectedPlayers.length > 1"
-                  class="activity-row-name activity-row-name--desktop-player text-xs font-medium">{{ ps.getActivityDisplayName(activity) }}</span>
-            <span *ngIf="fireteamLine(activity) as ftLine"
-                  class="activity-fireteam-line text-[11px] text-slate-400 leading-snug whitespace-nowrap overflow-hidden text-ellipsis min-w-0">
-              <ng-container *ngIf="ftLine.kind === 'solo'">Solo</ng-container>
-              <ng-container *ngIf="ftLine.kind === 'with'">
-                with
-                <ng-container *ngFor="let name of ftLine.shownNames; let i = index; let last = last">
+              <span *ngIf="ps.selectedPlayers.length > 1"
+                    class="activity-row-name activity-row-name--desktop-player text-xs font-medium break-words whitespace-normal">{{ ps.getActivityDisplayName(activity) }}</span>
+              <span *ngIf="fireteamLine(activity)?.kind === 'solo'"
+                    class="text-[11px] text-slate-400 shrink-0">Solo</span>
+              <button type="button"
+                      [attr.data-instance-id]="activity.activityDetails?.instanceId"
+                      [attr.data-d1]="(activity.game || gameGroup.game) === 'D1' ? '1' : '0'"
+                      [title]="ps.uiI18n.t('pgcr.openReportHint')"
+                      class="activity-pgcr-link activity-pgcr-link--card">
+                {{ ps.formatTime(activity.period) }}
+              </button>
+            </div>
+            <div *ngIf="fireteamMetaLine(activity) as ftMeta"
+                 class="activity-fireteam-line text-[11px] text-slate-400 leading-snug break-words whitespace-normal"
+                 aria-live="polite">
+              <ng-container *ngIf="ftMeta.kind === 'loading'">Loading fireteam…</ng-container>
+              <ng-container *ngIf="ftMeta.kind === 'unavailable'">Fireteam unavailable</ng-container>
+              <ng-container *ngIf="ftMeta.kind === 'with'">
+                Fireteam:
+                <ng-container *ngFor="let name of ftMeta.shownNames; let i = index; let last = last">
                   <button type="button"
                           class="activity-fireteam-name"
                           (click)="onFireteamNameTap($event, activity, i)">{{ name }}</button><span *ngIf="!last">, </span>
                 </ng-container>
-                <span *ngIf="ftLine.more > 0"> +{{ ftLine.more }}</span>
               </ng-container>
-            </span>
-            <button type="button"
-                    [attr.data-instance-id]="activity.activityDetails?.instanceId"
-                    [attr.data-d1]="(activity.game || gameGroup.game) === 'D1' ? '1' : '0'"
-                    [title]="ps.uiI18n.t('pgcr.openReportHint')"
-                    class="activity-pgcr-link activity-pgcr-link--card">
-              {{ ps.formatTime(activity.period) }}
-            </button>
+            </div>
           </div>
         </div>
       </div>
@@ -432,39 +437,44 @@
 <ng-template #yearActivitiesChronological let-game="game" let-yearGroup="yearGroup">
   <div class="space-y-2" (click)="ps.onActivityReportClick($event)">
     <div *ngFor="let row of ps.getChronologicalRowsForYear(yearGroup, game); trackBy: ps.trackByChronologicalRow"
-         class="activity-chrono-row activity-row destiny-panel destiny-panel--compact flex items-center gap-2 min-w-0 transition-colors"
+         class="activity-chrono-block min-w-0"
          [ngStyle]="{ '--activity-accent': ps.getActivityTypeAccent(row.activityType) }">
-      <ng-container *ngIf="ps.getActivityImage(row.activity, row.isD1) as img">
-        <img *ngIf="img && typeof img === 'string'" [src]="img" class="activity-chrono-thumb w-14 h-14 object-cover rounded shadow shrink-0 pgcr-thumb" [alt]="row.activityName || 'Activity'" />
-        <span *ngIf="img && typeof img !== 'string'" class="activity-chrono-thumb activity-image shrink-0" [innerHTML]="img"></span>
-      </ng-container>
-      <span class="text-sm text-slate-200 font-medium truncate min-w-0 flex-1">
-        {{ row.activityName }}<span *ngIf="row.activityType" class="text-slate-400"> / {{ row.activityType | titlecase }}</span>
-      </span>
-      <span class="text-xs font-medium text-[var(--destiny-gold)] bg-black/30 border border-[var(--destiny-gold)]/30 px-2 py-1 rounded shrink-0">{{ row.version }}</span>
-      <img [src]="ps.getGameIconUrl((row.game || game) === 'D1' ? 'D1' : 'D2')" class="w-4 h-4 shrink-0 object-contain" alt="game" />
-      <img [src]="ps.getPlatformIconUrl(row.activity.membershipType || 0)" class="w-4 h-4 platform-icon shrink-0" alt="platform" />
-      <span class="text-xs text-slate-300 font-medium truncate shrink-0 max-w-[120px]">{{ ps.getActivityDisplayName(row.activity) }}</span>
-      <span *ngIf="fireteamLine(row.activity) as ftLine"
-            class="activity-fireteam-line text-[11px] text-slate-400 leading-snug whitespace-nowrap overflow-hidden text-ellipsis shrink-0 max-w-[40%]">
-        <ng-container *ngIf="ftLine.kind === 'solo'">Solo</ng-container>
-        <ng-container *ngIf="ftLine.kind === 'with'">
-          with
-          <ng-container *ngFor="let name of ftLine.shownNames; let i = index; let last = last">
+      <div class="activity-chrono-row activity-row destiny-panel destiny-panel--compact flex items-center gap-2 min-w-0 transition-colors">
+        <ng-container *ngIf="ps.getActivityImage(row.activity, row.isD1) as img">
+          <img *ngIf="img && typeof img === 'string'" [src]="img" class="activity-chrono-thumb w-14 h-14 object-cover rounded shadow shrink-0 pgcr-thumb" [alt]="row.activityName || 'Activity'" />
+          <span *ngIf="img && typeof img !== 'string'" class="activity-chrono-thumb activity-image shrink-0" [innerHTML]="img"></span>
+        </ng-container>
+        <span class="text-sm text-slate-200 font-medium min-w-0 flex-1 break-words whitespace-normal">
+          {{ row.activityName }}<span *ngIf="row.activityType" class="text-slate-400"> / {{ row.activityType | titlecase }}</span>
+        </span>
+        <span class="text-xs font-medium text-[var(--destiny-gold)] bg-black/30 border border-[var(--destiny-gold)]/30 px-2 py-1 rounded shrink-0">{{ row.version }}</span>
+        <img [src]="ps.getGameIconUrl((row.game || game) === 'D1' ? 'D1' : 'D2')" class="w-4 h-4 shrink-0 object-contain" alt="game" />
+        <img [src]="ps.getPlatformIconUrl(row.activity.membershipType || 0)" class="w-4 h-4 platform-icon shrink-0" alt="platform" />
+        <span class="text-xs text-slate-300 font-medium shrink-0 break-words whitespace-normal">{{ ps.getActivityDisplayName(row.activity) }}</span>
+        <span *ngIf="fireteamLine(row.activity)?.kind === 'solo'"
+              class="text-[11px] text-slate-400 shrink-0">Solo</span>
+        <button type="button"
+                [attr.data-instance-id]="row.activity.activityDetails?.instanceId"
+                [attr.data-d1]="(row.game || game) === 'D1' ? '1' : '0'"
+                [title]="ps.uiI18n.t('pgcr.openReportHint')"
+                class="activity-pgcr-link text-xs font-mono shrink-0">
+          {{ ps.formatTime(row.activity.period) }}
+        </button>
+      </div>
+      <div *ngIf="fireteamMetaLine(row.activity) as ftMeta"
+           class="activity-fireteam-line text-[11px] text-slate-400 leading-snug break-words whitespace-normal px-1"
+           aria-live="polite">
+        <ng-container *ngIf="ftMeta.kind === 'loading'">Loading fireteam…</ng-container>
+        <ng-container *ngIf="ftMeta.kind === 'unavailable'">Fireteam unavailable</ng-container>
+        <ng-container *ngIf="ftMeta.kind === 'with'">
+          Fireteam:
+          <ng-container *ngFor="let name of ftMeta.shownNames; let i = index; let last = last">
             <button type="button"
                     class="activity-fireteam-name"
                     (click)="onFireteamNameTap($event, row.activity, i)">{{ name }}</button><span *ngIf="!last">, </span>
           </ng-container>
-          <span *ngIf="ftLine.more > 0"> +{{ ftLine.more }}</span>
         </ng-container>
-      </span>
-      <button type="button"
-              [attr.data-instance-id]="row.activity.activityDetails?.instanceId"
-              [attr.data-d1]="(row.game || game) === 'D1' ? '1' : '0'"
-              [title]="ps.uiI18n.t('pgcr.openReportHint')"
-              class="activity-pgcr-link text-xs font-mono shrink-0">
-        {{ ps.formatTime(row.activity.period) }}
-      </button>
+      </div>
     </div>
   </div>
 </ng-template>

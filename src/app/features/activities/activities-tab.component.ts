@@ -100,21 +100,25 @@ export class ActivitiesTabComponent {
   /**
    * Kick fireteam roster fill after results are on screen (60-second rule).
    * No-op when the switch is off — does not walk the host activity list.
-   * Returns '' so an *ngIf-gated template call paints no text.
    */
   kickFireteamSync(): string {
     if (!this.fireteam.enabled()) return '';
-    // Touch version / loading so the template redraws when rosters arrive.
     void this.fireteamRosters.version();
     void this.fireteamRosters.loading();
     const loading =
       !!this.ps.loadingActivities[this.ps.selectedDate] || !!this.ps.profileLoadInProgress;
     const membershipIds = d2PlayedWithMembershipIds(this.ps.selectedPlayers || []);
+    const all = this.fireteamRosters.collectActivitiesFromHost(this.ps);
+    const expanded = this.fireteamRosters.collectActivitiesFromHost(this.ps, {
+      expandedOnly: true,
+    });
     this.fireteamRosters.sync({
       date: String(this.ps.selectedDate || ''),
       loading,
       membershipIds,
-      activities: this.fireteamRosters.collectActivitiesFromHost(this.ps),
+      activities: all,
+      fillActivities: expanded,
+      archiveMaxInstanceId: this.ps.archiveCoverage?.instanceId ?? null,
     });
     return '';
   }
@@ -123,6 +127,13 @@ export class ActivitiesTabComponent {
     if (!this.fireteam.enabled()) return null;
     const id = activity?.activityDetails?.instanceId ?? activity?.instanceId;
     return this.fireteamRosters.lineFor(id);
+  }
+
+  /** Under-row Fireteam: / loading / unavailable (not Solo). */
+  fireteamMetaLine(activity: any): FireteamLineView | null {
+    const line = this.fireteamLine(activity);
+    if (!line || line.kind === 'solo') return null;
+    return line;
   }
 
   onFireteamNameTap(event: Event, activity: any, nameIndex: number): void {

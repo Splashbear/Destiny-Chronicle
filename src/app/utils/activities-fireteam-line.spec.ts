@@ -1,12 +1,15 @@
 import {
   ACTIVITIES_FIRETEAM_INSTANCE_CAP,
   displayFireteamName,
+  fireteamPgcrCacheKey,
   formatFireteamLine,
   isEligibleFireteamActivity,
+  isPostWatermarkInstance,
   needsFireteamIdPath,
   PRIVATE_GUARDIAN,
   rosterFromPrunedPgcr,
   splitFireteamInstanceIds,
+  unknownIdsForPgcrFill,
 } from './activities-fireteam-line';
 import { prunePgcr, resolveEntryFireteamId } from './pgcr-prune';
 
@@ -24,8 +27,8 @@ function act(partial: Record<string, unknown>) {
 }
 
 describe('activities-fireteam-line', () => {
-  it('formats with A, B +1 and Solo', () => {
-    expect(formatFireteamLine({ state: 'unknown' })).toBeNull();
+  it('lists all names on with; unknown is unavailable not with', () => {
+    expect(formatFireteamLine({ state: 'unknown' })?.kind).toBe('unavailable');
     expect(formatFireteamLine({ state: 'solo', names: [] })?.kind).toBe('solo');
     const line = formatFireteamLine({
       state: 'with',
@@ -36,8 +39,9 @@ describe('activities-fireteam-line', () => {
       ],
     })!;
     expect(line.kind).toBe('with');
-    expect(line.shownNames).toEqual(['A', 'B']);
-    expect(line.more).toBe(1);
+    expect(line.shownNames).toEqual(['A', 'B', 'C']);
+    expect(line.more).toBe(0);
+    expect(line.allNames.length).toBe(3);
   });
 
   it('blank / private names become Private Guardian', () => {
@@ -84,6 +88,26 @@ describe('activities-fireteam-line', () => {
     expect(split.instanceIds.length + split.fireteamInstanceIds.length).toBe(
       ACTIVITIES_FIRETEAM_INSTANCE_CAP
     );
+  });
+
+  it('includes unknown PvE and PvP ids in the PGCR fill set', () => {
+    const ids = unknownIdsForPgcrFill(
+      {
+        pveHit: { state: 'solo', names: [] },
+        pveMiss: { state: 'unknown' },
+        pvpMiss: { state: 'unknown' },
+      },
+      ['pveHit', 'pveMiss'],
+      ['pvpMiss']
+    );
+    expect(ids).toEqual(['pveMiss', 'pvpMiss']);
+  });
+
+  it('detects post-watermark instance ids and keys PGCR cache by game+instance', () => {
+    expect(isPostWatermarkInstance('16000000000', '15999999999')).toBeTrue();
+    expect(isPostWatermarkInstance('15999999999', '15999999999')).toBeFalse();
+    expect(isPostWatermarkInstance('100', '15999999999')).toBeFalse();
+    expect(fireteamPgcrCacheKey('D2', '16000000000')).toBe('D2|16000000000');
   });
 
   it('prune retains fireteamId from displayValue and roster never uses team', () => {
