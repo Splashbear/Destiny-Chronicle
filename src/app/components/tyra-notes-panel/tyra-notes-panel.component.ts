@@ -4,8 +4,10 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  EventEmitter,
   HostListener,
   OnDestroy,
+  Output,
   ViewChild,
   effect,
   inject,
@@ -64,18 +66,13 @@ import { TyraLineComponent } from '../tyra-line/tyra-line.component';
                           size="body"></dc-tyra-line>
           </li>
         </ul>
-        <section class="dc-tyra-notes__yir"
-                 *ngIf="tyra.yearInReview() as yir"
-                 aria-label="Year in Review">
-          <h3 class="dc-tyra-notes__yir-title">Year in Review · {{ yir.year }}</h3>
-          <ul class="dc-tyra-notes__yir-list">
-            <li *ngFor="let line of yir.lines">
-              <dc-tyra-line [text]="line.text"
-                            [iconUrl]="tyra.iconUrl()"
-                            size="body"></dc-tyra-line>
-            </li>
-          </ul>
-        </section>
+        <button type="button"
+                class="dc-tyra-notes__yir-teaser"
+                *ngIf="tyra.yearInReviewTeaser() as yir"
+                (click)="openYearInReview(yir.year)"
+                [attr.aria-label]="yir.text">
+          {{ yir.text }}
+        </button>
       </div>
     </div>
   `,
@@ -185,26 +182,24 @@ import { TyraLineComponent } from '../tyra-line/tyra-line.component';
     .dc-tyra-notes__list li {
       margin: 0;
     }
-    .dc-tyra-notes__yir {
-      margin-top: 0.85rem;
-      padding-top: 0.75rem;
-      border-top: 1px solid rgba(201, 162, 39, 0.28);
-    }
-    .dc-tyra-notes__yir-title {
-      margin: 0 0 0.55rem;
-      font: 600 0.92rem/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      color: #e4c04a;
-    }
-    .dc-tyra-notes__yir-list {
-      list-style: none;
-      margin: 0;
-      padding: 0;
+    .dc-tyra-notes__yir-teaser {
       display: flex;
-      flex-direction: column;
-      gap: 0.75rem;
+      align-items: center;
+      margin-top: 0.85rem;
+      padding: 0.65rem 0.75rem;
+      min-height: 44px;
+      width: 100%;
+      border: 1px solid rgba(201, 162, 39, 0.35);
+      border-radius: 8px;
+      background: rgba(201, 162, 39, 0.08);
+      color: #e4c04a;
+      font: 600 0.92rem/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      text-align: left;
+      cursor: pointer;
     }
-    .dc-tyra-notes__yir-list li {
-      margin: 0;
+    .dc-tyra-notes__yir-teaser:hover {
+      border-color: rgba(201, 162, 39, 0.55);
+      background: rgba(201, 162, 39, 0.14);
     }
     @media (min-width: 1025px) {
       .dc-tyra-notes__backdrop {
@@ -233,6 +228,7 @@ import { TyraLineComponent } from '../tyra-line/tyra-line.component';
 })
 export class TyraNotesPanelComponent implements AfterViewInit, OnDestroy {
   readonly tyra = inject(TyraNarratorService);
+  @Output() openYearInReviewYear = new EventEmitter<number>();
   @ViewChild('sheet') sheet?: ElementRef<HTMLElement>;
   statusText = '';
   private statusTimer: ReturnType<typeof setTimeout> | null = null;
@@ -290,6 +286,11 @@ export class TyraNotesPanelComponent implements AfterViewInit, OnDestroy {
     this.statusTimer = setTimeout(() => {
       this.statusText = '';
     }, 1600);
+  }
+
+  openYearInReview(year: number): void {
+    this.openYearInReviewYear.emit(year);
+    this.close();
   }
 
   close(): void {

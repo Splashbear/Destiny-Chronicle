@@ -7,6 +7,10 @@ import {
 } from './anniversary-helper';
 import { AnniversaryFirst } from '../components/anniversary-celebration-banner/anniversary-celebration-banner.component';
 import { isPlaceholderBungieIcon } from './bungie-icon-path';
+import {
+  anniversaryFirstDedupeKey,
+  firstsDisplayNameWithDifficulty,
+} from './firsts-display-name';
 
 export interface AnniversaryFirstEverInput {
   activity: ActivityHistory;
@@ -72,7 +76,7 @@ export function buildAnniversaryBannerRows(input: {
   for (const match of matches) {
     const first = match.first as ActivityFirstCompletion & ActivityHistory;
     const isHistory = !('type' in first) || match.type === 'first-ever';
-    const activityName =
+    const rawName =
       isHistory && !first.name
         ? resolvers.getActivityName(
             first as ActivityHistory,
@@ -93,14 +97,25 @@ export function buildAnniversaryBannerRows(input: {
       firstEvers: input.firstEvers,
     });
 
-    const key = `${match.type}|${game}|${activityName}|${completionDate}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-
     const isD1 = game === 'D1';
     const referenceId =
       (first as ActivityFirstCompletion).referenceId ||
       (first as ActivityHistory).activityDetails?.referenceId;
+    const activityName = firstsDisplayNameWithDifficulty({
+      game,
+      name: rawName,
+      referenceId,
+    });
+
+    const key = anniversaryFirstDedupeKey({
+      type: match.type,
+      game,
+      activityName,
+      completionDate,
+      referenceId,
+    });
+    if (seen.has(key)) continue;
+    seen.add(key);
     let iconUrl: string | null = null;
     let pgcrImageUrl: string | null = null;
     if (referenceId != null) {

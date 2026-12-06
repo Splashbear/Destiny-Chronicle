@@ -1,7 +1,7 @@
 /**
- * Lean Year in Review card for Tyra’s notes panel (not a nav tab).
- * Strictly year-scoped to the last complete calendar year — never career
- * selectors, never the incomplete current year (e.g. 2026).
+ * Year in Review — year-scoped dossier page (+ panel teaser).
+ * Never career selectors; never the incomplete current calendar year.
+ * Callers pass an explicit year or use defaultYearInReviewYear(asOf).
  */
 import { fillTyraTemplate, tyraLineById } from '../data/tyra-lines';
 import type { TyraInsightLine, TyraInsightSources } from './tyra-insights';
@@ -20,8 +20,7 @@ import {
   longestStreakForDays,
   type TyraDayRollup,
 } from './tyra-day-rollup';
-/** Last complete calendar year as of the batch-2 brief. */
-export const TYRA_YEAR_IN_REVIEW_YEAR = 2025;
+
 
 const HOUR = 3600;
 const FLOOR_STREAK_DAYS = 7;
@@ -313,15 +312,99 @@ export function pickYearReviewLines(
 }
 
 /**
- * Assemble 4–6 eligible year-scoped lines for the Year in Review card.
+ * Complete calendar years where this profile set has any recorded play
+ * (year bars or day rollup). Does not use the 20h FLOOR_YEAR_SECONDS gate.
+ * D1 and D2 contribute separately; the list is a union of years.
+ */
+export function listEligibleYearInReviewYears(
+  sources: TyraInsightSources | null | undefined,
+  asOf: Date = new Date()
+): number[] {
+  if (!sources) return [];
+  const last = lastCompleteCalendarYear(asOf);
+  const years = new Set<number>();
+  for (const game of ['D1', 'D2'] as const) {
+    for (const bar of sources.yearBarsByGame?.[game]?.years || []) {
+      if (bar.year <= last && (bar.seconds > 0 || (bar.games || 0) > 0)) {
+        years.add(bar.year);
+      }
+    }
+    const days = sources.dayRollup?.[game]?.daySeconds || {};
+    for (const ymd of Object.keys(days)) {
+      const y = Number(ymd.slice(0, 4));
+      if (!Number.isFinite(y) || y > last) continue;
+      if ((days[ymd] || 0) > 0) years.add(y);
+    }
+  }
+  return [...years].sort((a, b) => b - a);
+}
+
+/** Games that have play in a given complete year (never merged). */
+export function yearInReviewGamesForYear(
+  sources: TyraInsightSources | null | undefined,
+  year: number,
+  asOf: Date = new Date()
+): Array<'D1' | 'D2'> {
+  if (!sources || year > lastCompleteCalendarYear(asOf)) return [];
+  const out: Array<'D1' | 'D2'> = [];
+  for (const game of ['D2', 'D1'] as const) {
+    const bar = (sources.yearBarsByGame?.[game]?.years || []).find(y => y.year === year);
+    if (bar && (bar.seconds > 0 || (bar.games || 0) > 0)) {
+      out.push(game);
+      continue;
+    }
+    const days = sources.dayRollup?.[game]?.daySeconds || {};
+    const hasDay = Object.keys(days).some(
+      ymd => ymd.startsWith(`${year}-`) && (days[ymd] || 0) > 0
+    );
+    if (hasDay) out.push(game);
+  }
+  return out;
+}
+
+/**
+ * Default review year: last complete calendar year if eligible, else most recent eligible.
+ * On 1 Jan 2027 with 2026 play → 2026 (not 2025, not 2027).
+ */
+export function defaultYearInReviewYear(
+  sources: TyraInsightSources | null | undefined,
+  asOf: Date = new Date()
+): number | null {
+  const eligible = listEligibleYearInReviewYears(sources, asOf);
+  if (!eligible.length) return null;
+  const last = lastCompleteCalendarYear(asOf);
+  if (eligible.includes(last)) return last;
+  return eligible[0];
+}
+
+export interface TyraYearInReviewTeaser {
+  year: number;
+  text: string;
+}
+
+/** Short panel teaser — not the full line list. */
+export function selectYearInReviewTeaser(
+  sources: TyraInsightSources | null | undefined,
+  asOf: Date = new Date()
+): TyraYearInReviewTeaser | null {
+  if (!sources || sources.pending) return null;
+  const year = defaultYearInReviewYear(sources, asOf);
+  if (year == null) return null;
+  return { year, text: `Your ${year} in review` };
+}
+
+/**
+ * Assemble year-scoped lines for the Year in Review page (or tests).
  * D1 and D2 stay separate. Omits fireteammate lines. Drops any line with no
  * review-year data rather than filling with career facts.
  */
 export function assembleYearInReviewCard(
   sources: TyraInsightSources | null | undefined,
-  year: number = TYRA_YEAR_IN_REVIEW_YEAR,
-  asOf: Date = new Date()
+  year: number,
+  asOf: Date = new Date(),
+  max = 8
 ): TyraYearInReviewCard | null {
+  if (year == null || !Number.isFinite(year)) return null;
   if (!sources || sources.pending) return null;
   if (year > lastCompleteCalendarYear(asOf)) return null;
 
@@ -338,7 +421,7 @@ export function assembleYearInReviewCard(
     ),
   ];
 
-  const lines = pickYearReviewLines(candidates, year, asOf, 6);
+  const lines = pickYearReviewLines(candidates, year, asOf, max);
   if (!lines.length) return null;
   return { year, lines };
 }

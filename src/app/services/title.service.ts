@@ -38,6 +38,31 @@ export interface PlayerIdentityMin {
   platform: string;
 }
 
+/** Same objective progress math the seal poster uses (visible objectives only). */
+export function titleProgressPercentFromObjectives(
+  objectives:
+    | Array<{
+        complete?: boolean;
+        visible?: boolean;
+        completionValue?: number;
+        progress?: number;
+      }>
+    | null
+    | undefined
+): number | undefined {
+  if (!Array.isArray(objectives) || !objectives.length) return undefined;
+  let total = 0;
+  let done = 0;
+  for (const obj of objectives) {
+    if (obj?.visible === false) continue;
+    const target = obj.completionValue ?? 1;
+    total += target;
+    done += Math.min(obj.progress ?? (obj.complete ? target : 0), target);
+  }
+  if (total <= 0) return undefined;
+  return Math.round((done / total) * 100);
+}
+
 @Injectable({ providedIn: 'root' })
 export class TitleService {
   constructor(
@@ -132,26 +157,10 @@ export class TitleService {
       const completed = record ? ((record.state & 1) !== 0) : false;
       const missingRecord = !record;
 
-      let progressPercent: number | undefined;
-      const objectives = record?.objectives as Array<{
-        complete?: boolean;
-        visible?: boolean;
-        completionValue?: number;
-        progress?: number;
-      }> | undefined;
-      if (!completed && Array.isArray(objectives) && objectives.length) {
-        let total = 0;
-        let done = 0;
-        for (const obj of objectives) {
-          if (obj?.visible === false) continue;
-          const target = obj.completionValue ?? 1;
-          total += target;
-          done += Math.min(obj.progress ?? (obj.complete ? target : 0), target);
-        }
-        if (total > 0) {
-          progressPercent = Math.round((done / total) * 100);
-        }
-      }
+      // Same objective math the seal poster shows — do not invent child-triumph %.
+      const progressPercent = completed
+        ? undefined
+        : titleProgressPercentFromObjectives(record?.objectives);
 
       // gilding
       let isGilded = false;
@@ -256,6 +265,16 @@ export class TitleService {
             existing.progressPercent = undefined;
             existing.missingRecord = false;
             if (!existing.icon) existing.icon = t.icon;
+          } else if (!existing.completed && !t.completed) {
+            // Keep the best poster-available unearned percent across accounts.
+            const next = t.progressPercent;
+            if (
+              next != null &&
+              Number.isFinite(next) &&
+              (existing.progressPercent == null || next > existing.progressPercent)
+            ) {
+              existing.progressPercent = next;
+            }
           }
         }
       }
