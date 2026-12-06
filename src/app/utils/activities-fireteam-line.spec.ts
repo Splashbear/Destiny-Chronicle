@@ -12,8 +12,10 @@ import {
   needsFireteamIdPath,
   PRIVATE_GUARDIAN,
   rosterFromPrunedPgcr,
+  shouldBumpVersionAfterEmptyEnqueue,
   shouldClearFireteamLoadingIndicator,
   shouldEnqueueLivePgcrFill,
+  shouldRunLoadingCancel,
   splitFireteamInstanceIds,
   unknownIdsForPgcrFill,
   type FireteamInstanceRoster,
@@ -182,6 +184,68 @@ describe('activities-fireteam-line', () => {
         hasInflightDateRequest: true,
       })
     ).toBeFalse();
+  });
+
+  it('repeated kicks while loading or at the ceiling do not change version', () => {
+    let version = 0;
+    let loadingCancelArmed = false;
+    let hasInflight = true;
+    let fillQueueLength = 2;
+    let pendingCount = 2;
+    let fillWorkers = 0;
+    let loading = true;
+
+    const kickWhileLoading = () => {
+      if (
+        !shouldRunLoadingCancel({
+          alreadyCanceledThisEpisode: loadingCancelArmed,
+          hasInflight,
+          fillQueueLength,
+          pendingCount,
+          fillWorkers,
+        })
+      ) {
+        return;
+      }
+      loadingCancelArmed = true;
+      hasInflight = false;
+      fillQueueLength = 0;
+      pendingCount = 0;
+      if (loading) {
+        loading = false;
+        version += 1;
+      }
+    };
+
+    kickWhileLoading();
+    expect(version).toBe(1);
+    kickWhileLoading();
+    kickWhileLoading();
+    expect(version).toBe(1);
+
+    // Ceiling full: empty enqueue with no roster/loading change must not bump.
+    const remaining = livePgcrQueueRemainingSlots(ACTIVITIES_FIRETEAM_LIVE_QUEUE_CAP);
+    expect(remaining).toBe(0);
+    expect(capLivePgcrQueue(['99', '100'], remaining)).toEqual([]);
+    expect(
+      shouldBumpVersionAfterEmptyEnqueue({
+        appliedRosterFromCache: false,
+        clearedLoading: false,
+      })
+    ).toBeFalse();
+    const versionAtCeiling = version;
+    // Simulate three no-op enqueues at the ceiling.
+    for (let i = 0; i < 3; i++) {
+      if (
+        shouldBumpVersionAfterEmptyEnqueue({
+          appliedRosterFromCache: false,
+          clearedLoading: false,
+        })
+      ) {
+        version += 1;
+      }
+    }
+    expect(version).toBe(versionAtCeiling);
   });
 
   it('second sync with the same date key does not call getPGCR again for an attempted unknown', async () => {

@@ -189,7 +189,6 @@
           <div class="destiny-surface-panel p-4 flex flex-wrap items-center justify-between gap-2 dc-otd-toolbar">
             <span class="text-slate-300 dc-otd-toolbar__duration">Total time on the selected date for all activities ({{ ps.formatSelectedDateLabel() }})<span *ngIf="ps.hasAccountFilterForActivities" class="block text-xs text-[var(--destiny-gold)]/90 mt-1">Showing selected accounts only</span></span>
             <div class="flex flex-wrap items-center gap-2">
-              <ng-container *ngIf="fireteam.enabled()">{{ kickFireteamSync() }}</ng-container>
               <button type="button"
                       class="activity-toolbar-btn"
                       [class.activity-segment-btn-active]="fireteam.enabled()"
@@ -203,12 +202,12 @@
                     aria-live="polite">Loading fireteam…</span>
               <button type="button"
                       class="activity-toolbar-btn"
-                      (click)="ps.collapseAllActivityYears()">
+                      (click)="onCollapseAllActivityYears()">
                 {{ ps.uiI18n.t('activities.collapseAllYears') }}
               </button>
               <button type="button"
                       class="activity-toolbar-btn"
-                      (click)="ps.expandAllActivityYears()">
+                      (click)="onExpandAllActivityYears()">
                 {{ ps.uiI18n.t('activities.expandAllYears') }}
               </button>
               <div class="activity-view-segment" role="group" [attr.aria-label]="ps.uiI18n.t('activities.viewCards')">
@@ -249,7 +248,7 @@
           <div *ngIf="ps.getDisplayedAccountGroupsForGame('D2').length > 0" class="space-y-6">
             <button type="button"
                     class="activity-collapse-toggle flex items-center gap-2 mb-4 w-full text-left group"
-                    (click)="ps.toggleActivityGameCollapsed('D2')"
+                    (click)="onToggleActivityGameCollapsed('D2')"
                     [attr.aria-expanded]="!ps.isActivityGameCollapsed('D2')"
                     [attr.aria-label]="ps.isActivityGameCollapsed('D2') ? ps.uiI18n.t('activities.show') + ' Destiny 2' : ps.uiI18n.t('activities.hide') + ' Destiny 2'">
               <img [src]="ps.getGameIconUrl('D2')" class="w-6 h-6 flex-shrink-0" alt="" />
@@ -268,7 +267,7 @@
                    [attr.id]="'activity-year-D2-' + yearGroup.year + '-' + gi + '-' + yi">
                 <button type="button"
                         class="activity-collapse-toggle activity-year-heading flex items-center mb-4 w-full text-left group"
-                        (click)="ps.toggleActivityYearCollapsed('D2', yearGroup.year)"
+                        (click)="onToggleActivityYearCollapsed('D2', yearGroup.year)"
                         [attr.aria-expanded]="!ps.isActivityYearCollapsed('D2', yearGroup.year)"
                         [attr.aria-label]="(ps.isActivityYearCollapsed('D2', yearGroup.year) ? ps.uiI18n.t('activities.expand') : ps.uiI18n.t('activities.collapse')) + ' ' + yearGroup.year">
                   <ng-container *ngIf="ps.getActivityYearHeadingMeta('D2', yearGroup) as meta">

@@ -14,7 +14,7 @@
 
 ### Website
 - **Open:** [PR #178](https://github.com/Splashbear/Destiny-Chronicle/pull/178) — wrap Activities fireteam names like Firsts raid cards (`Fireteam: …`), fill unknown/post-watermark D2 PvE+PvP from client PGCR cache/live (expanded years, concurrency 3, cache `D2|instanceId`). No api-server change.
-- **Follow-up on #178:** stop live PGCR retries after any session attempt (including unknown); cancel live queue on date change / while lookup loading (clear toolbar loading; invalidate in-flight date load); live-queue **ceiling** 24 (not per-wave).
+- **Follow-up on #178:** stop live PGCR retries after any session attempt (including unknown); cancel live queue on date change / while lookup loading (once per episode; clear toolbar loading; invalidate in-flight date load); live-queue **ceiling** 24; kick via ngDoCheck fingerprint / explicit expand triggers (not template CD).
 - **Do not merge / deploy** until Splashbear reviews.
 
 ## Progress (2026-12-06) — Activities Fireteam toggle (review only)

@@ -18,8 +18,10 @@ import {
   instanceIdOfActivity,
   livePgcrQueueRemainingSlots,
   rosterFromPrunedPgcr,
+  shouldBumpVersionAfterEmptyEnqueue,
   shouldClearFireteamLoadingIndicator,
   shouldEnqueueLivePgcrFill,
+  shouldRunLoadingCancel,
   splitFireteamInstanceIds,
   unknownIdsForPgcrFill,
 } from '../utils/activities-fireteam-line';
@@ -61,9 +63,12 @@ export class ActivitiesFireteamRosterService {
   private fillQueue: string[] = [];
   private fillWorkers = 0;
   private fillToken = 0;
+  /** True after we cancel once for the current opts.loading episode. */
+  private loadingCancelArmed = false;
 
   clear(): void {
     this.syncToken++;
+    this.loadingCancelArmed = false;
     this.cancelLiveFill();
     this.rosters.clear();
     this.nameIds.clear();
@@ -121,11 +126,24 @@ export class ActivitiesFireteamRosterService {
       return;
     }
     if (opts.loading) {
-      // Invalidate any in-flight /played-with/rosters so it cannot enqueue a live wave mid-lookup.
+      // Once per loading episode, and only when there is pipeline work to cancel.
+      if (
+        !shouldRunLoadingCancel({
+          alreadyCanceledThisEpisode: this.loadingCancelArmed,
+          hasInflight: !!this.inflight,
+          fillQueueLength: this.fillQueue.length,
+          pendingCount: this.pendingIds.size,
+          fillWorkers: this.fillWorkers,
+        })
+      ) {
+        return;
+      }
+      this.loadingCancelArmed = true;
       this.invalidateDateLoad();
       this.cancelLiveFill();
       return;
     }
+    this.loadingCancelArmed = false;
     if (!opts.date || !opts.membershipIds.length) {
       return;
     }
@@ -178,27 +196,32 @@ export class ActivitiesFireteamRosterService {
 
   /** Drop an in-flight date roster request so its completion cannot enqueue live fills. */
   private invalidateDateLoad(): void {
+    if (!this.inflight) return;
     this.syncToken++;
     this.inflight = null;
   }
 
   /**
-   * Bump fillToken and drop the live queue (in-flight workers no-op on write).
+   * Drop the live queue when there is work to cancel (in-flight workers no-op on write).
    * Clears toolbar loading when no date request remains (pendingIds already cleared →
    * rows stay on names / Fireteam unavailable, not "Loading fireteam…").
    */
   private cancelLiveFill(): void {
-    this.fillToken++;
-    this.fillQueue = [];
-    this.pendingIds.clear();
-    if (!this.inflight) {
+    const hadPipeline =
+      this.fillQueue.length > 0 || this.pendingIds.size > 0 || this.fillWorkers > 0;
+    if (hadPipeline) {
+      this.fillToken++;
+      this.fillQueue = [];
+      this.pendingIds.clear();
+    }
+    if (!this.inflight && this.loading()) {
       this.loading.set(false);
       this.version.update(v => v + 1);
     }
   }
 
-  /** Clear toolbar loading only when the live pipeline and date request are fully idle. */
-  private maybeClearLoading(): void {
+  /** Clear toolbar loading only when idle and the indicator is still on. Returns whether it cleared. */
+  private maybeClearLoading(): boolean {
     if (
       !shouldClearFireteamLoadingIndicator({
         fillQueueLength: this.fillQueue.length,
@@ -206,10 +229,12 @@ export class ActivitiesFireteamRosterService {
         hasInflightDateRequest: !!this.inflight,
       })
     ) {
-      return;
+      return false;
     }
+    if (!this.loading()) return false;
     this.loading.set(false);
     this.version.update(v => v + 1);
+    return true;
   }
 
   private fillTargetIds(activities: ActivityFireteamLike[]): string[] {
@@ -292,6 +317,7 @@ export class ActivitiesFireteamRosterService {
   private enqueuePgcrFill(candidateIds: string[]): void {
     if (!this.toggle.enabled()) return;
     const need: string[] = [];
+    let appliedRosterFromCache = false;
     for (const id of candidateIds) {
       const cacheKey = fireteamPgcrCacheKey('D2', id);
       const pgcrCacheEntry = this.pgcrRosterCache.has(cacheKey)
@@ -299,11 +325,18 @@ export class ActivitiesFireteamRosterService {
         : null;
       // Already attempted (including unknown) → apply unavailable, never re-queue.
       if (pgcrCacheEntry != null && pgcrCacheEntry.state !== 'unknown') {
-        this.rosters.set(id, pgcrCacheEntry);
+        if (this.rosters.get(id) !== pgcrCacheEntry) {
+          this.rosters.set(id, pgcrCacheEntry);
+          appliedRosterFromCache = true;
+        }
         continue;
       }
       if (pgcrCacheEntry != null && pgcrCacheEntry.state === 'unknown') {
-        this.rosters.set(id, { state: 'unknown' });
+        const cur = this.rosters.get(id);
+        if (!cur || cur.state !== 'unknown') {
+          this.rosters.set(id, { state: 'unknown' });
+          appliedRosterFromCache = true;
+        }
         continue;
       }
       if (
@@ -326,8 +359,18 @@ export class ActivitiesFireteamRosterService {
     const capped = capLivePgcrQueue(need, remaining);
     if (!capped.length) {
       this.persistDateCache(this.syncToken, this.fillToken);
-      this.maybeClearLoading();
-      this.version.update(v => v + 1);
+      const clearedLoading = this.maybeClearLoading();
+      if (
+        shouldBumpVersionAfterEmptyEnqueue({
+          appliedRosterFromCache,
+          clearedLoading,
+        })
+      ) {
+        // maybeClearLoading already bumped when it cleared; only bump for roster applies.
+        if (appliedRosterFromCache && !clearedLoading) {
+          this.version.update(v => v + 1);
+        }
+      }
       return;
     }
     for (const id of capped) {

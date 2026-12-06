@@ -305,9 +305,10 @@ export function livePgcrQueueRemainingSlots(
 
 /** Cap and dedupe live-queue candidates in list order. */
 export function capLivePgcrQueue(ids: string[], cap = ACTIVITIES_FIRETEAM_LIVE_QUEUE_CAP): string[] {
+  const limit = Math.max(0, cap);
+  if (limit === 0) return [];
   const out: string[] = [];
   const seen = new Set<string>();
-  const limit = Math.max(0, cap);
   for (const id of ids) {
     if (!id || seen.has(id)) continue;
     seen.add(id);
@@ -324,4 +325,32 @@ export function shouldClearFireteamLoadingIndicator(opts: {
   hasInflightDateRequest: boolean;
 }): boolean {
   return opts.fillQueueLength === 0 && opts.fillWorkers === 0 && !opts.hasInflightDateRequest;
+}
+
+/**
+ * Whether a sync(opts.loading) call should invalidate/cancel.
+ * Once per loading episode, and only when there is pipeline work to cancel.
+ */
+export function shouldRunLoadingCancel(opts: {
+  alreadyCanceledThisEpisode: boolean;
+  hasInflight: boolean;
+  fillQueueLength: number;
+  pendingCount: number;
+  fillWorkers: number;
+}): boolean {
+  if (opts.alreadyCanceledThisEpisode) return false;
+  return (
+    opts.hasInflight ||
+    opts.fillQueueLength > 0 ||
+    opts.pendingCount > 0 ||
+    opts.fillWorkers > 0
+  );
+}
+
+/** Empty enqueue must not bump version unless rosters or loading actually changed. */
+export function shouldBumpVersionAfterEmptyEnqueue(opts: {
+  appliedRosterFromCache: boolean;
+  clearedLoading: boolean;
+}): boolean {
+  return opts.appliedRosterFromCache || opts.clearedLoading;
 }

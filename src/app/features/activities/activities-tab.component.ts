@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DoCheck, inject } from '@angular/core';
 import { AnniversaryCelebrationBannerComponent } from '../../components/anniversary-celebration-banner/anniversary-celebration-banner.component';
 import { TyraLineComponent } from '../../components/tyra-line/tyra-line.component';
 import { TextViewService } from '../../services/text-view.service';
@@ -32,7 +32,7 @@ interface TextDaySection {
   styleUrls: ['../../components/player-search/player-search-tab-shared.scss'],
   changeDetection: ChangeDetectionStrategy.Default,
 })
-export class ActivitiesTabComponent {
+export class ActivitiesTabComponent implements DoCheck {
   /** Host is PlayerSearchComponent today (CODE_CLEANUP_SPEC Step 4). */
   readonly ps = inject(ACTIVITIES_HOST);
   readonly text = inject(TextViewService);
@@ -44,6 +44,23 @@ export class ActivitiesTabComponent {
   private textDate = '';
   private textSig = '';
   private textCache: { sections: TextDaySection[]; total: number; shown: number } | null = null;
+  /** Last host fingerprint that triggered a fireteam sync (never kick from the template). */
+  private fireteamKickSig = '';
+
+  /**
+   * Drive fireteam sync from host fingerprint changes (date / lookup / rows / expand),
+   * not from template CD. Matches accomplishments-tab ngDoCheck pattern.
+   */
+  ngDoCheck(): void {
+    if (!this.fireteam.enabled()) {
+      this.fireteamKickSig = '';
+      return;
+    }
+    const sig = this.fireteamHostFingerprint();
+    if (sig === this.fireteamKickSig) return;
+    this.fireteamKickSig = sig;
+    this.kickFireteamSync();
+  }
 
   /**
    * Same activities as the full On this Day panels, windowed so long lists stay small.
@@ -92,19 +109,51 @@ export class ActivitiesTabComponent {
     this.fireteam.toggle();
     if (!this.fireteam.enabled()) {
       this.fireteamRosters.clear();
+      this.fireteamKickSig = '';
       return;
     }
+    this.fireteamKickSig = this.fireteamHostFingerprint();
     this.kickFireteamSync();
+  }
+
+  onToggleActivityGameCollapsed(game: 'D1' | 'D2'): void {
+    this.ps.toggleActivityGameCollapsed(game);
+    if (game === 'D2' && this.fireteam.enabled()) {
+      this.fireteamKickSig = this.fireteamHostFingerprint();
+      this.kickFireteamSync();
+    }
+  }
+
+  onToggleActivityYearCollapsed(game: 'D1' | 'D2', year: string | number): void {
+    this.ps.toggleActivityYearCollapsed(game, year);
+    if (game === 'D2' && this.fireteam.enabled()) {
+      this.fireteamKickSig = this.fireteamHostFingerprint();
+      this.kickFireteamSync();
+    }
+  }
+
+  onExpandAllActivityYears(): void {
+    this.ps.expandAllActivityYears();
+    if (this.fireteam.enabled()) {
+      this.fireteamKickSig = this.fireteamHostFingerprint();
+      this.kickFireteamSync();
+    }
+  }
+
+  onCollapseAllActivityYears(): void {
+    this.ps.collapseAllActivityYears();
+    if (this.fireteam.enabled()) {
+      this.fireteamKickSig = this.fireteamHostFingerprint();
+      this.kickFireteamSync();
+    }
   }
 
   /**
    * Kick fireteam roster fill after results are on screen (60-second rule).
-   * No-op when the switch is off — does not walk the host activity list.
+   * Explicit triggers / ngDoCheck only — never call from the template.
    */
-  kickFireteamSync(): string {
-    if (!this.fireteam.enabled()) return '';
-    void this.fireteamRosters.version();
-    void this.fireteamRosters.loading();
+  kickFireteamSync(): void {
+    if (!this.fireteam.enabled()) return;
     const loading =
       !!this.ps.loadingActivities[this.ps.selectedDate] || !!this.ps.profileLoadInProgress;
     const membershipIds = d2PlayedWithMembershipIds(this.ps.selectedPlayers || []);
@@ -120,11 +169,12 @@ export class ActivitiesTabComponent {
       fillActivities: expanded,
       archiveMaxInstanceId: this.ps.archiveCoverage?.instanceId ?? null,
     });
-    return '';
   }
 
   fireteamLine(activity: any): FireteamLineView | null {
     if (!this.fireteam.enabled()) return null;
+    // Read version so roster/fill updates schedule CD without a template kick.
+    void this.fireteamRosters.version();
     const id = activity?.activityDetails?.instanceId ?? activity?.instanceId;
     return this.fireteamRosters.lineFor(id);
   }
@@ -143,6 +193,37 @@ export class ActivitiesTabComponent {
     const mid = this.fireteamRosters.membershipIdForName(id, nameIndex);
     if (!mid) return;
     this.fireteamRosters.openPlayedWithPartner(mid, tab => this.ps.onTabChange(tab));
+  }
+
+  /**
+   * Host inputs that should re-run fireteam sync when they change.
+   * Intentionally excludes roster version/loading so fills cannot loop CD.
+   */
+  private fireteamHostFingerprint(): string {
+    const date = String(this.ps.selectedDate || '');
+    const loading =
+      !!this.ps.loadingActivities[date] || !!this.ps.profileLoadInProgress ? '1' : '0';
+    const mids = d2PlayedWithMembershipIds(this.ps.selectedPlayers || []).join(',');
+    const gameCollapsed = this.ps.isActivityGameCollapsed?.('D2') ? '1' : '0';
+    const expandedYears: string[] = [];
+    for (const group of this.ps.getDisplayedAccountGroupsForGame?.('D2') || []) {
+      for (const yearGroup of group.yearGroups || []) {
+        const year = String(yearGroup.year ?? '');
+        if (!year) continue;
+        if (!this.ps.isActivityYearCollapsed?.('D2', year)) {
+          expandedYears.push(year);
+        }
+      }
+    }
+    return [
+      date,
+      loading,
+      mids,
+      this.displayedRowSig(),
+      gameCollapsed,
+      expandedYears.join(','),
+      String(this.ps.archiveCoverage?.instanceId ?? ''),
+    ].join('|');
   }
 
   /** Changes when any account's rows change, so a list built before the last account arrived cannot stick. */
