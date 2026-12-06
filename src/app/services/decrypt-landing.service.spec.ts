@@ -87,4 +87,21 @@ describe('DecryptLandingService', () => {
     svc.openSearchPanel();
     expect(svc.phase()).toBe('searchOpen');
   });
+
+  it('fail-safe dismisses when unzipComplete never fires', (done) => {
+    jasmine.clock().install();
+    try {
+      svc.offerIfEligible({ fromUrlRestore: false });
+      svc.complete();
+      expect(svc.phase()).toBe('unzipping');
+      expect(svc.visible()).toBe(true);
+      jasmine.clock().tick(2600);
+      expect(svc.visible()).toBe(false);
+      expect(svc.phase()).toBe('done');
+      done();
+    } finally {
+      jasmine.clock().uninstall();
+    }
+  });
 });
+

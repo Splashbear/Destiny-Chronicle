@@ -25,6 +25,9 @@ export class DecryptLandingService {
   readonly ownsLoad = signal(false);
 
   private materializeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** If engram-3d never emits unzipComplete, dismiss so the gate cannot swallow clicks. */
+  private unzipFailSafeTimer: ReturnType<typeof setTimeout> | null = null;
+  private static readonly UNZIP_FAIL_SAFE_MS = 2500;
 
   /** Hard-light dossier CSS is on (experiment default: on). */
   readonly hardlightEnabled = signal(true);
@@ -117,21 +120,42 @@ export class DecryptLandingService {
       return;
     }
     this.phase.set('unzipping');
+    this.armUnzipFailSafe();
   }
 
   /** Called by the landing when the facet fly-out finishes. */
   finishUnzip(): void {
+    this.clearUnzipFailSafe();
     if (!this.visible() && this.phase() !== 'unzipping') return;
     this.dismissWithMaterialize();
   }
 
   hideQuietly(): void {
+    this.clearUnzipFailSafe();
     this.visible.set(false);
     this.phase.set('done');
     this.ownsLoad.set(false);
   }
 
+  private armUnzipFailSafe(): void {
+    this.clearUnzipFailSafe();
+    this.unzipFailSafeTimer = setTimeout(() => {
+      this.unzipFailSafeTimer = null;
+      if (this.phase() === 'unzipping' || this.visible()) {
+        this.dismissWithMaterialize();
+      }
+    }, DecryptLandingService.UNZIP_FAIL_SAFE_MS);
+  }
+
+  private clearUnzipFailSafe(): void {
+    if (this.unzipFailSafeTimer) {
+      clearTimeout(this.unzipFailSafeTimer);
+      this.unzipFailSafeTimer = null;
+    }
+  }
+
   private dismissWithMaterialize(): void {
+    this.clearUnzipFailSafe();
     this.visible.set(false);
     this.phase.set('done');
     // Keep ownsLoad true by default so the legacy strip does not flash after a ready handoff.

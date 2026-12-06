@@ -1,8 +1,10 @@
 import {
   collectModalSearchPlayers,
   filterModalSelectedPlayers,
+  mergeFavoritesIntoModalSearchLists,
 } from './modal-search-players';
 import { PlayerSearchDisplay } from '../models/player-search-display.model';
+import { canonicalAccountKey } from './account-key';
 
 function player(
   partial: Partial<PlayerSearchDisplay> & { membershipId: string }
@@ -35,5 +37,32 @@ describe('modal-search-players', () => {
     const keys = new Set(['D2|a']);
     const filtered = filterModalSelectedPlayers([a, b], keys, (p) => `D2|${p.membershipId}`);
     expect(filtered).toEqual([a]);
+  });
+
+  it('merges a playable D1 favorite missing from search without name-dedupe', () => {
+    const cross = player({
+      membershipId: '111',
+      membershipType: 2,
+      game: 'D2',
+      isCrossSavePrimary: true,
+      displayName: 'Splashbear',
+    });
+    const merged = mergeFavoritesIntoModalSearchLists(
+      { crossSavePlayer: cross, d2SearchResults: [cross], d1SearchResults: [] },
+      [
+        {
+          membershipId: '555',
+          membershipType: 2,
+          game: 'D1',
+          displayName: 'Puddlecubs',
+          platform: 'PSN',
+          lastUpdated: '2026-01-01',
+          compositeKey: 'D1|2|555',
+        },
+      ],
+      canonicalAccountKey
+    );
+    expect(merged.d1SearchResults.length).toBe(1);
+    expect(canonicalAccountKey(merged.d1SearchResults[0])).toBe('D1|2|555');
   });
 });
