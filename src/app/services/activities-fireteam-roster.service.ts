@@ -16,7 +16,9 @@ import {
   fireteamPgcrCacheKey,
   formatFireteamLine,
   instanceIdOfActivity,
+  livePgcrQueueRemainingSlots,
   rosterFromPrunedPgcr,
+  shouldClearFireteamLoadingIndicator,
   shouldEnqueueLivePgcrFill,
   splitFireteamInstanceIds,
   unknownIdsForPgcrFill,
@@ -119,6 +121,8 @@ export class ActivitiesFireteamRosterService {
       return;
     }
     if (opts.loading) {
+      // Invalidate any in-flight /played-with/rosters so it cannot enqueue a live wave mid-lookup.
+      this.invalidateDateLoad();
       this.cancelLiveFill();
       return;
     }
@@ -134,6 +138,7 @@ export class ActivitiesFireteamRosterService {
     const fillIds = this.fillTargetIds(opts.fillActivities ?? opts.activities);
 
     if (key !== this.lastKey) {
+      this.invalidateDateLoad();
       this.cancelLiveFill();
     }
 
@@ -171,11 +176,40 @@ export class ActivitiesFireteamRosterService {
     );
   }
 
-  /** Bump fillToken and drop the live queue (in-flight workers no-op on write). */
+  /** Drop an in-flight date roster request so its completion cannot enqueue live fills. */
+  private invalidateDateLoad(): void {
+    this.syncToken++;
+    this.inflight = null;
+  }
+
+  /**
+   * Bump fillToken and drop the live queue (in-flight workers no-op on write).
+   * Clears toolbar loading when no date request remains (pendingIds already cleared →
+   * rows stay on names / Fireteam unavailable, not "Loading fireteam…").
+   */
   private cancelLiveFill(): void {
     this.fillToken++;
     this.fillQueue = [];
     this.pendingIds.clear();
+    if (!this.inflight) {
+      this.loading.set(false);
+      this.version.update(v => v + 1);
+    }
+  }
+
+  /** Clear toolbar loading only when the live pipeline and date request are fully idle. */
+  private maybeClearLoading(): void {
+    if (
+      !shouldClearFireteamLoadingIndicator({
+        fillQueueLength: this.fillQueue.length,
+        fillWorkers: this.fillWorkers,
+        hasInflightDateRequest: !!this.inflight,
+      })
+    ) {
+      return;
+    }
+    this.loading.set(false);
+    this.version.update(v => v + 1);
   }
 
   private fillTargetIds(activities: ActivityFireteamLike[]): string[] {
@@ -284,9 +318,15 @@ export class ActivitiesFireteamRosterService {
       }
       need.push(id);
     }
-    const capped = capLivePgcrQueue(need, ACTIVITIES_FIRETEAM_LIVE_QUEUE_CAP);
+    // Ceiling: at most CAP ids in the pipeline across CD kicks, not CAP per wave.
+    const remaining = livePgcrQueueRemainingSlots(
+      Math.max(this.fillQueue.length, this.pendingIds.size),
+      ACTIVITIES_FIRETEAM_LIVE_QUEUE_CAP
+    );
+    const capped = capLivePgcrQueue(need, remaining);
     if (!capped.length) {
       this.persistDateCache(this.syncToken, this.fillToken);
+      this.maybeClearLoading();
       this.version.update(v => v + 1);
       return;
     }
@@ -315,15 +355,16 @@ export class ActivitiesFireteamRosterService {
         this.fillWorkers--;
         this.pendingIds.delete(id);
         if (fillTok !== this.fillToken || syncTok !== this.syncToken || !this.toggle.enabled()) {
+          // Stale after cancel: clear loading once the pipeline is idle.
+          this.maybeClearLoading();
           return;
         }
         this.persistDateCache(syncTok, fillTok);
         this.version.update(v => v + 1);
         if (this.fillQueue.length) {
           this.pumpFillQueue();
-        } else if (!this.fillWorkers && !this.inflight) {
-          this.loading.set(false);
-          this.version.update(v => v + 1);
+        } else {
+          this.maybeClearLoading();
         }
       });
     }

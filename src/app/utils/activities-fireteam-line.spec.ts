@@ -8,9 +8,11 @@ import {
   formatFireteamLine,
   isEligibleFireteamActivity,
   isPostWatermarkInstance,
+  livePgcrQueueRemainingSlots,
   needsFireteamIdPath,
   PRIVATE_GUARDIAN,
   rosterFromPrunedPgcr,
+  shouldClearFireteamLoadingIndicator,
   shouldEnqueueLivePgcrFill,
   splitFireteamInstanceIds,
   unknownIdsForPgcrFill,
@@ -143,6 +145,43 @@ describe('activities-fireteam-line', () => {
     expect(capLivePgcrQueue(Array.from({ length: 40 }, (_, i) => String(i))).length).toBe(
       ACTIVITIES_FIRETEAM_LIVE_QUEUE_CAP
     );
+  });
+
+  it('live queue cap is a ceiling across kicks, not a per-wave append', () => {
+    const already = 20;
+    const remaining = livePgcrQueueRemainingSlots(already, ACTIVITIES_FIRETEAM_LIVE_QUEUE_CAP);
+    expect(remaining).toBe(4);
+    const wave = capLivePgcrQueue(
+      Array.from({ length: 40 }, (_, i) => String(i + 100)),
+      remaining
+    );
+    expect(wave.length).toBe(4);
+    expect(livePgcrQueueRemainingSlots(ACTIVITIES_FIRETEAM_LIVE_QUEUE_CAP)).toBe(0);
+    expect(capLivePgcrQueue(['a', 'b'], 0)).toEqual([]);
+  });
+
+  it('clears fireteam loading when queue/workers/date request are idle', () => {
+    expect(
+      shouldClearFireteamLoadingIndicator({
+        fillQueueLength: 0,
+        fillWorkers: 0,
+        hasInflightDateRequest: false,
+      })
+    ).toBeTrue();
+    expect(
+      shouldClearFireteamLoadingIndicator({
+        fillQueueLength: 0,
+        fillWorkers: 1,
+        hasInflightDateRequest: false,
+      })
+    ).toBeFalse();
+    expect(
+      shouldClearFireteamLoadingIndicator({
+        fillQueueLength: 0,
+        fillWorkers: 0,
+        hasInflightDateRequest: true,
+      })
+    ).toBeFalse();
   });
 
   it('second sync with the same date key does not call getPGCR again for an attempted unknown', async () => {

@@ -13,7 +13,7 @@ export const ACTIVITIES_FIRETEAM_INSTANCE_CAP = 120;
 /** @deprecated Prefer concurrency-only live fill; kept for older call sites. */
 export const ACTIVITIES_FIRETEAM_LIVE_PGCR_CAP = 10;
 export const ACTIVITIES_FIRETEAM_LIVE_CONCURRENCY = 3;
-/** Max live getPGCR ids queued per enqueue wave (expanded/desktop can still be large). */
+/** Ceiling for live getPGCR ids in the fill pipeline (queue + in-flight), not a per-wave append. */
 export const ACTIVITIES_FIRETEAM_LIVE_QUEUE_CAP = 24;
 /** Same set as ActivityBreakdownService — real Gambit only (not Nightfall 47). */
 export const GAMBIT_FIRETEAM_MODES = GAMBIT_MODES;
@@ -292,15 +292,36 @@ export function shouldEnqueueLivePgcrFill(opts: {
   return true;
 }
 
+/**
+ * Remaining live-queue slots under the pipeline ceiling.
+ * `alreadyInPipeline` is fillQueue length and/or pendingIds size (queued + in-flight).
+ */
+export function livePgcrQueueRemainingSlots(
+  alreadyInPipeline: number,
+  cap = ACTIVITIES_FIRETEAM_LIVE_QUEUE_CAP
+): number {
+  return Math.max(0, cap - Math.max(0, alreadyInPipeline));
+}
+
 /** Cap and dedupe live-queue candidates in list order. */
 export function capLivePgcrQueue(ids: string[], cap = ACTIVITIES_FIRETEAM_LIVE_QUEUE_CAP): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
+  const limit = Math.max(0, cap);
   for (const id of ids) {
     if (!id || seen.has(id)) continue;
     seen.add(id);
     out.push(id);
-    if (out.length >= cap) break;
+    if (out.length >= limit) break;
   }
   return out;
+}
+
+/** True when the toolbar "Loading fireteam…" indicator should turn off. */
+export function shouldClearFireteamLoadingIndicator(opts: {
+  fillQueueLength: number;
+  fillWorkers: number;
+  hasInflightDateRequest: boolean;
+}): boolean {
+  return opts.fillQueueLength === 0 && opts.fillWorkers === 0 && !opts.hasInflightDateRequest;
 }
