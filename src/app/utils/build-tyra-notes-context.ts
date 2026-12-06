@@ -161,8 +161,13 @@ export function buildTyraNotesContext(
     }));
   const firstsLean =
     typeof host.getTyraFirstsLean === 'function' ? host.getTyraFirstsLean() || null : null;
+  // Stay silent on closest-seal while titles are still loading (even if rows exist).
   const titlesLean =
-    typeof host.getTyraTitlesLean === 'function' ? host.getTyraTitlesLean() || null : null;
+    host.loadingTitlesOverall
+      ? null
+      : typeof host.getTyraTitlesLean === 'function'
+        ? host.getTyraTitlesLean() || null
+        : null;
   const insights: TyraInsightSources = {
     pending: !!host.tyraInsightPending || (careerPending && !hasInsightSnapshot),
     historyComplete:

@@ -161,12 +161,14 @@ export function selectSameCalendarDayFirstsGapInsight(
           if (!Number.isFinite(n) || n < 1) continue;
           const exactYearGap = n === 1;
           const laterKind = later.kind === 'dungeon' ? 'dungeon' : 'raid';
+          const gameLabel = game === 'D1' ? 'D1' : 'D2';
           const text = exactYearGap
             ? filled(55, {
                 laterKind,
                 laterName: later.name,
                 laterDate: formatYmdShort(later.date),
                 earlierName: earlier.name,
+                game: gameLabel,
               })
             : filled(551, {
                 laterKind,
@@ -174,6 +176,7 @@ export function selectSameCalendarDayFirstsGapInsight(
                 laterDate: formatYmdShort(later.date),
                 n,
                 earlierName: earlier.name,
+                game: gameLabel,
               });
           if (!text) continue;
           const candidate = line({

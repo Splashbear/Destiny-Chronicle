@@ -384,6 +384,11 @@ function insightSourcesFor(ctx: TyraDossierNotesContext): TyraInsightSources {
     breakdownRows: base.breakdownRows,
     playedWithPartners: base.playedWithPartners,
     firstEver: base.firstEver,
+    // P1 lean snapshots — must pass through or panel/inline/Tell-me stay silent.
+    firstsLean: base.firstsLean,
+    seasonColumns: base.seasonColumns,
+    titlesLean: base.titlesLean,
+    medalsLean: base.medalsLean,
   };
 }
 

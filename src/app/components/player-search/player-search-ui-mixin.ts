@@ -55,6 +55,7 @@ import {
 } from '../../utils/modal-search-players';
 import { buildFavoriteAccountsFromPlayers } from '../../utils/favorites-from-modal';
 import { preselectDefaultModalAccounts } from '../../utils/modal-account-preselect';
+import { focusTyraInsightTarget, planTyraInsightTap } from '../../utils/tyra-insight-tap';
 import { formatSearchAccountMeta } from '../../utils/search-account-activity';
 import { PlayerSearchDisplay } from '../../models/player-search-display.model';
 import { toggleInSet } from '../../utils/selection-set';
@@ -722,32 +723,17 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
   handleTyraInsightTap(tap: import('../../utils/tyra-insights').TyraInsightTap | null | undefined): void {
     if (!tap) return;
     try {
-      switch (tap.kind) {
-        case 'today-year':
-          this.onTabChange?.('activities');
-          break;
-        case 'firsts-activity':
-          this.onTabChange?.('firsts');
-          break;
-        case 'time-story-year':
-          this.onTabChange?.('breakdown');
-          break;
-        case 'heatmap-season':
-          this.onTabChange?.('heatmap');
-          break;
-        case 'titles-seal':
-          this.onTabChange?.('titles');
-          break;
-        case 'played-with':
-          this.onTabChange?.('playedWith');
-          break;
-        case 'accomplishments-medal':
-          this.onTabChange?.('accomplishments');
-          break;
-        default:
-          break;
-      }
+      const plan = planTyraInsightTap(tap);
+      this.onTabChange?.(plan.tab);
       this.tyra?.closePanel?.();
+      // Best-effort focus after the proving tab paints.
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => focusTyraInsightTarget(plan.focusSelector));
+        });
+      } else {
+        setTimeout(() => focusTyraInsightTarget(plan.focusSelector), 0);
+      }
     } catch {
       /* tap is best-effort */
     }

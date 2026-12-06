@@ -269,13 +269,13 @@ export const TYRA_LINES: readonly TyraLineDef[] = [
     id: 55,
     slot: 'tab-firsts',
     template:
-      'Your first {laterKind} on file, {laterName}, came on {laterDate} — a year to the day after your first {earlierName} clear.',
+      'Your first {laterKind} on file, {laterName}, came on {laterDate} — a year to the day after your first {earlierName} clear. ({game})',
   },
   {
     id: 551,
     slot: 'tab-firsts',
     template:
-      'Your first {laterKind} on file, {laterName}, came on {laterDate}, {n} years to the day after your first {earlierName} clear.',
+      'Your first {laterKind} on file, {laterName}, came on {laterDate}, {n} years to the day after your first {earlierName} clear. ({game})',
   },
   {
     id: 56,

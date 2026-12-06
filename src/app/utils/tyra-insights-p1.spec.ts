@@ -45,6 +45,23 @@ describe('tyra insights P1', () => {
         ])
       ).toBeNull();
     });
+
+    it('names the game on a D1 pair and keeps D2 lines D2-only', () => {
+      const d1 = selectSameCalendarDayFirstsGapInsight([
+        { name: "Crota's End", kind: 'raid', game: 'D1', date: '2014-12-09' },
+        { name: "King's Fall", kind: 'raid', game: 'D1', date: '2015-12-09' },
+      ]);
+      expect(d1?.lineId).toBe(55);
+      expect(d1?.text).toMatch(/\bD1\b|Destiny 1/);
+      expect(d1?.text).not.toMatch(/\bD2\b|Destiny 2/);
+
+      const d2 = selectSameCalendarDayFirstsGapInsight([
+        { name: 'Leviathan', kind: 'raid', game: 'D2', date: '2017-09-13' },
+        { name: 'Last Wish', kind: 'raid', game: 'D2', date: '2018-09-13' },
+      ]);
+      expect(d2?.text).toMatch(/\bD2\b|Destiny 2/);
+      expect(d2?.text).not.toMatch(/\bD1\b|Destiny 1/);
+    });
   });
 
   describe('first-clear with top fireteammate', () => {

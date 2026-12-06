@@ -317,6 +317,97 @@ describe('selectTyraPanelNotes — insights batch 1', () => {
   });
 });
 
+describe('selectTyraPanelNotes — P1 wired path via insightSourcesFor', () => {
+  beforeEach(() => {
+    try {
+      localStorage.removeItem('dc-tyra-seen-facts');
+    } catch {
+      /* ignore */
+    }
+  });
+
+  it('Firsts speaks a firsts-gap line when firstsLean qualifies', () => {
+    const notes = selectTyraPanelNotes(
+      base({
+        tab: 'firsts',
+        firsts: {
+          d2Activity: 'Leviathan',
+          d2Date: '2017-09-13',
+          d1Activity: null,
+          d1Date: null,
+        },
+        insights: {
+          pending: false,
+          firstsLean: [
+            { name: 'Leviathan', kind: 'raid', game: 'D2', date: '2017-09-13' },
+            { name: 'Last Wish', kind: 'raid', game: 'D2', date: '2018-09-13' },
+          ],
+        },
+      })
+    );
+    expect([55, 551, 56, 49]).toContain(notes[0].id);
+    // With a qualifying gap and empty seen set, firsts-gap should win over quieter lines.
+    expect(notes[0].id).toBe(55);
+    expect(notes[0].text).toContain('Last Wish');
+  });
+
+  it('Titles speaks closest-seal (59) when titlesLean qualifies', () => {
+    const notes = selectTyraPanelNotes(
+      base({
+        tab: 'titles',
+        titles: { owned: 4 },
+        insights: {
+          pending: false,
+          titlesLean: [
+            { name: 'Unbroken', completed: false, progressPercent: 89 },
+            { name: 'Flawless', completed: false, progressPercent: 40 },
+          ],
+        },
+      })
+    );
+    expect(notes[0].id).toBe(59);
+    expect(notes[0].text).toContain('Unbroken');
+  });
+
+  it('Heatmap speaks season-split (58) when seasonColumns qualify', () => {
+    const notes = selectTyraPanelNotes(
+      base({
+        tab: 'heatmap',
+        insights: {
+          pending: false,
+          seasonColumns: [
+            { name: 'Season A', game: 'D2', totalTime: 100 * 3600, daysPlayed: 10, totalActivities: 5 },
+            { name: 'Season B', game: 'D2', totalTime: 50 * 3600, daysPlayed: 40, totalActivities: 5 },
+            { name: 'Season C', game: 'D2', totalTime: 40 * 3600, daysPlayed: 12, totalActivities: 5 },
+          ],
+        },
+      })
+    );
+    expect(notes[0].id).toBe(58);
+    expect(notes[0].text).toContain('Season A');
+  });
+
+  it('Accomplishments speaks missing-medal (62) when medalsLean qualifies', () => {
+    const notes = selectTyraPanelNotes(
+      base({
+        tab: 'accomplishments',
+        insights: {
+          pending: false,
+          medalsLean: [
+            { name: 'M1', count: 1, modeGroup: 'Crucible', subtype: 'Combat' },
+            { name: 'M2', count: 2, modeGroup: 'Crucible', subtype: 'Combat' },
+            { name: 'M3', count: 3, modeGroup: 'Crucible', subtype: 'Combat' },
+            { name: 'M4', count: 4, modeGroup: 'Crucible', subtype: 'Combat' },
+            { name: 'Missing', count: 0, modeGroup: 'Crucible', subtype: 'Combat' },
+          ],
+        },
+      })
+    );
+    expect(notes[0].id).toBe(62);
+    expect(notes[0].text).toContain('Missing');
+  });
+});
+
 describe('selectTyraInlineLine', () => {
   it('returns the first panel note on non-Today tabs', () => {
     const ctx = base({
@@ -326,3 +417,17 @@ describe('selectTyraInlineLine', () => {
     expect(selectTyraInlineLine(ctx)?.id).toBe(selectTyraPanelNotes(ctx)[0].id);
   });
 });
+
+describe('Today Tyra caption template', () => {
+  it('binds tappable/activated when tip.tap is set', () => {
+    const { readFileSync } = require('fs') as { readFileSync: (path: string, enc: string) => string };
+    const { resolve } = require('path') as { resolve: (...parts: string[]) => string };
+    const html = readFileSync(
+      resolve('src/app/features/activities/activities-tab.component.html'),
+      'utf8'
+    );
+    expect(html).toContain('[tappable]="!!tip.tap"');
+    expect(html).toContain('(activated)="tyra.activateInsightTap(tip.tap)"');
+  });
+});
+

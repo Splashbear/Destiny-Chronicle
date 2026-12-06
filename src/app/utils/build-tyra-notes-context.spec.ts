@@ -134,6 +134,32 @@ describe('buildTyraNotesContext', () => {
     expect(settled?.titles?.owned).toBe(1);
   });
 
+  it('nulls titlesLean while loadingTitlesOverall even when aggregated rows exist', () => {
+    const lean = [
+      { name: 'Unbroken', completed: false, progressPercent: 89 },
+      { name: 'Flawless', completed: false, progressPercent: 40 },
+    ];
+    const loading = buildTyraNotesContext(
+      host({
+        activeTab: 'titles',
+        loadingTitlesOverall: true,
+        getTyraTitlesLean: () => lean,
+        aggregatedTitles: lean,
+      })
+    );
+    expect(loading?.insights?.titlesLean).toBeNull();
+
+    const ready = buildTyraNotesContext(
+      host({
+        activeTab: 'titles',
+        loadingTitlesOverall: false,
+        getTyraTitlesLean: () => lean,
+        aggregatedTitles: lean,
+      })
+    );
+    expect(ready?.insights?.titlesLean?.[0]?.name).toBe('Unbroken');
+  });
+
   it('passes localHour through for greeting selection', () => {
     const ctx = buildTyraNotesContext(host({ localHour: 23, todayCardSummary: { activityCount: 1 } }));
     expect(ctx?.localHour).toBe(23);
