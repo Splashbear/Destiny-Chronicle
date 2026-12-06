@@ -151,7 +151,7 @@ describe('selectTyraPanelNotes — insights batch 1', () => {
     );
   });
 
-  it('Firsts stays quiet off-anniversary; Titles stay on line 33 (no earn dates)', () => {
+  it('Firsts stays quiet off-anniversary; Titles stay on line 33 without a seal percent', () => {
     expect(
       selectTyraPanelNotes(
         base({
@@ -183,6 +183,7 @@ describe('selectTyraPanelNotes — insights batch 1', () => {
       )[0].id
     ).toBe(49);
 
+    // No titlesLean → still quiet (earn dates remain unavailable; percent needs a snapshot).
     expect(
       selectTyraPanelNotes(
         base({

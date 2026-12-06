@@ -14,8 +14,32 @@ import {
   ratioTimesPhrase,
 } from './format-duration';
 import { isSocialActivity } from './activity-history-filters';
+import {
+  selectClosestUnearnedSealInsight,
+  selectFirstClearWithTopFireteammateInsight,
+  selectFirstTogetherOnDayOneInsight,
+  selectHeaviestSeasonHoursVsDaysInsight,
+  selectMissingMedalInSetInsight,
+  selectPlayedWithSplitLeadInsight,
+  selectSameCalendarDayFirstsGapInsight,
+  selectTallestYearInsight,
+  type TyraFirstsLeanRow,
+  type TyraMedalLean,
+  type TyraSeasonColumnLean,
+  type TyraTitleLean,
+} from './tyra-insights-p1';
 
 export type TyraInsightRarity = 'common' | 'uncommon' | 'rare';
+
+/** Tap target for jumping to the proving UI (no extra page). */
+export type TyraInsightTap =
+  | { kind: 'today-year'; year: number }
+  | { kind: 'firsts-activity'; name: string; game: 'D1' | 'D2' }
+  | { kind: 'time-story-year'; year: number; game: 'D1' | 'D2' }
+  | { kind: 'heatmap-season'; name: string; game: 'D1' | 'D2' }
+  | { kind: 'titles-seal'; name: string }
+  | { kind: 'played-with'; names: string[] }
+  | { kind: 'accomplishments-medal'; mode: string; subtype: string; medalName: string };
 
 export interface TyraInsightLine {
   /** Stable fact id for rotation / seen tracking (not a tyra-lines id). */
@@ -26,7 +50,22 @@ export interface TyraInsightLine {
   text: string;
   /** Prefer date-tied facts when the viewed tab is Today. */
   dateTied?: boolean;
+  /** Magnitude for picker size score (0.5–2). */
+  sizeNorm?: number;
+  /** Split-lead facts get +1 surprise. */
+  splitLead?: boolean;
+  /** Exact year-to-the-day firsts gap gets +1 surprise. */
+  exactYearGap?: boolean;
+  /** Optional control target for the spoken line. */
+  tap?: TyraInsightTap | null;
 }
+
+export type {
+  TyraFirstsLeanRow,
+  TyraMedalLean,
+  TyraSeasonColumnLean,
+  TyraTitleLean,
+} from './tyra-insights-p1';
 
 export interface TyraTodayYearSlice {
   year: number;
@@ -60,6 +99,8 @@ export interface TyraPlayedWithPartner {
   displayName: string;
   activitiesTogether: number;
   firstPlayedTogether?: string | null;
+  /** Seconds together (D2 Played With); optional until host extends the snapshot. */
+  timeTogetherSeconds?: number;
 }
 
 export interface TyraFirstEverRef {
@@ -88,6 +129,14 @@ export interface TyraInsightSources {
   /** In-memory Played With partners only — never fetch. */
   playedWithPartners?: TyraPlayedWithPartner[] | null;
   firstEver?: TyraFirstEverRef[] | null;
+  /** Lean Firsts rows (name/kind/game/date/fireteamNames) — already loaded only. */
+  firstsLean?: TyraFirstsLeanRow[] | null;
+  /** Heatmap season columns (per game) — settled snapshot only. */
+  seasonColumns?: TyraSeasonColumnLean[] | null;
+  /** Titles tiles: name / completed / progressPercent only. */
+  titlesLean?: TyraTitleLean[] | null;
+  /** Accomplishments medals already in memory (D2 view); never fetch. */
+  medalsLean?: TyraMedalLean[] | null;
 }
 
 const HOUR = 3600;
@@ -328,6 +377,8 @@ export function selectThisDateRankInsight(
     rarity: 'common',
     dateTied: true,
     text,
+    sizeNorm: Math.max(0.5, Math.min(2, 0.5 + (lead.activityCount / total) * 1.5)),
+    tap: { kind: 'today-year', year: lead.year },
   };
 }
 
@@ -356,6 +407,8 @@ export function selectThisDateThenVsNowInsight(
     rarity: 'common',
     dateTied: true,
     text,
+    sizeNorm: 1,
+    tap: { kind: 'today-year', year: newest.year },
   };
 }
 
@@ -381,6 +434,8 @@ export function selectRareRaidOnDateInsight(
     rarity: 'rare',
     dateTied: true,
     text,
+    sizeNorm: 1.5,
+    tap: { kind: 'today-year', year: only.year },
   };
 }
 
@@ -807,18 +862,35 @@ export function collectTyraInsights(sources: TyraInsightSources | null | undefin
   push(selectFirstsAnniversaryInsight(sources.firstEver, sources.viewedDateKey));
   push(selectTopFireteammateInsight(sources.playedWithPartners));
   push(selectFirstTogetherAnniversaryInsight(sources.playedWithPartners, sources.viewedDateKey));
+  // P1 all-A types
+  push(selectSameCalendarDayFirstsGapInsight(sources.firstsLean));
+  push(selectFirstClearWithTopFireteammateInsight(sources.firstsLean, sources.playedWithPartners));
+  push(selectTallestYearInsight(sources.yearBarsByGame));
+  push(selectHeaviestSeasonHoursVsDaysInsight(sources.seasonColumns));
+  push(selectClosestUnearnedSealInsight(sources.titlesLean));
+  push(selectPlayedWithSplitLeadInsight(sources.playedWithPartners));
+  push(selectFirstTogetherOnDayOneInsight(sources.playedWithPartners, sources.firstEver));
+  push(selectMissingMedalInSetInsight(sources.medalsLean));
   return out;
 }
 
-const RARITY_RANK: Record<TyraInsightRarity, number> = {
-  rare: 0,
-  uncommon: 1,
-  common: 2,
-};
+function surpriseScore(line: TyraInsightLine, preferDateTied: boolean): number {
+  let s = line.rarity === 'rare' ? 3 : line.rarity === 'uncommon' ? 2 : 1;
+  if (preferDateTied && line.dateTied) s += 1;
+  if (line.splitLead) s += 1;
+  if (line.exactYearGap) s += 1;
+  return Math.min(5, s);
+}
+
+function sizeScore(line: TyraInsightLine): number {
+  const n = line.sizeNorm;
+  if (n == null || !Number.isFinite(n)) return 1;
+  return Math.max(0.5, Math.min(2, n));
+}
 
 /**
- * Pick insights for a tab: rare → uncommon → common, stable for seed,
- * skipping fact ids already seen today.
+ * Pick insights: score = surprise × size, max usually 1, seen-today skipped.
+ * Ties break with `tyraPickIndex(seed, n)`. Stay silent below the score floor.
  */
 export function pickTyraInsights(
   pool: TyraInsightLine[],
@@ -826,33 +898,42 @@ export function pickTyraInsights(
     seed: string;
     seenFactIds?: ReadonlySet<string> | readonly string[];
     max?: number;
-    /** When true, prefer dateTied facts first (Today). */
+    /** When true, dateTied facts get +1 surprise (Today). */
     preferDateTied?: boolean;
   }
 ): TyraInsightLine[] {
   const max = opts.max ?? 1;
+  const preferDateTied = !!opts.preferDateTied;
   const seen = new Set(
     opts.seenFactIds instanceof Set ? [...opts.seenFactIds] : [...(opts.seenFactIds || [])]
   );
-  let candidates = pool.filter(p => !seen.has(p.factId));
+  const candidates = pool.filter(p => !seen.has(p.factId));
   if (!candidates.length) return [];
-  if (opts.preferDateTied) {
-    const tied = candidates.filter(c => c.dateTied);
-    if (tied.length) candidates = tied;
+
+  type Scored = { line: TyraInsightLine; score: number; surprise: number; size: number };
+  const scored: Scored[] = [];
+  for (const line of candidates) {
+    const surprise = surpriseScore(line, preferDateTied);
+    const size = sizeScore(line);
+    if (surprise < 1 || size < 0.5) continue;
+    scored.push({ line, score: surprise * size, surprise, size });
   }
-  candidates = [...candidates].sort((a, b) => {
-    const r = RARITY_RANK[a.rarity] - RARITY_RANK[b.rarity];
-    if (r !== 0) return r;
-    return a.factId.localeCompare(b.factId);
+  if (!scored.length) return [];
+
+  scored.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return a.line.factId.localeCompare(b.line.factId);
   });
-  // Within the best rarity band, rotate with the seed.
-  const bestRarity = candidates[0].rarity;
-  const band = candidates.filter(c => c.rarity === bestRarity);
+  const topScore = scored[0].score;
+  const band = scored.filter(s => s.score === topScore);
   const start = tyraPickIndex(opts.seed, band.length);
-  const ordered = [...band.slice(start), ...band.slice(0, start), ...candidates.filter(c => c.rarity !== bestRarity)];
+  const orderedBand = [...band.slice(start), ...band.slice(0, start)];
+  const rest = scored.filter(s => s.score !== topScore);
+  const ordered = [...orderedBand, ...rest];
+
   const out: TyraInsightLine[] = [];
   const used = new Set<string>();
-  for (const line of ordered) {
+  for (const { line } of ordered) {
     if (used.has(line.factId)) continue;
     used.add(line.factId);
     out.push(line);

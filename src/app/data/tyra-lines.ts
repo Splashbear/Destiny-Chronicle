@@ -11,6 +11,7 @@ export type TyraSlot =
   | 'tab-breakdown'
   | 'tab-titles'
   | 'tab-played-with'
+  | 'tab-accomplishments'
   | 'button'
   | 'misc';
 
@@ -261,6 +262,72 @@ export const TYRA_LINES: readonly TyraLineDef[] = [
     slot: 'tab-breakdown',
     template:
       'In {year}, your busiest month in Destiny {gameNum} was {month}: {hours} in activities.',
+  },
+
+  // Insights P1 (all-A sample types)
+  {
+    id: 55,
+    slot: 'tab-firsts',
+    template:
+      'Your first {laterKind} on file, {laterName}, came on {laterDate} — a year to the day after your first {earlierName} clear.',
+  },
+  {
+    id: 551,
+    slot: 'tab-firsts',
+    template:
+      'Your first {laterKind} on file, {laterName}, came on {laterDate}, {n} years to the day after your first {earlierName} clear.',
+  },
+  {
+    id: 56,
+    slot: 'tab-firsts',
+    template:
+      '{name}, now {rankOrdinal} on your Destiny 2 Played With list at {n} games, was already in the fireteam for your first {activity} clear on {date}.',
+  },
+  {
+    id: 57,
+    slot: 'tab-breakdown',
+    template:
+      '{year} is the tallest year on the Destiny {gameNum} chart: {hours} in activities, just ahead of {runnerYear} at {runnerHours}.',
+  },
+  {
+    id: 571,
+    slot: 'tab-breakdown',
+    template: 'Your busiest Destiny {gameNum} year on file is {year}: {hours} in activities.',
+  },
+  {
+    id: 58,
+    slot: 'tab-breakdown',
+    template:
+      '{hoursSeason} is the heaviest {gameLabel} season on the heatmap: {hours} in {hourDays} days. {daysSeason} has more days on file — {dayDays} — but {dayHours}.',
+  },
+  {
+    id: 59,
+    slot: 'tab-titles',
+    template: 'Your closest unearned seal is {name}, at {percent}%.',
+  },
+  {
+    id: 60,
+    slot: 'tab-played-with',
+    template:
+      'In Destiny 2, {gamesName} has the most games with you on file ({gamesN}), but {hoursName} holds the most time together: {hours}.',
+  },
+  {
+    id: 61,
+    slot: 'tab-played-with',
+    template:
+      'In Destiny 2, {count} Guardians on this list first appear on {date} — the same day as your first Destiny 2 record: {names}.',
+  },
+  {
+    id: 611,
+    slot: 'tab-played-with',
+    template:
+      'In Destiny 2, {name} first appears on {date}, the same day as your first Destiny 2 record.',
+  },
+  {
+    id: 62,
+    slot: 'tab-accomplishments',
+    template:
+      'The records show {earned} of {total} {mode} {subtype} medals. {medalName} is the one still missing.',
   },
 
   // Buttons & misc

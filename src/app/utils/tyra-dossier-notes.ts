@@ -3,7 +3,6 @@ import { tyraPickIndex } from './tyra-hash';
 import {
   collectTyraInsights,
   pickTyraInsights,
-  selectFirstsAnniversaryInsight,
   type TyraInsightSources,
   type TyraTodayYearSlice,
 } from './tyra-insights';
@@ -19,6 +18,9 @@ export type TyraNotesTab =
   | 'firsts'
   | 'breakdown'
   | 'titles'
+  | 'playedWith'
+  | 'heatmap'
+  | 'accomplishments'
   | 'other';
 
 export interface TyraDossierNotesContext {
@@ -80,6 +82,8 @@ export interface TyraNoteLine {
   text: string;
   /** Optional insight fact id for seen-tracking. */
   factId?: string;
+  /** Optional tap target for the proving UI. */
+  tap?: import('./tyra-insights').TyraInsightTap | null;
 }
 
 const ASSEMBLING = 32;
@@ -103,6 +107,14 @@ export function selectTyraPanelNotes(ctx: TyraDossierNotesContext | null | undef
       return selectBreakdownPanel(ctx);
     case 'titles':
       return selectTitlesPanel(ctx);
+    case 'playedWith':
+      return selectInsightOnlyPanel(ctx, 'playedWith', id =>
+        [50, 51, 60, 61, 611].includes(id)
+      );
+    case 'heatmap':
+      return selectInsightOnlyPanel(ctx, 'heatmap', id => id === 58);
+    case 'accomplishments':
+      return selectInsightOnlyPanel(ctx, 'accomplishments', id => id === 62);
     default: {
       const line = filled(NO_VIEW, {});
       return line ? [line] : [];
@@ -163,7 +175,12 @@ export function selectTellMeSomething(ctx: TyraDossierNotesContext | null | unde
     return filled(NO_VIEW, {})!;
   }
   rememberTyraSeenFactIds(picked.map(p => p.factId));
-  return { id: picked[0].lineId, text: picked[0].text, factId: picked[0].factId };
+  return {
+    id: picked[0].lineId,
+    text: picked[0].text,
+    factId: picked[0].factId,
+    tap: picked[0].tap || null,
+  };
 }
 
 function selectTodayPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
@@ -218,8 +235,10 @@ function selectTodayPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
     id: i.lineId,
     text: i.text,
     factId: i.factId,
+    tap: i.tap || null,
   }));
-  return greeting ? [greeting, ...rest].slice(0, 3) : rest;
+  // Greeting + at most one insight (picker max 1). Do not grow Today card height.
+  return greeting ? [greeting, ...rest].slice(0, 2) : rest.slice(0, 1);
 }
 
 function selectFirstsPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
@@ -233,7 +252,8 @@ function selectFirstsPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
   if (!hasFirst) {
     return pack([ASSEMBLING], {});
   }
-  // Anniversary only — never restate 17/18. Non-anniversary → line 33.
+  // Ensure firstEver is present for anniversary / day-one even when the host
+  // only filled ctx.firsts (tests and mid-publish paths).
   const firstEver = [];
   if (f.d2Activity && f.d2Date) {
     firstEver.push({ game: 'D2' as const, name: f.d2Activity, date: f.d2Date });
@@ -241,14 +261,13 @@ function selectFirstsPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
   if (f.d1Activity && f.d1Date) {
     firstEver.push({ game: 'D1' as const, name: f.d1Activity, date: f.d1Date });
   }
-  const viewed =
-    ctx.insights?.viewedDateKey || ctx.dateKey;
-  const anni = selectFirstsAnniversaryInsight(firstEver, viewed);
-  if (anni) {
-    rememberTyraSeenFactIds([anni.factId]);
-    return [{ id: anni.lineId, text: anni.text, factId: anni.factId }];
+  if (firstEver.length) {
+    ctx.insights = { ...(ctx.insights || {}), firstEver };
   }
-  return pack([NO_VIEW], {});
+  // Firsts insights only — never restate 17/18.
+  return selectInsightOnlyPanel(ctx, 'firsts', id =>
+    [49, 55, 551, 56].includes(id)
+  );
 }
 
 function selectBreakdownPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
@@ -289,7 +308,12 @@ function selectBreakdownPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
     return pack([NO_VIEW], {});
   }
   rememberTyraSeenFactIds(insights.map(i => i.factId));
-  return insights.map(i => ({ id: i.lineId, text: i.text, factId: i.factId }));
+  return insights.map(i => ({
+    id: i.lineId,
+    text: i.text,
+    factId: i.factId,
+    tap: i.tap || null,
+  }));
 }
 
 function selectTitlesPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
@@ -300,8 +324,40 @@ function selectTitlesPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
   if (ctx.statsPending && owned === 0) {
     return pack([ASSEMBLING], {});
   }
-  // Earn dates are not recorded by Bungie — stay on line 33; do not restate seals (20).
-  return pack([NO_VIEW], {});
+  // Closest unearned seal (percent only) — never restate owned count (20), no earn dates.
+  return selectInsightOnlyPanel(ctx, 'titles', id => id === 59);
+}
+
+function selectInsightOnlyPanel(
+  ctx: TyraDossierNotesContext,
+  seedKey: string,
+  allowLineId: (lineId: number) => boolean
+): TyraNoteLine[] {
+  const sources = insightSourcesFor(ctx);
+  if (sources.pending && seedKey !== 'playedWith' && seedKey !== 'accomplishments') {
+    // Played With / medals stay silent when empty rather than assembling forever.
+  }
+  const pool = collectTyraInsights(sources).filter(i => allowLineId(i.lineId));
+  if (!pool.length) {
+    return pack([NO_VIEW], {});
+  }
+  const seen = loadTyraSeenFactIds();
+  const insights = pickTyraInsights(pool, {
+    seed: seed(ctx, seedKey),
+    seenFactIds: seen,
+    max: 1,
+    preferDateTied: ctx.tab === 'activities',
+  });
+  if (!insights.length) {
+    return pack([NO_VIEW], {});
+  }
+  rememberTyraSeenFactIds(insights.map(i => i.factId));
+  return insights.map(i => ({
+    id: i.lineId,
+    text: i.text,
+    factId: i.factId,
+    tap: i.tap || null,
+  }));
 }
 
 function insightSourcesFor(ctx: TyraDossierNotesContext): TyraInsightSources {

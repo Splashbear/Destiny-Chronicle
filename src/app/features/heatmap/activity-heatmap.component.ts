@@ -393,6 +393,16 @@ export class ActivityHeatmapComponent implements OnInit, OnChanges, OnDestroy {
   @Input() accountKeys: string[] = [];
   @Input() characterMeta: Record<string, HeatmapCharacterLookup> = {};
   @Output() navigateToDate = new EventEmitter<Date>();
+  /** Lean season columns for Tyra P1 (no DOM scrape). */
+  @Output() seasonColumnsChange = new EventEmitter<
+    Array<{
+      name: string;
+      game: 'D1' | 'D2';
+      totalTime: number;
+      daysPlayed: number;
+      totalActivities: number;
+    }>
+  >();
 
   timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   groupBy: 'season' | 'year' = 'season';
@@ -756,6 +766,15 @@ export class ActivityHeatmapComponent implements OnInit, OnChanges, OnDestroy {
     this.grandTotalSeconds = this.seasonColumns.reduce((sum, col) => sum + col.totalTime, 0);
     this.grandDaysPlayed = this.seasonColumns.reduce((sum, col) => sum + col.daysPlayed, 0);
     this.viewSummary = this.buildViewSummary();
+    this.seasonColumnsChange.emit(
+      this.seasonColumns.map(col => ({
+        name: col.name,
+        game: col.game,
+        totalTime: col.totalTime,
+        daysPlayed: col.daysPlayed,
+        totalActivities: col.totalActivities,
+      }))
+    );
   }
 
   private ensureFilterOptions(accountScoped: any[]): void {

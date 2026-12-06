@@ -606,6 +606,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     displayName: string;
     activitiesTogether: number;
     firstPlayedTogether?: string | null;
+    timeTogetherSeconds?: number;
   }> {
     try {
       const rows = this.fireteamStats?.getLastKnownPartners?.() || [];
@@ -616,6 +617,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
           firstPlayedTogether: p?.firstPlayedTogether
             ? String(p.firstPlayedTogether).slice(0, 10)
             : null,
+          timeTogetherSeconds: Number(p?.timeTogetherSeconds) || 0,
         }))
         .filter((p: any) => !!p.displayName && p.activitiesTogether > 0);
     } catch {
@@ -623,9 +625,138 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     }
   }
 
+  /** Lean Firsts rows for P1 insights — already-loaded raids/dungeons only. */
+  getTyraFirstsLean(): Array<{
+    name: string;
+    kind: 'raid' | 'dungeon';
+    game: 'D1' | 'D2';
+    date: string;
+    fireteamNames?: string[];
+  }> {
+    const out: Array<{
+      name: string;
+      kind: 'raid' | 'dungeon';
+      game: 'D1' | 'D2';
+      date: string;
+      fireteamNames?: string[];
+    }> = [];
+    const pushFirst = (first: any, kind: 'raid' | 'dungeon', game: 'D1' | 'D2') => {
+      if (!first) return;
+      const date = String(first.completionDate || first.period || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+      const raw = String(first.name || '').trim();
+      const name = raw.replace(/: .*$/, '').trim() || raw;
+      if (!name) return;
+      const fireteamNames = (first.fireteamNames || [])
+        .map((n: unknown) => String(n || '').trim())
+        .filter(Boolean);
+      out.push({ name, kind, game, date, fireteamNames });
+    };
+    try {
+      for (const game of ['D1', 'D2'] as const) {
+        for (const first of this.getAggregateRaids?.(game) || []) {
+          pushFirst(first, 'raid', game);
+        }
+        if (game === 'D2') {
+          for (const first of this.getAggregateDungeons?.(game) || []) {
+            pushFirst(first, 'dungeon', game);
+          }
+        }
+      }
+    } catch {
+      return [];
+    }
+    return out;
+  }
+
+  /** Titles lean rows for closest-unearned-seal (percent only). */
+  getTyraTitlesLean(): Array<{
+    name: string;
+    completed: boolean;
+    progressPercent?: number | null;
+  }> {
+    try {
+      return (this.aggregatedTitles || [])
+        .map((t: any) => ({
+          name: String(t?.name || '').trim(),
+          completed: !!t?.completed,
+          progressPercent:
+            t?.progressPercent != null && Number.isFinite(Number(t.progressPercent))
+              ? Number(t.progressPercent)
+              : null,
+        }))
+        .filter((t: any) => !!t.name);
+    } catch {
+      return [];
+    }
+  }
+
+  /** Heatmap season snapshot for Tyra (no second history walk). */
+  onTyraSeasonColumns(
+    cols: Array<{
+      name: string;
+      game: 'D1' | 'D2';
+      totalTime: number;
+      daysPlayed: number;
+      totalActivities: number;
+    }>
+  ): void {
+    this.tyraSeasonColumns = Array.isArray(cols) ? cols : null;
+    this.publishTyraNotesContext?.();
+  }
+
+  /** Accomplishments medals already loaded (D2 view). */
+  setTyraMedalsLean(
+    medals: Array<{
+      name: string;
+      count: number;
+      modeGroup: string;
+      subtype: string;
+    }> | null
+  ): void {
+    this.tyraMedalsLean = medals && medals.length ? medals : null;
+    this.publishTyraNotesContext?.();
+  }
+
+  /** Tap-through from a spoken Tyra insight to the proving UI. */
+  handleTyraInsightTap(tap: import('../../utils/tyra-insights').TyraInsightTap | null | undefined): void {
+    if (!tap) return;
+    try {
+      switch (tap.kind) {
+        case 'today-year':
+          this.onTabChange?.('activities');
+          break;
+        case 'firsts-activity':
+          this.onTabChange?.('firsts');
+          break;
+        case 'time-story-year':
+          this.onTabChange?.('breakdown');
+          break;
+        case 'heatmap-season':
+          this.onTabChange?.('heatmap');
+          break;
+        case 'titles-seal':
+          this.onTabChange?.('titles');
+          break;
+        case 'played-with':
+          this.onTabChange?.('playedWith');
+          break;
+        case 'accomplishments-medal':
+          this.onTabChange?.('accomplishments');
+          break;
+        default:
+          break;
+      }
+      this.tyra?.closePanel?.();
+    } catch {
+      /* tap is best-effort */
+    }
+  }
+
   /** Push dossier snapshot for Tyra’s Notes panel / inline lines (T1). */
   publishTyraNotesContext(): void {
     if (!this.tyra) return;
+    this.tyra.setInsightTapHandler?.((tap: any) => this.handleTyraInsightTap(tap));
     const players = this.selectedPlayers || [];
     this.tyra.setDossierActive(players.length > 0);
     if (!players.length) {

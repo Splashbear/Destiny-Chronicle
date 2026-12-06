@@ -7,6 +7,7 @@ import {
   TyraDossierNotesContext,
   TyraNoteLine,
 } from '../utils/tyra-dossier-notes';
+import type { TyraInsightTap } from '../utils/tyra-insights';
 import type { TyraYearInReviewCard } from '../utils/tyra-year-review';
 
 const STORAGE_KEY = 'dc-tyra-narrator';
@@ -40,6 +41,8 @@ export class TyraNarratorService {
   private iconLookupComplete = false;
   /** Allow one retry when the first attempt throws (manifest not ready, etc.). */
   private iconLookupFailedOnce = false;
+  /** Host registers tap-through to the proving UI. */
+  private insightTapHandler: ((tap: TyraInsightTap) => void) | null = null;
 
   constructor() {
     try {
@@ -73,6 +76,16 @@ export class TyraNarratorService {
 
   publishNotesContext(ctx: TyraDossierNotesContext | null): void {
     this.notesContext.set(ctx);
+  }
+
+  /** Player-search registers navigation for spoken-line taps. */
+  setInsightTapHandler(handler: ((tap: TyraInsightTap) => void) | null): void {
+    this.insightTapHandler = handler;
+  }
+
+  activateInsightTap(tap: TyraInsightTap | null | undefined): void {
+    if (!tap || !this.insightTapHandler) return;
+    this.insightTapHandler(tap);
   }
 
   togglePanel(): void {

@@ -161,6 +161,7 @@ export class AccomplishmentsTabComponent implements OnInit, DoCheck {
         latestAsOf = r.asOf;
         return r.map;
       });
+      this.publishTyraMedalsLean();
     } else if (this.activeSection === 'seals') {
       this.sealResults = await this.loadSeals(d2, latestAsOf).then((r) => {
         latestAsOf = r.asOf;
@@ -365,6 +366,24 @@ export class AccomplishmentsTabComponent implements OnInit, DoCheck {
 
   aggregatedMedals(): AccountMedalsResult | null {
     return this.aggregateMedals(this.d2Players(), this.medalResults);
+  }
+
+  /** Push already-loaded D2 medals into the Tyra host (no fetch). */
+  private publishTyraMedalsLean(): void {
+    const agg = this.aggregatedMedals();
+    if (!agg || agg.status !== 'ok') {
+      this.ps.setTyraMedalsLean?.(null);
+      return;
+    }
+    const lean = agg.groups.flatMap(g =>
+      g.medals.map(m => ({
+        name: m.name,
+        count: m.count,
+        modeGroup: m.modeGroup,
+        subtype: String(m.subtype),
+      }))
+    );
+    this.ps.setTyraMedalsLean?.(lean);
   }
 
   aggregatedD1Medals(): AccountMedalsResult | null {
