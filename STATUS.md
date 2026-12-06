@@ -3,6 +3,13 @@
 > **Grokbot / handoff read this section first.**
 > Bot owns `~/agent-tools/cursor-handoff/BOT_DECISIONS.md` (Cursor does not overwrite it).
 
+## Progress (2026-12-06) — Activities Fireteam toggle (review only)
+
+### Website / API
+- **Open:** [PR #177](https://github.com/Splashbear/Destiny-Chronicle/pull/177) — optional Fireteam switch on Activities / On This Day (`dc-activities-fireteam`), `POST /played-with/rosters` (PvE from `AccountSummary.g`, PvP/Gambit from archive `fireteam_id`).
+- **Follow-up:** Gambit routing uses shared `{33,63,75,76}` (Nightfall 47 stays PvE); rosters path is heavy-limiter + ~20s deadline/abort with partial unknown; client skips collect/sync when toggle off and shows a loading cue.
+- **Do not merge / deploy** until Splashbear reviews.
+
 ## Progress (2026-12-06) — Tyra P1 fix-ups on PR #174 (review only)
 
 ### Website

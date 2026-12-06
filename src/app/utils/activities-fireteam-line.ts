@@ -5,14 +5,15 @@
 import { classifyPvp } from './classify-pvp';
 import { isSocialActivity } from './activity-history-filters';
 import { shortFireteamName } from './firsts-fireteam';
+import { GAMBIT_MODES } from './gambit-modes';
 import type { PrunedPgcr } from './pgcr-prune';
 import { extractPrunedPlayers, resolveEntryFireteamId } from './pgcr-prune';
 
 export const ACTIVITIES_FIRETEAM_INSTANCE_CAP = 120;
 export const ACTIVITIES_FIRETEAM_LIVE_PGCR_CAP = 10;
 export const ACTIVITIES_FIRETEAM_LIVE_CONCURRENCY = 3;
-/** Spec: Gambit type/modes that must use the fireteamId path. */
-export const GAMBIT_FIRETEAM_MODES = new Set([45, 47, 63, 67]);
+/** Same set as ActivityBreakdownService — real Gambit only (not Nightfall 47). */
+export const GAMBIT_FIRETEAM_MODES = GAMBIT_MODES;
 export const PRIVATE_GUARDIAN = 'Private Guardian';
 
 export type FireteamRosterState = 'with' | 'solo' | 'unknown';

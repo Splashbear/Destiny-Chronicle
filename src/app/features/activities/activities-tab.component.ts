@@ -88,13 +88,25 @@ export class ActivitiesTabComponent {
     return this.textCache;
   }
 
+  onFireteamToggle(): void {
+    this.fireteam.toggle();
+    if (!this.fireteam.enabled()) {
+      this.fireteamRosters.clear();
+      return;
+    }
+    this.kickFireteamSync();
+  }
+
   /**
    * Kick fireteam roster fill after results are on screen (60-second rule).
-   * Returns '' so the template can call it without painting text.
+   * No-op when the switch is off — does not walk the host activity list.
+   * Returns '' so an *ngIf-gated template call paints no text.
    */
-  fireteamSync(): string {
-    // Touch version so the template re-checks lines when rosters arrive.
+  kickFireteamSync(): string {
+    if (!this.fireteam.enabled()) return '';
+    // Touch version / loading so the template redraws when rosters arrive.
     void this.fireteamRosters.version();
+    void this.fireteamRosters.loading();
     const loading =
       !!this.ps.loadingActivities[this.ps.selectedDate] || !!this.ps.profileLoadInProgress;
     const membershipIds = d2PlayedWithMembershipIds(this.ps.selectedPlayers || []);

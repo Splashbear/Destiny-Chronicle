@@ -312,7 +312,10 @@ export function installApiGuard(app: Express): void {
     }
 
     const heavy =
-      req.path.startsWith('/players') || req.path.startsWith('/pgcr') || req.path.startsWith('/api/pgcr');
+      req.path.startsWith('/players') ||
+      req.path.startsWith('/pgcr') ||
+      req.path.startsWith('/api/pgcr') ||
+      req.path.startsWith('/played-with/rosters');
 
     const logFinishUsage = () => {
       const look = extractLookup(originalUrl, req.body);

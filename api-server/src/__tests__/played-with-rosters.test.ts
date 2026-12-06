@@ -162,4 +162,58 @@ describe('played-with-rosters PvP archive fireteam', () => {
     expect(result.rosters['100'].state).toBe('with');
     expect(result.rosters['100'].names?.map((n) => n.membershipId)).toEqual(['222']);
   });
+
+  it('stops archive lookups on abort/deadline and marks remainder unknown+partial', async () => {
+    const { buildPlayedWithRosters } = await import('../services/played-with-rosters');
+    let calls = 0;
+    const archive = {
+      getActivitiesByInstanceId: jest.fn(async () => {
+        calls += 1;
+        await new Promise((r) => setTimeout(r, 5));
+        return [
+          lean({ membership_id: '111', fireteam_id: 'ft-1' }),
+          lean({ membership_id: '222', display_name: 'Ally', fireteam_id: 'ft-1' }),
+        ];
+      }),
+    } as any;
+    const signal = { aborted: false };
+    const result = await buildPlayedWithRosters({
+      store: null,
+      archive,
+      membershipIds: ['111'],
+      instanceIds: [],
+      fireteamInstanceIds: ['101', '102', '103', '104'],
+      signal,
+      deadlineAt: Date.now() - 1, // already expired → no archive work
+    });
+    expect(calls).toBe(0);
+    expect(result.partial).toBe(true);
+    expect(result.rosters['101'].state).toBe('unknown');
+    expect(result.rosters['104'].state).toBe('unknown');
+
+    const signal2 = { aborted: false };
+    let n = 0;
+    const archive2 = {
+      getActivitiesByInstanceId: jest.fn(async () => {
+        n += 1;
+        if (n >= 2) signal2.aborted = true;
+        return [
+          lean({ membership_id: '111', fireteam_id: 'ft-1' }),
+          lean({ membership_id: '222', display_name: 'Ally', fireteam_id: 'ft-1' }),
+        ];
+      }),
+    } as any;
+    const r2 = await buildPlayedWithRosters({
+      store: null,
+      archive: archive2,
+      membershipIds: ['111'],
+      instanceIds: [],
+      fireteamInstanceIds: ['201', '202', '203'],
+      signal: signal2,
+      deadlineMs: 60_000,
+    });
+    expect(archive2.getActivitiesByInstanceId.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(r2.partial).toBe(true);
+    expect(r2.rosters['203'].state).toBe('unknown');
+  });
 });

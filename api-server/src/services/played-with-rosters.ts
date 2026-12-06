@@ -9,6 +9,8 @@ import { isPartialArchiveRoster } from '../utils/pgcr-archive-roster';
 import { SummaryStore } from './played-with-summary.store';
 
 export const ROSTERS_INSTANCE_CAP = 120;
+/** Per-request wall clock for archive instance lookups; remainder → unknown + partial. */
+export const ROSTERS_DEADLINE_MS = 20_000;
 
 export type RosterState = 'with' | 'solo' | 'unknown';
 
@@ -28,6 +30,8 @@ export interface RostersResponse {
   rosters: Record<string, InstanceRoster>;
 }
 
+export type RostersAbortSignal = { aborted?: boolean } | AbortSignal;
+
 function shortName(raw: string | null | undefined): string {
   const s = String(raw || '').trim();
   if (!s) return PRIVATE_GUARDIAN;
@@ -40,6 +44,11 @@ function truncateIds(ids: string[]): string[] {
     0,
     ROSTERS_INSTANCE_CAP
   );
+}
+
+function isStopped(signal: RostersAbortSignal | undefined, deadlineAt: number): boolean {
+  if (signal && (signal as { aborted?: boolean }).aborted) return true;
+  return Date.now() >= deadlineAt;
 }
 
 /** Merge PvE rosters from already-built v2 summaries (own accounts excluded). */
@@ -147,6 +156,12 @@ export async function buildPlayedWithRosters(opts: {
   membershipIds: string[];
   instanceIds: string[];
   fireteamInstanceIds: string[];
+  /** Client disconnect / abort — stop further archive lookups. */
+  signal?: RostersAbortSignal;
+  /** Wall-clock budget for archive lookups (default 20s). */
+  deadlineMs?: number;
+  /** Test hook: fixed deadline epoch ms. */
+  deadlineAt?: number;
 }): Promise<RostersResponse> {
   const membershipIds = [
     ...new Set(
@@ -168,24 +183,56 @@ export async function buildPlayedWithRosters(opts: {
   const rosters: Record<string, InstanceRoster> = {};
   let pending = false;
   let partial = false;
+  const deadlineAt =
+    opts.deadlineAt ?? Date.now() + (opts.deadlineMs ?? ROSTERS_DEADLINE_MS);
 
   if (instanceIds.length && opts.store) {
     const sums: AccountSummary[] = [];
     for (const id of membershipIds) {
+      if (isStopped(opts.signal, deadlineAt)) {
+        partial = true;
+        break;
+      }
       const s = readAccountSummary(opts.store.dir, id);
       if (s) sums.push(s);
     }
-    const fromSum = rostersFromSummaries(sums, membershipIds, instanceIds);
-    Object.assign(rosters, fromSum.rosters);
-    pending = fromSum.pending;
-    partial = fromSum.partial || partial;
+    if (!isStopped(opts.signal, deadlineAt) || sums.length) {
+      const fromSum = rostersFromSummaries(sums, membershipIds, instanceIds);
+      Object.assign(rosters, fromSum.rosters);
+      pending = fromSum.pending;
+      partial = fromSum.partial || partial;
+    }
+    // Ids not filled before stop → unknown
+    for (const id of instanceIds) {
+      if (!rosters[id]) {
+        rosters[id] = { state: 'unknown' };
+        partial = true;
+      }
+    }
   } else if (instanceIds.length) {
     for (const id of instanceIds) rosters[id] = { state: 'unknown' };
     pending = true;
   }
 
-  for (const iid of fireteamInstanceIds) {
+  for (let i = 0; i < fireteamInstanceIds.length; i++) {
+    if (isStopped(opts.signal, deadlineAt)) {
+      for (let j = i; j < fireteamInstanceIds.length; j++) {
+        rosters[fireteamInstanceIds[j]] = { state: 'unknown' };
+      }
+      partial = true;
+      break;
+    }
+    const iid = fireteamInstanceIds[i];
     const r = await rosterFromArchiveFireteam(opts.archive, iid, membershipIds);
+    if (isStopped(opts.signal, deadlineAt) && r.state === 'unknown') {
+      // Aborted mid-lookup — treat remaining as unknown.
+      rosters[iid] = { state: 'unknown' };
+      for (let j = i + 1; j < fireteamInstanceIds.length; j++) {
+        rosters[fireteamInstanceIds[j]] = { state: 'unknown' };
+      }
+      partial = true;
+      break;
+    }
     rosters[iid] = r;
     if (r.state === 'unknown') partial = true;
   }

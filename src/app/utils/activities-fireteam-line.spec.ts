@@ -65,6 +65,17 @@ describe('activities-fireteam-line', () => {
     expect(split.fireteamInstanceIds).toEqual(['11', '12']);
   });
 
+  it('routes real Gambit modes 33/63/75/76 to fireteamInstanceIds; Nightfall 47 stays PvE', () => {
+    const modes = [33, 63, 75, 76, 47];
+    const acts = modes.map((mode, i) =>
+      act({ activityDetails: { instanceId: String(200 + i), mode, modes: [mode] } })
+    );
+    const split = splitFireteamInstanceIds(acts);
+    expect(split.fireteamInstanceIds).toEqual(['200', '201', '202', '203']);
+    expect(split.instanceIds).toEqual(['204']); // 47 Scored Heroic Nightfall
+    expect(needsFireteamIdPath(acts[4])).toBeFalse();
+  });
+
   it('caps combined instance ids at 120', () => {
     const many = Array.from({ length: 150 }, (_, i) =>
       act({ activityDetails: { instanceId: String(1000 + i), mode: 4, modes: [4] } })

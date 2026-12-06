@@ -32,6 +32,8 @@ export class ActivitiesFireteamRosterService {
 
   /** Signal so OnPush / bindings redraw when rosters arrive. */
   readonly version = signal(0);
+  /** True while a roster request (and optional cache/live fill) is in flight. */
+  readonly loading = signal(false);
 
   private rosters = new Map<string, FireteamInstanceRoster>();
   /** membershipId by `${instanceId}\0${nameIndex}` for name taps (not in the DOM). */
@@ -49,6 +51,7 @@ export class ActivitiesFireteamRosterService {
     this.lastKey = '';
     this.inflight = null;
     this.liveFetchesForKey = 0;
+    this.loading.set(false);
     this.version.update(v => v + 1);
   }
 
@@ -100,6 +103,7 @@ export class ActivitiesFireteamRosterService {
     const cached = this.memoryCache.get(key);
     if (cached) {
       this.applyRosters(cached, key);
+      this.loading.set(false);
       return;
     }
     if (this.inflight && this.lastKey === key) {
@@ -108,9 +112,12 @@ export class ActivitiesFireteamRosterService {
     const token = ++this.syncToken;
     this.lastKey = key;
     this.liveFetchesForKey = 0;
+    this.loading.set(true);
     this.inflight = this.load(token, key, opts.membershipIds, instanceIds, fireteamInstanceIds).finally(() => {
       if (this.syncToken === token) {
         this.inflight = null;
+        this.loading.set(false);
+        this.version.update(v => v + 1);
       }
     });
   }

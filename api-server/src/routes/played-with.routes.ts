@@ -252,6 +252,14 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
     if (!instanceIds.length && !fireteamInstanceIds.length) {
       return res.json({ pending: false, partial: false, rosters: {} });
     }
+    const signal = { aborted: false };
+    const markAbort = () => {
+      signal.aborted = true;
+    };
+    req.on('aborted', markAbort);
+    res.on('close', () => {
+      if (!res.writableFinished) markAbort();
+    });
     try {
       const result = await buildPlayedWithRosters({
         store: summaries || null,
@@ -259,11 +267,18 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
         membershipIds,
         instanceIds,
         fireteamInstanceIds,
+        signal,
       });
+      if (signal.aborted && !res.headersSent) {
+        // Client gone — avoid writing a body onto a closed socket.
+        return;
+      }
       return res.json(result);
     } catch (error) {
       logger.error('Played With rosters failed', { error: String(error) });
-      return res.status(500).json({ error: 'played with rosters failed' });
+      if (!res.headersSent) {
+        return res.status(500).json({ error: 'played with rosters failed' });
+      }
     }
   });
 
