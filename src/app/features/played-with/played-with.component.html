@@ -120,7 +120,8 @@
       <tbody>
         <tr
           *ngFor="let row of sortedPartners; let i = index"
-          class="border-b border-[rgba(255,220,160,0.08)] hover:bg-[rgba(228,192,74,0.06)]">
+          class="border-b border-[rgba(255,220,160,0.08)] hover:bg-[rgba(228,192,74,0.06)]"
+          [class.played-with-row--focus]="isFocusedPartner(row)">
           <td class="py-2.5 px-4 text-slate-500">{{ i + 1 }}</td>
           <td class="py-2.5 px-4 text-white font-medium">{{ row.displayName }}</td>
           <td class="py-2.5 px-4 text-right font-mono played-with-accent">{{ row.activitiesTogether }}</td>
@@ -138,7 +139,9 @@
 
   <!-- Phone: partner cards so Time / First / Last are never clipped -->
   <div *ngIf="!text.enabled() && sortedPartners.length > 0" class="played-with-mobile-cards">
-    <article *ngFor="let row of sortedPartners; let i = index" class="played-with-partner-card">
+    <article *ngFor="let row of sortedPartners; let i = index"
+             class="played-with-partner-card"
+             [class.played-with-row--focus]="isFocusedPartner(row)">
       <div class="played-with-partner-card__head">
         <span class="played-with-partner-card__name">{{ row.displayName }}</span>
         <span class="played-with-partner-card__rank">#{{ i + 1 }}</span>

@@ -191,6 +191,11 @@ export class FireteamStatsSession {
 export class FireteamStatsService {
   /** Last Played With partner list from a finished session (for local username search). */
   private lastKnownPartners: FireteamPartnerRow[] = [];
+  /**
+   * In-memory Played With row focus after tapping a fireteam name on Activities.
+   * Never written to analytics or DOM data- attributes.
+   */
+  private focusPartnerMembershipId: string | null = null;
 
   constructor(
     private activityDb: ActivityDbService,
@@ -201,6 +206,23 @@ export class FireteamStatsService {
   /** Partners from the most recent Played With session (empty if never loaded). */
   getLastKnownPartners(): FireteamPartnerRow[] {
     return this.lastKnownPartners.map(p => ({ ...p }));
+  }
+
+  /** Ask Played With to highlight this partner once the list is ready. */
+  requestPartnerFocus(membershipId: string): void {
+    const id = String(membershipId || '').trim();
+    this.focusPartnerMembershipId = id || null;
+  }
+
+  /** Read and clear the pending focus id (Played With tab). */
+  consumePartnerFocus(): string | null {
+    const id = this.focusPartnerMembershipId;
+    this.focusPartnerMembershipId = null;
+    return id;
+  }
+
+  peekPartnerFocus(): string | null {
+    return this.focusPartnerMembershipId;
   }
 
   private rememberPartners(session: FireteamStatsSession): void {

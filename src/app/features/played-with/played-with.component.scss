@@ -1,3 +1,8 @@
+.played-with-row--focus {
+  outline: 1px solid color-mix(in srgb, var(--destiny-gold) 55%, transparent);
+  background: rgba(228, 192, 74, 0.1);
+}
+
 .text-day {
   max-width: 800px;
   font: 16px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
