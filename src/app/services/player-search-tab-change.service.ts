@@ -10,7 +10,8 @@ export type PlayerSearchTab =
   | 'breakdown'
   | 'heatmap'
   | 'playedWith'
-  | 'timeStory';
+  | 'timeStory'
+  | 'yearInReview';
 
 /** Host for tab-change side effects (CODE_CLEANUP_SPEC). */
 export interface PlayerSearchTabChangeHost {
@@ -59,6 +60,8 @@ export class PlayerSearchTabChangeService {
       );
     } else if (tab === 'playedWith') {
       this.siteAnalytics.trackFeatureView('played_with');
+    } else if (tab === 'yearInReview') {
+      this.siteAnalytics.trackFeatureView('year_in_review');
     }
     // Phase 7: ≤1024 scroll-depth beacon (leave feature_view as-is).
     const dossierActive = host.getSelectedPlayersLength() > 0;

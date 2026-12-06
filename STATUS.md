@@ -3,6 +3,13 @@
 > **Grokbot / handoff read this section first.**
 > Bot owns `~/agent-tools/cursor-handoff/BOT_DECISIONS.md` (Cursor does not overwrite it).
 
+## Progress (2026-12-06) — Tyra notes / Hard labels / Year in Review page (review only)
+
+### Website
+- **Open:** [PR #176](https://github.com/Splashbear/Destiny-Chronicle/pull/176) — (A) pure tab notes that keep Titles line 59 across CD / while Time Story pending, (B) Hard/Master/Prestige firsts display names on On This Day + share, (C) Year in Review dossier page with year picker (no hardcoded 2025) and panel teaser.
+- **Follow-up on #176:** Year in Review added to the mobile bottom-bar More menu (with Accomplishments / Heatmap / Played With), More `aria-selected` includes `yearInReview`, `onMobileMoreTab('yearInReview')` opens the tab.
+- **Do not merge / deploy** until Splashbear reviews.
+
 ## Progress (2026-12-06) — Tyra P1 fix-ups on PR #174 (review only)
 
 ### Website

@@ -184,7 +184,9 @@ export abstract class PlayerSearchState {
   /** True while favorites (or any multi-profile sync) is still running. */
   profileLoadInProgress = false;
   dbReady: boolean = false;
-  activeTab: 'activities' | 'firsts' | 'titles' | 'accomplishments' | 'breakdown' | 'heatmap' | 'playedWith' | 'timeStory' = 'activities';
+  activeTab: 'activities' | 'firsts' | 'titles' | 'accomplishments' | 'breakdown' | 'heatmap' | 'playedWith' | 'timeStory' | 'yearInReview' = 'activities';
+  /** Selected Year in Review calendar year (complete years with play only). */
+  yearInReviewSelectedYear: number | null = null;
   /** When set, Activities tab is filtered to this time-story group. */
   timeStoryGroupFilter: string | null = null;
   /** When set, Activities tab is limited to this local calendar year (Time Story drilldown). */

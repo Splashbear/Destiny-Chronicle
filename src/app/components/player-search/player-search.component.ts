@@ -74,6 +74,8 @@ import { FirstsTabComponent } from '../../features/firsts/firsts-tab.component';
 import { FIRSTS_HOST } from '../../features/firsts/firsts-host.token';
 // Tab component imported by file path (not the barrel) so @defer can split it out of main.
 import { TitlesTabComponent } from '../../features/titles/titles-tab.component';
+import { YearInReviewTabComponent } from '../../features/year-in-review/year-in-review-tab.component';
+import { YEAR_IN_REVIEW_HOST } from '../../features/year-in-review/year-in-review-host.token';
 import { TITLES_HOST } from '../../features/titles/titles-host.token';
 // Tab component imported by file path (not the barrel) so @defer can split it out of main.
 import { AccomplishmentsTabComponent } from '../../features/accomplishments/accomplishments-tab.component';
@@ -142,6 +144,7 @@ export type {
     TimeStoryErasComponent,
     FirstsTabComponent,
     TitlesTabComponent,
+    YearInReviewTabComponent,
     AccomplishmentsTabComponent,
     DestinyLoaderComponent,
     CoverageChipComponent,
@@ -157,6 +160,7 @@ export type {
     { provide: BREAKDOWN_HOST, useExisting: PlayerSearchComponent },
     { provide: FIRSTS_HOST, useExisting: PlayerSearchComponent },
     { provide: TITLES_HOST, useExisting: PlayerSearchComponent },
+    { provide: YEAR_IN_REVIEW_HOST, useExisting: PlayerSearchComponent },
     { provide: ACCOMPLISHMENTS_HOST, useExisting: PlayerSearchComponent },
   ],
   templateUrl: './player-search.component.html',

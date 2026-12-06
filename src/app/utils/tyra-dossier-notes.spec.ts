@@ -5,6 +5,7 @@ import {
   selectTyraPanelNotes,
   TyraDossierNotesContext,
 } from './tyra-dossier-notes';
+import { loadTyraSeenFactIds } from './tyra-seen-facts';
 
 function base(partial: Partial<TyraDossierNotesContext> = {}): TyraDossierNotesContext {
   return {
@@ -367,6 +368,74 @@ describe('selectTyraPanelNotes — P1 wired path via insightSourcesFor', () => {
     );
     expect(notes[0].id).toBe(59);
     expect(notes[0].text).toContain('Unbroken');
+  });
+
+  it('Titles 59 survives a second CD pass without writing seen-facts', () => {
+    const ctx = base({
+      tab: 'titles',
+      titles: { owned: 4 },
+      insights: {
+        pending: false,
+        titlesLean: [
+          { name: 'Unbroken', completed: false, progressPercent: 89 },
+          { name: 'Flawless', completed: false, progressPercent: 40 },
+        ],
+      },
+    });
+    const first = selectTyraInlineLine(ctx);
+    const second = selectTyraInlineLine(ctx);
+    expect(first?.id).toBe(59);
+    expect(second?.id).toBe(59);
+    expect(loadTyraSeenFactIds().has(first?.factId || '')).toBe(false);
+  });
+
+  it('Titles speaks 59 while Time Story pending when titlesLean is ready', () => {
+    const notes = selectTyraPanelNotes(
+      base({
+        tab: 'titles',
+        titles: { owned: 4 },
+        insights: {
+          pending: true,
+          titlesLean: [
+            { name: 'Unbroken', completed: false, progressPercent: 89 },
+            { name: 'Flawless', completed: false, progressPercent: 40 },
+          ],
+        },
+      })
+    );
+    expect(notes[0].id).toBe(59);
+  });
+
+  it('Tell-me remembering a seal does not blank the Titles caption the same day', () => {
+    if (typeof localStorage === 'undefined') {
+      const store = new Map<string, string>();
+      (globalThis as any).localStorage = {
+        getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+        setItem: (k: string, v: string) => store.set(k, String(v)),
+        removeItem: (k: string) => store.delete(k),
+        clear: () => store.clear(),
+      };
+    }
+    try {
+      localStorage.removeItem('dc-tyra-seen-facts');
+    } catch {
+      /* ignore */
+    }
+    const ctx = base({
+      tab: 'titles',
+      titles: { owned: 4 },
+      insights: {
+        pending: false,
+        titlesLean: [
+          { name: 'Unbroken', completed: false, progressPercent: 95 },
+          { name: 'Flawless', completed: false, progressPercent: 40 },
+        ],
+      },
+    });
+    const told = selectTellMeSomething(ctx);
+    expect(told.id).toBe(59);
+    expect(!!told.factId && loadTyraSeenFactIds().has(told.factId)).toBe(true);
+    expect(selectTyraInlineLine(ctx)?.id).toBe(59);
   });
 
   it('Heatmap speaks season-split (58) when seasonColumns qualify', () => {

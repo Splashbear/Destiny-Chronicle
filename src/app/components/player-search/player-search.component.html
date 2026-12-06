@@ -464,6 +464,16 @@
             </button>
             <button
               type="button"
+              (click)="onTabChange('yearInReview')"
+              class="main-tab"
+              [ngClass]="{ 'main-tab--active': activeTab === 'yearInReview' }"
+              role="tab"
+              [attr.aria-selected]="activeTab === 'yearInReview'"
+              title="Year in Review">
+              📅 Year in Review
+            </button>
+            <button
+              type="button"
               (click)="onTabChange('heatmap')"
               class="main-tab"
               [ngClass]="{ 'main-tab--active': activeTab === 'heatmap' }"
@@ -507,6 +517,9 @@
           <button type="button" (click)="onTabChange('breakdown')" class="main-tab"
                   [ngClass]="{ 'main-tab--active': activeTab === 'breakdown' }" role="tab"
                   [attr.aria-selected]="activeTab === 'breakdown'">📋 {{ uiI18n.t('tab.breakdown') }}</button>
+          <button type="button" (click)="onTabChange('yearInReview')" class="main-tab"
+                  [ngClass]="{ 'main-tab--active': activeTab === 'yearInReview' }" role="tab"
+                  [attr.aria-selected]="activeTab === 'yearInReview'">📅 Year in Review</button>
           <button type="button" (click)="onTabChange('heatmap')" class="main-tab"
                   [ngClass]="{ 'main-tab--active': activeTab === 'heatmap' }" role="tab"
                   [attr.aria-selected]="activeTab === 'heatmap'">🔥 {{ uiI18n.t('tab.heatmap') }}</button>
@@ -632,6 +645,12 @@
           } @loading (after 150ms) { <div class="flex justify-center py-6"><app-destiny-loader size="sm"></app-destiny-loader></div> }
         </div>
 
+        <div *ngIf="activeTab === 'yearInReview' && selectedPlayers.length > 0">
+          @defer (on immediate) {
+            <app-year-in-review-tab></app-year-in-review-tab>
+          } @loading (after 150ms) { <div class="flex justify-center py-6"><app-destiny-loader size="sm"></app-destiny-loader></div> }
+        </div>
+
         <div *ngIf="activeTab === 'accomplishments' && selectedPlayers.length > 0">
           @defer (on immediate) {
             <app-accomplishments-tab></app-accomplishments-tab>
@@ -706,7 +725,7 @@
         <button type="button"
                 role="tab"
                 class="dc-mobile-tabbar__btn"
-                [attr.aria-selected]="mobileMoreOpen || activeTab === 'accomplishments' || activeTab === 'heatmap' || activeTab === 'playedWith'"
+                [attr.aria-selected]="mobileMoreAriaSelected()"
                 (click)="toggleMobileMore()"
                 [attr.aria-expanded]="mobileMoreOpen">
           <span class="dc-mobile-tabbar__icon" aria-hidden="true">⋯</span>
@@ -717,6 +736,7 @@
         <button type="button" role="menuitem" (click)="onMobileMoreTab('accomplishments')">Accomplishments</button>
         <button type="button" role="menuitem" (click)="onMobileMoreTab('heatmap')">Heatmap</button>
         <button *ngIf="enablePlayedWith" type="button" role="menuitem" (click)="onMobileMoreTab('playedWith')">Played With</button>
+        <button type="button" role="menuitem" (click)="onMobileMoreTab('yearInReview')">Year in Review</button>
         <button type="button" class="dc-mobile-more__close" (click)="closeMobileMore()">Close</button>
       </div>
     </div>

@@ -22,6 +22,7 @@ import {
   type TodayFeaturedMoment,
 } from '../../utils/today-card';
 import { beginDaySwipeFromEvent, resolveDaySwipe } from '../../utils/mobile-day-swipe';
+import { mobileMoreAriaSelected } from '../../utils/mobile-more-tabs';
 import { buildTyraNotesContext } from '../../utils/build-tyra-notes-context';
 import {
   getCachedPlayedWithAccounts,
@@ -1201,6 +1202,11 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     return tab === 'activities' || tab === 'firsts' || tab === 'breakdown' || tab === 'titles';
   }
 
+  /** More button selected when its menu is open or a More-menu tab (incl. Year in Review) is active. */
+  mobileMoreAriaSelected(): boolean {
+    return mobileMoreAriaSelected(!!this.mobileMoreOpen, this.activeTab);
+  }
+
   onMobileBottomTab(tab: string): void {
     this.mobileMoreOpen = false;
     this.onTabChange(tab);
@@ -1952,12 +1958,21 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       | 'heatmap'
       | 'playedWith'
       | 'timeStory'
+      | 'yearInReview'
   ) {
     await this.playerSearchTabChange.onTabChange(
       build_asPlayerSearchTabChangeHost(this),
       tab
     );
     this.publishTyraNotesContext();
+  }
+
+  /** Open Year in Review at an explicit year (panel teaser / deep link). */
+  openYearInReview(year?: number | null): void {
+    if (year != null && Number.isFinite(Number(year))) {
+      this.yearInReviewSelectedYear = Number(year);
+    }
+    void this.onTabChange('yearInReview');
   }
 
   protected async ensureTitlesLoadedForTab(): Promise<void> {

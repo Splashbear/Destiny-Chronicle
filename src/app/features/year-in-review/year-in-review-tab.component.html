@@ -1,0 +1,54 @@
+<section class="dc-yir" aria-label="Year in Review">
+  <header class="dc-yir__head">
+    <h2 class="dc-yir__title">Year in Review</h2>
+    <label class="dc-yir__picker" *ngIf="eligibleYears().length">
+      <span class="sr-only">Review year</span>
+      <select
+        [ngModel]="selectedYear()"
+        (ngModelChange)="onYearChange($event)"
+        [attr.aria-label]="'Year in Review year'">
+        <option *ngFor="let y of eligibleYears()" [ngValue]="y">{{ y }}</option>
+      </select>
+    </label>
+  </header>
+
+  <div *ngIf="pending()" class="dc-yir__loading" aria-busy="true">
+    <app-destiny-loader></app-destiny-loader>
+    <p>Assembling the year…</p>
+  </div>
+
+  <div *ngIf="!pending() && !eligibleYears().length" class="dc-yir__empty">
+    <p>No complete year with play is on file yet.</p>
+  </div>
+
+  <ng-container *ngIf="!pending() && selectedYear() as year">
+    <div class="dc-yir__blocks" *ngIf="card() as card; else noLines">
+      <section
+        class="dc-yir__block"
+        *ngFor="let game of gamesForSelected()"
+        [attr.aria-label]="game + ' ' + year">
+        <h3 class="dc-yir__game">{{ game === 'D1' ? 'Destiny 1' : 'Destiny 2' }} · {{ year }}</h3>
+        <ul class="dc-yir__lines">
+          <li *ngFor="let line of linesForGame(game)">
+            <dc-tyra-line
+              [text]="line.text"
+              [iconUrl]="tyra.iconUrl()"
+              size="body"></dc-tyra-line>
+          </li>
+          <li *ngIf="!linesForGame(game).length" class="dc-yir__quiet">Nothing further on file for {{ game }}.</li>
+        </ul>
+      </section>
+      <ul class="dc-yir__lines dc-yir__lines--shared" *ngIf="unscopedLines().length">
+        <li *ngFor="let line of unscopedLines()">
+          <dc-tyra-line
+            [text]="line.text"
+            [iconUrl]="tyra.iconUrl()"
+            size="body"></dc-tyra-line>
+        </li>
+      </ul>
+    </div>
+    <ng-template #noLines>
+      <p class="dc-yir__empty">Nothing further on file for {{ year }}.</p>
+    </ng-template>
+  </ng-container>
+</section>

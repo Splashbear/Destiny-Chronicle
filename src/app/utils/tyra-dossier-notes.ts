@@ -9,8 +9,8 @@ import {
 import { loadTyraSeenFactIds, rememberTyraSeenFactIds } from './tyra-seen-facts';
 import { isTyraInsightSnapshotReady } from './tyra-insight-snapshot';
 import {
-  assembleYearInReviewCard,
-  type TyraYearInReviewCard,
+  selectYearInReviewTeaser,
+  type TyraYearInReviewTeaser,
 } from './tyra-year-review';
 
 export type TyraNotesTab =
@@ -74,7 +74,7 @@ export interface TyraDossierNotesContext {
   /** Cached Time Story / day-rollup insight sources (no network). */
   insights?: TyraInsightSources | null;
   /** Year in Review card for the open notes panel (not inline). */
-  yearInReview?: TyraYearInReviewCard | null;
+  yearInReview?: TyraYearInReviewTeaser | null;
 }
 
 export interface TyraNoteLine {
@@ -219,18 +219,19 @@ function selectTodayPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
         : filled(6, { name, date: ctx.dateLabel });
 
   // Insights only — retired restatements (1/2/3/4/12/13) stay quiet.
+  // Pure: never remember seen facts from template/getter evaluation.
   const sources = insightSourcesFor(ctx);
-  const pool = collectTyraInsights(sources).filter(i => i.dateTied || i.lineId === 14);
-  const seen = loadTyraSeenFactIds();
+  const evalSources =
+    sources.pending && (sources.todayYears?.length || sources.firstEver?.length)
+      ? { ...sources, pending: false }
+      : sources;
+  const pool = collectTyraInsights(evalSources).filter(i => i.dateTied || i.lineId === 14);
   const insights = pickTyraInsights(pool, {
     seed: seed(ctx, 'today'),
-    seenFactIds: seen,
+    seenFactIds: [],
     max: 1,
     preferDateTied: true,
   });
-  if (insights.length) {
-    rememberTyraSeenFactIds(insights.map(i => i.factId));
-  }
   const rest: TyraNoteLine[] = insights.map(i => ({
     id: i.lineId,
     text: i.text,
@@ -283,31 +284,36 @@ function selectBreakdownPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
     return pack([ASSEMBLING], {});
   }
   // Never restate headline hours (19/35). Offer an insight when eligible.
+  // Pure: never remember seen facts from template/getter evaluation.
   const sources = insightSourcesFor(ctx);
   const snapshotReady = isTyraInsightSnapshotReady({
     eras: sources.eras,
     yearBarsByGame: sources.yearBarsByGame,
     dayRollup: sources.dayRollup,
   });
-  if (sources.pending) {
+  const hasTabScoped =
+    !!(sources.classSeconds && Object.keys(sources.classSeconds).length) ||
+    !!(sources.breakdownRows && sources.breakdownRows.length);
+  if (sources.pending && !snapshotReady && !hasTabScoped) {
     return pack([ASSEMBLING], {});
   }
-  // Class / type / fireteam lines may speak before the full Time Story snapshot
-  // is ready; stay on assembling only when nothing eligible is available yet.
-  const pool = collectTyraInsights(sources).filter(i => !i.dateTied);
-  if (!pool.length && !snapshotReady) {
+  // Class / type lines may speak before the full Time Story snapshot is ready.
+  const evalSources =
+    sources.pending && (snapshotReady || hasTabScoped)
+      ? { ...sources, pending: false }
+      : sources;
+  const pool = collectTyraInsights(evalSources).filter(i => !i.dateTied);
+  if (!pool.length && !snapshotReady && !hasTabScoped) {
     return pack([ASSEMBLING], {});
   }
-  const seen = loadTyraSeenFactIds();
   const insights = pickTyraInsights(pool, {
     seed: seed(ctx, 'breakdown'),
-    seenFactIds: seen,
+    seenFactIds: [],
     max: 1,
   });
   if (!insights.length) {
     return pack([NO_VIEW], {});
   }
-  rememberTyraSeenFactIds(insights.map(i => i.factId));
   return insights.map(i => ({
     id: i.lineId,
     text: i.text,
@@ -328,30 +334,52 @@ function selectTitlesPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
   return selectInsightOnlyPanel(ctx, 'titles', id => id === 59);
 }
 
+/** Tab-scoped snapshots that can speak while Time Story / career is still pending. */
+function tabScopedSnapshotReady(seedKey: string, sources: TyraInsightSources): boolean {
+  switch (seedKey) {
+    case 'titles':
+      return !!(sources.titlesLean && sources.titlesLean.length);
+    case 'firsts':
+      return (
+        !!(sources.firstsLean && sources.firstsLean.length) ||
+        !!(sources.firstEver && sources.firstEver.length)
+      );
+    case 'heatmap':
+      return !!(sources.seasonColumns && sources.seasonColumns.length);
+    case 'accomplishments':
+      return !!(sources.medalsLean && sources.medalsLean.length);
+    case 'playedWith':
+      return !!(sources.playedWithPartners && sources.playedWithPartners.length);
+    default:
+      return false;
+  }
+}
+
 function selectInsightOnlyPanel(
   ctx: TyraDossierNotesContext,
   seedKey: string,
   allowLineId: (lineId: number) => boolean
 ): TyraNoteLine[] {
   const sources = insightSourcesFor(ctx);
-  if (sources.pending && seedKey !== 'playedWith' && seedKey !== 'accomplishments') {
-    // Played With / medals stay silent when empty rather than assembling forever.
-  }
-  const pool = collectTyraInsights(sources).filter(i => allowLineId(i.lineId));
+  const tabReady = tabScopedSnapshotReady(seedKey, sources);
+  // Global Time Story pending must not blank a tab whose own snapshot is ready.
+  const evalSources =
+    sources.pending && tabReady ? { ...sources, pending: false } : sources;
+  // Pure: do not remember seen facts here (template getters / CD cycles).
+  // Do not filter by Tell-me seen ids — tab captions stay stable the same day.
+  const pool = collectTyraInsights(evalSources).filter(i => allowLineId(i.lineId));
   if (!pool.length) {
     return pack([NO_VIEW], {});
   }
-  const seen = loadTyraSeenFactIds();
   const insights = pickTyraInsights(pool, {
     seed: seed(ctx, seedKey),
-    seenFactIds: seen,
+    seenFactIds: [],
     max: 1,
     preferDateTied: ctx.tab === 'activities',
   });
   if (!insights.length) {
     return pack([NO_VIEW], {});
   }
-  rememberTyraSeenFactIds(insights.map(i => i.factId));
   return insights.map(i => ({
     id: i.lineId,
     text: i.text,
@@ -392,14 +420,15 @@ function insightSourcesFor(ctx: TyraDossierNotesContext): TyraInsightSources {
   };
 }
 
-/** Year in Review card for the open panel (Breakdown preferred; Today allowed). */
+/** Short Year in Review teaser for the notes panel (opens the dossier page). */
 export function selectYearInReviewForPanel(
-  ctx: TyraDossierNotesContext | null | undefined
-): TyraYearInReviewCard | null {
+  ctx: TyraDossierNotesContext | null | undefined,
+  asOf: Date = new Date()
+): TyraYearInReviewTeaser | null {
   if (!ctx || ctx.statsPending) return null;
   // Prefer Breakdown so Today stays greeting-first; still allow Today when settled.
   if (ctx.tab !== 'breakdown' && ctx.tab !== 'activities') return null;
-  return assembleYearInReviewCard(insightSourcesFor(ctx));
+  return selectYearInReviewTeaser(insightSourcesFor(ctx), asOf);
 }
 
 function pickFilled(
