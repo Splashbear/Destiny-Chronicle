@@ -45,6 +45,8 @@ export function resetSessionForPrimarySelect(c: any): void {
   c.breakdownActiveTimeSeconds = 0;
   c.tyraInsightEras = null;
   c.tyraInsightYearBarsByGame = null;
+  c.tyraSeasonColumns = null;
+  c.tyraMedalsLean = null;
   c.tyraInsightDayRollup = null;
   c.tyraInsightPending = false;
   c.breakdownActiveDurationIncomplete = false;

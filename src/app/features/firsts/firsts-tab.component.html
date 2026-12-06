@@ -372,6 +372,8 @@
                 class="dc-mobile-tab-summary__line"
                 [text]="tip.text"
                 [iconUrl]="tyra.iconUrl()"
+                [tappable]="!!tip.tap"
+                (activated)="tyra.activateInsightTap(tip.tap)"
                 size="caption"></dc-tyra-line>
   <ng-template #firstsHeadline>
     <p class="dc-mobile-tab-summary__line">{{ mobileHeadline().line }}</p>

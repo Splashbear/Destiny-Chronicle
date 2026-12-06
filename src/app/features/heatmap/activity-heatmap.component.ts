@@ -393,6 +393,16 @@ export class ActivityHeatmapComponent implements OnInit, OnChanges, OnDestroy {
   @Input() accountKeys: string[] = [];
   @Input() characterMeta: Record<string, HeatmapCharacterLookup> = {};
   @Output() navigateToDate = new EventEmitter<Date>();
+  /** Lean season columns for Tyra P1 (no DOM scrape). */
+  @Output() seasonColumnsChange = new EventEmitter<
+    Array<{
+      name: string;
+      game: 'D1' | 'D2';
+      totalTime: number;
+      daysPlayed: number;
+      totalActivities: number;
+    }>
+  >();
 
   timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   groupBy: 'season' | 'year' = 'season';
@@ -716,16 +726,26 @@ export class ActivityHeatmapComponent implements OnInit, OnChanges, OnDestroy {
     if (this.groupBy === 'year') {
       this.seasonNames = [];
       this.seasonOptions = [];
+      // Per-game year columns — never hard-code D2 or merge D1/D2 hours.
+      const byGame: Record<'D1' | 'D2', typeof scoped> = {
+        D1: scoped.filter(a => a.game === 'D1'),
+        D2: scoped.filter(a => a.game === 'D2'),
+      };
+      const maps: Record<'D1' | 'D2', Map<string, { count: number; seconds: number }>> = {
+        D1: this.buildActivityMap(byGame.D1),
+        D2: this.buildActivityMap(byGame.D2),
+      };
       this.seasonColumns = this.years
         .filter(year => yearNum == null || year === yearNum)
-        .map(year => {
+        .flatMap(year => {
           const clipped = clipRangeToYear(new Date(year, 0, 1), new Date(year, 11, 31), yearNum);
           if (!clipped) {
-            return null;
+            return [];
           }
-          return this.buildColumn(String(year), 'D2', clipped.start, clipped.end, activityMap);
-        })
-        .filter((col): col is SeasonColumn => !!col && col.totalActivities > 0);
+          return (['D1', 'D2'] as const)
+            .map(game => this.buildColumn(String(year), game, clipped.start, clipped.end, maps[game]))
+            .filter((col): col is SeasonColumn => !!col && col.totalActivities > 0);
+        });
     } else {
       const ranges = [...this.D1_SEASONS, ...this.D2_SEASONS]
         .filter(range => yearNum == null || seasonOverlapsYear(range.start, range.end, yearNum));
@@ -756,6 +776,15 @@ export class ActivityHeatmapComponent implements OnInit, OnChanges, OnDestroy {
     this.grandTotalSeconds = this.seasonColumns.reduce((sum, col) => sum + col.totalTime, 0);
     this.grandDaysPlayed = this.seasonColumns.reduce((sum, col) => sum + col.daysPlayed, 0);
     this.viewSummary = this.buildViewSummary();
+    this.seasonColumnsChange.emit(
+      this.seasonColumns.map(col => ({
+        name: col.name,
+        game: col.game,
+        totalTime: col.totalTime,
+        daysPlayed: col.daysPlayed,
+        totalActivities: col.totalActivities,
+      }))
+    );
   }
 
   private ensureFilterOptions(accountScoped: any[]): void {
