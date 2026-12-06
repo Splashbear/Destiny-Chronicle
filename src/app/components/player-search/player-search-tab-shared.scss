@@ -213,9 +213,18 @@ button.activity-segment-btn {
   }
 }
 
-.activity-fireteam-line {
-  flex: 0 1 auto;
+.activity-card-block,
+.activity-chrono-block {
+  min-width: 0;
   max-width: 100%;
+}
+
+.activity-fireteam-line {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin-top: 0.15rem;
+  padding-left: 0.15rem;
 }
 
 .activity-fireteam-name {
