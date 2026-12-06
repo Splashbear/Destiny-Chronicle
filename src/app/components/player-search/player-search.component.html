@@ -725,7 +725,7 @@
         <button type="button"
                 role="tab"
                 class="dc-mobile-tabbar__btn"
-                [attr.aria-selected]="mobileMoreOpen || activeTab === 'accomplishments' || activeTab === 'heatmap' || activeTab === 'playedWith'"
+                [attr.aria-selected]="mobileMoreAriaSelected()"
                 (click)="toggleMobileMore()"
                 [attr.aria-expanded]="mobileMoreOpen">
           <span class="dc-mobile-tabbar__icon" aria-hidden="true">⋯</span>
@@ -736,6 +736,7 @@
         <button type="button" role="menuitem" (click)="onMobileMoreTab('accomplishments')">Accomplishments</button>
         <button type="button" role="menuitem" (click)="onMobileMoreTab('heatmap')">Heatmap</button>
         <button *ngIf="enablePlayedWith" type="button" role="menuitem" (click)="onMobileMoreTab('playedWith')">Played With</button>
+        <button type="button" role="menuitem" (click)="onMobileMoreTab('yearInReview')">Year in Review</button>
         <button type="button" class="dc-mobile-more__close" (click)="closeMobileMore()">Close</button>
       </div>
     </div>
