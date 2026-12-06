@@ -7,14 +7,17 @@ import { FireteamStatsService } from './fireteam-stats.service';
 import { PGCRCacheService } from './pgcr-cache.service';
 import {
   ACTIVITIES_FIRETEAM_LIVE_CONCURRENCY,
+  ACTIVITIES_FIRETEAM_LIVE_QUEUE_CAP,
   ActivityFireteamLike,
   FireteamInstanceRoster,
   FireteamLineView,
+  capLivePgcrQueue,
   fireteamCacheKey,
   fireteamPgcrCacheKey,
   formatFireteamLine,
   instanceIdOfActivity,
   rosterFromPrunedPgcr,
+  shouldEnqueueLivePgcrFill,
   splitFireteamInstanceIds,
   unknownIdsForPgcrFill,
 } from '../utils/activities-fireteam-line';
@@ -23,6 +26,7 @@ import {
  * Loads and caches per-instance fireteam lines for the viewed Activities date.
  * No work when the toggle is off. After /played-with/rosters, unknown D2 ids
  * (PvE + PvP, including post-watermark) fill from PGCR cache then live getPGCR.
+ * Live attempts are once-per-session per D2|instanceId (including unknown).
  */
 @Injectable({ providedIn: 'root' })
 export class ActivitiesFireteamRosterService {
@@ -42,7 +46,10 @@ export class ActivitiesFireteamRosterService {
   private nameIds = new Map<string, string>();
   /** Date-level memory of API+fill results. */
   private memoryCache = new Map<string, Record<string, FireteamInstanceRoster>>();
-  /** Per-instance PGCR-derived roster: key `D2|instanceId`. */
+  /**
+   * Per-instance PGCR attempt result: key `D2|instanceId`.
+   * Presence (including state unknown) means live was already attempted — never re-queue.
+   */
   private pgcrRosterCache = new Map<string, FireteamInstanceRoster>();
   private lastKey = '';
   private inflight: Promise<void> | null = null;
@@ -55,14 +62,11 @@ export class ActivitiesFireteamRosterService {
 
   clear(): void {
     this.syncToken++;
-    this.fillToken++;
+    this.cancelLiveFill();
     this.rosters.clear();
     this.nameIds.clear();
     this.lastKey = '';
     this.inflight = null;
-    this.pendingIds.clear();
-    this.fillQueue = [];
-    this.fillWorkers = 0;
     this.ownIds = [];
     this.loading.set(false);
     this.version.update(v => v + 1);
@@ -77,7 +81,6 @@ export class ActivitiesFireteamRosterService {
     }
     const roster = this.rosters.get(id);
     if (!roster) {
-      // Eligible card not yet in the map while the date request is running.
       if (this.loading() || this.inflight) {
         return { kind: 'loading', shownNames: [], more: 0, allNames: [] };
       }
@@ -97,8 +100,8 @@ export class ActivitiesFireteamRosterService {
   }
 
   /**
-   * Idempotent sync for the viewed date. No-op when toggle off or still loading.
-   * Ignores late responses after toggle-off or date change.
+   * Idempotent sync for the viewed date. No-op when toggle off.
+   * Cancels live fill while profile/date load is running or the date key changes.
    */
   sync(opts: {
     date: string;
@@ -115,7 +118,11 @@ export class ActivitiesFireteamRosterService {
       }
       return;
     }
-    if (opts.loading || !opts.date || !opts.membershipIds.length) {
+    if (opts.loading) {
+      this.cancelLiveFill();
+      return;
+    }
+    if (!opts.date || !opts.membershipIds.length) {
       return;
     }
     this.ownIds = opts.membershipIds.map(String);
@@ -126,6 +133,10 @@ export class ActivitiesFireteamRosterService {
     const key = fireteamCacheKey(opts.date, opts.membershipIds, instanceIds, fireteamInstanceIds);
     const fillIds = this.fillTargetIds(opts.fillActivities ?? opts.activities);
 
+    if (key !== this.lastKey) {
+      this.cancelLiveFill();
+    }
+
     if (key === this.lastKey && this.rosters.size) {
       this.enqueuePgcrFill(fillIds);
       return;
@@ -135,11 +146,13 @@ export class ActivitiesFireteamRosterService {
       this.applyRosters(cached, key);
       this.hydrateFromPgcrCache(instanceIds, fireteamInstanceIds);
       this.enqueuePgcrFill(fillIds);
-      this.loading.set(false);
+      if (!this.fillWorkers && !this.fillQueue.length) {
+        this.loading.set(false);
+      }
       return;
     }
     if (this.inflight && this.lastKey === key) {
-      this.enqueuePgcrFill(fillIds);
+      // Date request already running; do not start more live fills until it finishes.
       return;
     }
     const token = ++this.syncToken;
@@ -158,6 +171,13 @@ export class ActivitiesFireteamRosterService {
     );
   }
 
+  /** Bump fillToken and drop the live queue (in-flight workers no-op on write). */
+  private cancelLiveFill(): void {
+    this.fillToken++;
+    this.fillQueue = [];
+    this.pendingIds.clear();
+  }
+
   private fillTargetIds(activities: ActivityFireteamLike[]): string[] {
     const { instanceIds, fireteamInstanceIds } = splitFireteamInstanceIds(activities);
     return [...instanceIds, ...fireteamInstanceIds];
@@ -166,10 +186,12 @@ export class ActivitiesFireteamRosterService {
   private hydrateFromPgcrCache(instanceIds: string[], fireteamInstanceIds: string[]): void {
     for (const id of [...instanceIds, ...fireteamInstanceIds]) {
       const hit = this.pgcrRosterCache.get(fireteamPgcrCacheKey('D2', id));
-      if (!hit || hit.state === 'unknown') continue;
-      const cur = this.rosters.get(id);
-      if (!cur || cur.state === 'unknown') {
+      if (!hit) continue;
+      // Usable hit: apply. Unknown attempt: keep roster unknown (unavailable in UI).
+      if (hit.state !== 'unknown') {
         this.rosters.set(id, hit);
+      } else if (!this.rosters.has(id) || this.rosters.get(id)?.state === 'unknown') {
+        this.rosters.set(id, { state: 'unknown' });
       }
     }
   }
@@ -185,7 +207,8 @@ export class ActivitiesFireteamRosterService {
     this.version.update(v => v + 1);
   }
 
-  private persistDateCache(): void {
+  private persistDateCache(syncTok: number, fillTok: number): void {
+    if (syncTok !== this.syncToken || fillTok !== this.fillToken) return;
     if (!this.lastKey) return;
     const map: Record<string, FireteamInstanceRoster> = {};
     for (const [id, r] of this.rosters) map[id] = r;
@@ -216,7 +239,6 @@ export class ActivitiesFireteamRosterService {
       if (!merged[id]) merged[id] = { state: 'unknown' };
     }
 
-    // Cache hits for every remaining unknown (PvE + PvP).
     const unknownAfterApi = unknownIdsForPgcrFill(merged, instanceIds, fireteamInstanceIds);
     if (unknownAfterApi.length) {
       const fromCache = await this.fillFromCache(unknownAfterApi, membershipIds);
@@ -235,24 +257,40 @@ export class ActivitiesFireteamRosterService {
 
   private enqueuePgcrFill(candidateIds: string[]): void {
     if (!this.toggle.enabled()) return;
-    const need = candidateIds.filter(id => {
-      const r = this.rosters.get(id);
-      if (r && r.state !== 'unknown') return false;
-      if (this.pendingIds.has(id)) return false;
-      if (this.fillQueue.includes(id)) return false;
-      const cached = this.pgcrRosterCache.get(fireteamPgcrCacheKey('D2', id));
-      if (cached && cached.state !== 'unknown') {
-        this.rosters.set(id, cached);
-        this.persistDateCache();
-        return false;
+    const need: string[] = [];
+    for (const id of candidateIds) {
+      const cacheKey = fireteamPgcrCacheKey('D2', id);
+      const pgcrCacheEntry = this.pgcrRosterCache.has(cacheKey)
+        ? this.pgcrRosterCache.get(cacheKey)!
+        : null;
+      // Already attempted (including unknown) → apply unavailable, never re-queue.
+      if (pgcrCacheEntry != null && pgcrCacheEntry.state !== 'unknown') {
+        this.rosters.set(id, pgcrCacheEntry);
+        continue;
       }
-      return true;
-    });
-    if (!need.length) {
+      if (pgcrCacheEntry != null && pgcrCacheEntry.state === 'unknown') {
+        this.rosters.set(id, { state: 'unknown' });
+        continue;
+      }
+      if (
+        !shouldEnqueueLivePgcrFill({
+          roster: this.rosters.get(id),
+          pending: this.pendingIds.has(id),
+          queued: this.fillQueue.includes(id),
+          pgcrCacheEntry: null,
+        })
+      ) {
+        continue;
+      }
+      need.push(id);
+    }
+    const capped = capLivePgcrQueue(need, ACTIVITIES_FIRETEAM_LIVE_QUEUE_CAP);
+    if (!capped.length) {
+      this.persistDateCache(this.syncToken, this.fillToken);
       this.version.update(v => v + 1);
       return;
     }
-    for (const id of need) {
+    for (const id of capped) {
       this.fillQueue.push(id);
       this.pendingIds.add(id);
     }
@@ -262,21 +300,24 @@ export class ActivitiesFireteamRosterService {
   }
 
   private pumpFillQueue(): void {
-    const token = this.fillToken;
+    const fillTok = this.fillToken;
+    const syncTok = this.syncToken;
     while (
       this.fillWorkers < ACTIVITIES_FIRETEAM_LIVE_CONCURRENCY &&
       this.fillQueue.length &&
-      this.toggle.enabled()
+      this.toggle.enabled() &&
+      fillTok === this.fillToken &&
+      syncTok === this.syncToken
     ) {
       const id = this.fillQueue.shift()!;
       this.fillWorkers++;
-      void this.fillOneLive(id, token).finally(() => {
+      void this.fillOneLive(id, fillTok, syncTok).finally(() => {
         this.fillWorkers--;
         this.pendingIds.delete(id);
-        if (token !== this.fillToken || !this.toggle.enabled()) {
+        if (fillTok !== this.fillToken || syncTok !== this.syncToken || !this.toggle.enabled()) {
           return;
         }
-        this.persistDateCache();
+        this.persistDateCache(syncTok, fillTok);
         this.version.update(v => v + 1);
         if (this.fillQueue.length) {
           this.pumpFillQueue();
@@ -288,17 +329,22 @@ export class ActivitiesFireteamRosterService {
     }
   }
 
-  private async fillOneLive(id: string, token: number): Promise<void> {
-    if (token !== this.fillToken || !this.toggle.enabled()) return;
-    // Prefer IndexedDB PGCR cache again (may have been written by Firsts / report open).
+  private async fillOneLive(id: string, fillTok: number, syncTok: number): Promise<void> {
+    const stale = () =>
+      fillTok !== this.fillToken || syncTok !== this.syncToken || !this.toggle.enabled();
+    if (stale()) return;
+
+    const cacheKey = fireteamPgcrCacheKey('D2', id);
+    // Prefer IndexedDB PGCR (Firsts / report). Usable hit only — unknown still needs live once.
     try {
       const batch = await this.pgcrCache.getBatch([id]);
-      if (token !== this.fillToken || !this.toggle.enabled()) return;
+      if (stale()) return;
       const pruned = batch.get(id);
       if (pruned) {
         const roster = rosterFromPrunedPgcr(pruned, this.ownIds);
-        this.pgcrRosterCache.set(fireteamPgcrCacheKey('D2', id), roster);
         if (roster.state !== 'unknown') {
+          if (stale()) return;
+          this.pgcrRosterCache.set(cacheKey, roster);
           this.rosters.set(id, roster);
           return;
         }
@@ -306,17 +352,23 @@ export class ActivitiesFireteamRosterService {
     } catch {
       // Fall through to live.
     }
+
+    if (stale()) return;
     try {
       const raw = await firstValueFrom(this.bungie.getPGCR(id, false));
-      if (token !== this.fillToken || !this.toggle.enabled()) return;
+      if (stale()) return;
       await this.pgcrCache.cacheD2PGCR(id, raw);
+      if (stale()) return;
       const pruned = await this.pgcrCache.get(id);
+      if (stale()) return;
       const roster = rosterFromPrunedPgcr(pruned, this.ownIds);
-      this.pgcrRosterCache.set(fireteamPgcrCacheKey('D2', id), roster);
+      // Mark attempted even when unknown so CD/kickFireteamSync cannot retry.
+      this.pgcrRosterCache.set(cacheKey, roster.state === 'unknown' ? { state: 'unknown' } : roster);
       this.rosters.set(id, roster.state === 'unknown' ? { state: 'unknown' } : roster);
     } catch {
+      if (stale()) return;
+      this.pgcrRosterCache.set(cacheKey, { state: 'unknown' });
       this.rosters.set(id, { state: 'unknown' });
-      this.pgcrRosterCache.set(fireteamPgcrCacheKey('D2', id), { state: 'unknown' });
     }
   }
 
@@ -327,16 +379,22 @@ export class ActivitiesFireteamRosterService {
     const out: Record<string, FireteamInstanceRoster> = {};
     const batch = await this.pgcrCache.getBatch(instanceIds);
     for (const id of instanceIds) {
-      const cached = this.pgcrRosterCache.get(fireteamPgcrCacheKey('D2', id));
+      const cacheKey = fireteamPgcrCacheKey('D2', id);
+      const cached = this.pgcrRosterCache.get(cacheKey);
       if (cached && cached.state !== 'unknown') {
         out[id] = cached;
+        continue;
+      }
+      // Prior live attempt that stayed unknown — leave as unknown, do not re-read as fresh.
+      if (cached && cached.state === 'unknown') {
         continue;
       }
       const pruned = batch.get(id);
       if (!pruned) continue;
       const roster = rosterFromPrunedPgcr(pruned, ownIds);
-      this.pgcrRosterCache.set(fireteamPgcrCacheKey('D2', id), roster);
+      // Only record session attempt for usable hits from IndexedDB; unknown may still live-fill once.
       if (roster.state !== 'unknown') {
+        this.pgcrRosterCache.set(cacheKey, roster);
         out[id] = roster;
       }
     }

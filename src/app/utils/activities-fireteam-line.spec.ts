@@ -1,6 +1,9 @@
 import {
   ACTIVITIES_FIRETEAM_INSTANCE_CAP,
+  ACTIVITIES_FIRETEAM_LIVE_QUEUE_CAP,
+  capLivePgcrQueue,
   displayFireteamName,
+  fireteamCacheKey,
   fireteamPgcrCacheKey,
   formatFireteamLine,
   isEligibleFireteamActivity,
@@ -8,8 +11,10 @@ import {
   needsFireteamIdPath,
   PRIVATE_GUARDIAN,
   rosterFromPrunedPgcr,
+  shouldEnqueueLivePgcrFill,
   splitFireteamInstanceIds,
   unknownIdsForPgcrFill,
+  type FireteamInstanceRoster,
 } from './activities-fireteam-line';
 import { prunePgcr, resolveEntryFireteamId } from './pgcr-prune';
 
@@ -108,6 +113,85 @@ describe('activities-fireteam-line', () => {
     expect(isPostWatermarkInstance('15999999999', '15999999999')).toBeFalse();
     expect(isPostWatermarkInstance('100', '15999999999')).toBeFalse();
     expect(fireteamPgcrCacheKey('D2', '16000000000')).toBe('D2|16000000000');
+  });
+
+  it('does not re-queue live PGCR after any session attempt including unknown', () => {
+    expect(
+      shouldEnqueueLivePgcrFill({
+        roster: { state: 'unknown' },
+        pending: false,
+        queued: false,
+        pgcrCacheEntry: null,
+      })
+    ).toBeTrue();
+    expect(
+      shouldEnqueueLivePgcrFill({
+        roster: { state: 'unknown' },
+        pending: false,
+        queued: false,
+        pgcrCacheEntry: { state: 'unknown' },
+      })
+    ).toBeFalse();
+    expect(
+      shouldEnqueueLivePgcrFill({
+        roster: { state: 'with', names: [{ displayName: 'A', membershipId: '1' }] },
+        pending: false,
+        queued: false,
+        pgcrCacheEntry: null,
+      })
+    ).toBeFalse();
+    expect(capLivePgcrQueue(Array.from({ length: 40 }, (_, i) => String(i))).length).toBe(
+      ACTIVITIES_FIRETEAM_LIVE_QUEUE_CAP
+    );
+  });
+
+  it('second sync with the same date key does not call getPGCR again for an attempted unknown', async () => {
+    const pgcrRosterCache = new Map<string, FireteamInstanceRoster>();
+    let getPgcrCalls = 0;
+    const getPGCR = async (_id: string) => {
+      getPgcrCalls += 1;
+      throw new Error('network');
+    };
+
+    const enqueue = (ids: string[]) => {
+      const need: string[] = [];
+      for (const id of ids) {
+        const key = fireteamPgcrCacheKey('D2', id);
+        const entry = pgcrRosterCache.has(key) ? pgcrRosterCache.get(key)! : null;
+        if (
+          !shouldEnqueueLivePgcrFill({
+            roster: { state: 'unknown' },
+            pending: false,
+            queued: false,
+            pgcrCacheEntry: entry,
+          })
+        ) {
+          continue;
+        }
+        need.push(id);
+      }
+      return need;
+    };
+
+    const attemptLive = async (id: string) => {
+      try {
+        await getPGCR(id);
+      } catch {
+        pgcrRosterCache.set(fireteamPgcrCacheKey('D2', id), { state: 'unknown' });
+      }
+    };
+
+    const dateKey = fireteamCacheKey('2025-06-01', ['111'], ['16000000001'], []);
+    const ids = ['16000000001'];
+    expect(enqueue(ids)).toEqual(ids);
+    await attemptLive(ids[0]);
+    expect(getPgcrCalls).toBe(1);
+
+    // Same date key / CD kick: already attempted → no second getPGCR.
+    const again = fireteamCacheKey('2025-06-01', ['111'], ['16000000001'], []);
+    expect(again).toBe(dateKey);
+    expect(enqueue(ids)).toEqual([]);
+    expect(getPgcrCalls).toBe(1);
   });
 
   it('prune retains fireteamId from displayValue and roster never uses team', () => {

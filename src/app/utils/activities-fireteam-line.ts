@@ -13,6 +13,8 @@ export const ACTIVITIES_FIRETEAM_INSTANCE_CAP = 120;
 /** @deprecated Prefer concurrency-only live fill; kept for older call sites. */
 export const ACTIVITIES_FIRETEAM_LIVE_PGCR_CAP = 10;
 export const ACTIVITIES_FIRETEAM_LIVE_CONCURRENCY = 3;
+/** Max live getPGCR ids queued per enqueue wave (expanded/desktop can still be large). */
+export const ACTIVITIES_FIRETEAM_LIVE_QUEUE_CAP = 24;
 /** Same set as ActivityBreakdownService — real Gambit only (not Nightfall 47). */
 export const GAMBIT_FIRETEAM_MODES = GAMBIT_MODES;
 export const PRIVATE_GUARDIAN = 'Private Guardian';
@@ -269,6 +271,36 @@ export function unknownIdsForPgcrFill(
     seen.add(id);
     const r = rosters[id];
     if (!r || r.state === 'unknown') out.push(id);
+  }
+  return out;
+}
+
+/**
+ * Whether to queue a live getPGCR for this instance.
+ * Any pgcrRosterCache entry (including unknown) means already attempted — do not retry.
+ */
+export function shouldEnqueueLivePgcrFill(opts: {
+  roster?: FireteamInstanceRoster | null;
+  pending: boolean;
+  queued: boolean;
+  /** Session PGCR attempt result; presence alone blocks re-queue. */
+  pgcrCacheEntry?: FireteamInstanceRoster | null;
+}): boolean {
+  if (opts.pending || opts.queued) return false;
+  if (opts.roster && opts.roster.state !== 'unknown') return false;
+  if (opts.pgcrCacheEntry != null) return false;
+  return true;
+}
+
+/** Cap and dedupe live-queue candidates in list order. */
+export function capLivePgcrQueue(ids: string[], cap = ACTIVITIES_FIRETEAM_LIVE_QUEUE_CAP): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const id of ids) {
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+    if (out.length >= cap) break;
   }
   return out;
 }
