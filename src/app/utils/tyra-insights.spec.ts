@@ -896,10 +896,11 @@ describe('tyra insights batch 2 — Year in Review assembly', () => {
   });
 
   it('returns null while pending, empty, or when review year is still incomplete', () => {
-    expect(assembleYearInReviewCard({ pending: true })).toBeNull();
-    expect(assembleYearInReviewCard({ pending: false })).toBeNull();
+    expect(assembleYearInReviewCard({ pending: true }, 2025, asOf)).toBeNull();
+    expect(assembleYearInReviewCard({ pending: false }, 2025, asOf)).toBeNull();
     expect(
       assembleYearInReviewCard({ pending: false, yearBarsByGame: { D2: { years: [] } } }, 2026, asOf)
     ).toBeNull();
   });
 });
+

@@ -3,6 +3,12 @@
 > **Grokbot / handoff read this section first.**
 > Bot owns `~/agent-tools/cursor-handoff/BOT_DECISIONS.md` (Cursor does not overwrite it).
 
+## Progress (2026-12-06) — Tyra notes / Hard labels / Year in Review page (review only)
+
+### Website
+- **Open:** PR for (A) pure tab notes that keep Titles line 59 across CD / while Time Story pending, (B) Hard/Master/Prestige firsts display names on On This Day + share, (C) Year in Review dossier page with year picker (no hardcoded 2025) and panel teaser.
+- **Do not merge / deploy** until Splashbear reviews.
+
 ## Progress (2026-12-06) — Tyra P1 fix-ups on PR #174 (review only)
 
 ### Website

@@ -8,7 +8,8 @@ import {
   TyraNoteLine,
 } from '../utils/tyra-dossier-notes';
 import type { TyraInsightTap } from '../utils/tyra-insights';
-import type { TyraYearInReviewCard } from '../utils/tyra-year-review';
+import type { TyraYearInReviewTeaser } from '../utils/tyra-year-review';
+
 
 const STORAGE_KEY = 'dc-tyra-narrator';
 /** DestinyVendorDefinition — Farm Cryptarch (Tyra Karn). */
@@ -118,10 +119,15 @@ export class TyraNarratorService {
     return selectTyraPanelNotes(this.notesContext());
   }
 
-  /** Lean Year in Review card for the open notes panel (not a nav tab). */
-  yearInReview(): TyraYearInReviewCard | null {
+  /** Short Year in Review teaser for the notes panel (opens the dossier page). */
+  yearInReviewTeaser(): TyraYearInReviewTeaser | null {
     if (!this.enabled()) return null;
     return selectYearInReviewForPanel(this.notesContext());
+  }
+
+  /** @deprecated use yearInReviewTeaser */
+  yearInReview(): TyraYearInReviewTeaser | null {
+    return this.yearInReviewTeaser();
   }
 
   inlineLine(): TyraNoteLine | null {

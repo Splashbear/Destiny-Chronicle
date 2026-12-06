@@ -40,6 +40,7 @@ import {
   D1_RAID_VARIANT_DEFS_AGGREGATE,
   D1_RAID_VARIANT_DEFS_PER_PLAYER,
 } from '../../utils/d1-raid-variants';
+import { firstsDisplayNameWithDifficulty } from '../../utils/firsts-display-name';
 import { sortGroupsByReleaseOrder } from '../../config/raid-dungeon-release-order';
 import { getCharacterId } from '../../utils/character-profile';
 
@@ -223,20 +224,51 @@ export function build_getGroupedRegularRaidsMulti(c: any): Array<{ baseName: str
   return c.getGroupedRegularRaids().filter(group => (group.versions?.length || 0) > 1);
 }
 
-export function build_getRegularRaidSingleCards(c: any): Array<{ baseName: string; first: ActivityFirstCompletion }> {
+export function build_getRegularRaidSingleCards(c: any): Array<{
+  baseName: string;
+  displayName: string;
+  first: ActivityFirstCompletion;
+}> {
   return c.getGroupedRegularRaids()
     .filter(group => (group.versions?.length || 0) === 1)
-    .map(group => ({ baseName: group.baseName, first: group.versions[0] }));
+    .map(group => {
+      const first = group.versions[0] as ActivityFirstCompletion;
+      return {
+        baseName: group.baseName,
+        displayName: firstsDisplayNameWithDifficulty({
+          game: first.game || 'D2',
+          name: first.name || group.baseName,
+          referenceId: first.referenceId,
+          version: c.getActivityVersion?.(first.name),
+        }),
+        first,
+      };
+    });
 }
 
 export function build_getGroupedD1RaidsMulti(c: any): Array<{ baseName: string; versions: ActivityFirstCompletion[] }> {
   return c.getGroupedRaids('D1').filter(group => (group.versions?.length || 0) > 1);
 }
 
-export function build_getD1RaidSingleCards(c: any): Array<{ baseName: string; first: ActivityFirstCompletion }> {
+export function build_getD1RaidSingleCards(c: any): Array<{
+  baseName: string;
+  displayName: string;
+  first: ActivityFirstCompletion;
+}> {
   return c.getGroupedRaids('D1')
     .filter(group => (group.versions?.length || 0) === 1)
-    .map(group => ({ baseName: group.baseName, first: group.versions[0] }));
+    .map(group => {
+      const first = group.versions[0] as ActivityFirstCompletion;
+      return {
+        baseName: group.baseName,
+        displayName: firstsDisplayNameWithDifficulty({
+          game: 'D1',
+          name: first.name || group.baseName,
+          referenceId: first.referenceId,
+        }),
+        first,
+      };
+    });
 }
 
 export function build_getAllD2RaidVariants(c: any): FirstsVariantGroup[] {

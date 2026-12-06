@@ -50,11 +50,12 @@
     <app-browser-compatibility-warning></app-browser-compatibility-warning>
 
     <div class="relative">
-      <app-player-search></app-player-search>
+      <app-player-search #playerSearch></app-player-search>
     </div>
   </main>
 
-  <dc-tyra-notes-panel></dc-tyra-notes-panel>
+  <dc-tyra-notes-panel
+    (openYearInReviewYear)="playerSearch.openYearInReview($event)"></dc-tyra-notes-panel>
 
   <app-performance-monitor></app-performance-monitor>
 </div>

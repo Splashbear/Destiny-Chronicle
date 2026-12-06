@@ -464,6 +464,16 @@
             </button>
             <button
               type="button"
+              (click)="onTabChange('yearInReview')"
+              class="main-tab"
+              [ngClass]="{ 'main-tab--active': activeTab === 'yearInReview' }"
+              role="tab"
+              [attr.aria-selected]="activeTab === 'yearInReview'"
+              title="Year in Review">
+              📅 Year in Review
+            </button>
+            <button
+              type="button"
               (click)="onTabChange('heatmap')"
               class="main-tab"
               [ngClass]="{ 'main-tab--active': activeTab === 'heatmap' }"
@@ -507,6 +517,9 @@
           <button type="button" (click)="onTabChange('breakdown')" class="main-tab"
                   [ngClass]="{ 'main-tab--active': activeTab === 'breakdown' }" role="tab"
                   [attr.aria-selected]="activeTab === 'breakdown'">📋 {{ uiI18n.t('tab.breakdown') }}</button>
+          <button type="button" (click)="onTabChange('yearInReview')" class="main-tab"
+                  [ngClass]="{ 'main-tab--active': activeTab === 'yearInReview' }" role="tab"
+                  [attr.aria-selected]="activeTab === 'yearInReview'">📅 Year in Review</button>
           <button type="button" (click)="onTabChange('heatmap')" class="main-tab"
                   [ngClass]="{ 'main-tab--active': activeTab === 'heatmap' }" role="tab"
                   [attr.aria-selected]="activeTab === 'heatmap'">🔥 {{ uiI18n.t('tab.heatmap') }}</button>
@@ -629,6 +642,12 @@
         <div *ngIf="activeTab === 'titles'">
           @defer (on immediate) {
             <app-titles-tab></app-titles-tab>
+          } @loading (after 150ms) { <div class="flex justify-center py-6"><app-destiny-loader size="sm"></app-destiny-loader></div> }
+        </div>
+
+        <div *ngIf="activeTab === 'yearInReview' && selectedPlayers.length > 0">
+          @defer (on immediate) {
+            <app-year-in-review-tab></app-year-in-review-tab>
           } @loading (after 150ms) { <div class="flex justify-center py-6"><app-destiny-loader size="sm"></app-destiny-loader></div> }
         </div>
 

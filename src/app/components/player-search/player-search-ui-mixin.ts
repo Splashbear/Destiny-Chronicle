@@ -1952,12 +1952,21 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       | 'heatmap'
       | 'playedWith'
       | 'timeStory'
+      | 'yearInReview'
   ) {
     await this.playerSearchTabChange.onTabChange(
       build_asPlayerSearchTabChangeHost(this),
       tab
     );
     this.publishTyraNotesContext();
+  }
+
+  /** Open Year in Review at an explicit year (panel teaser / deep link). */
+  openYearInReview(year?: number | null): void {
+    if (year != null && Number.isFinite(Number(year))) {
+      this.yearInReviewSelectedYear = Number(year);
+    }
+    void this.onTabChange('yearInReview');
   }
 
   protected async ensureTitlesLoadedForTab(): Promise<void> {
