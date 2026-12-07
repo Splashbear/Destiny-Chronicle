@@ -301,7 +301,9 @@
       radial-gradient(ellipse 100% 55% at 50% 0%, rgba(200, 212, 222, 0.08) 0%, transparent 50%),
       radial-gradient(ellipse 90% 45% at 50% 100%, rgba(230, 126, 34, 0.18) 0%, transparent 55%),
       linear-gradient(168deg, #1e2430 0%, #283038 32%, #242a26 62%, #322418 100%);
-    overflow-x: hidden;
+    /* clip (not hidden): still crop horizontal bleed, but do not create a scroll
+       containment that breaks position:sticky for the mobile date/account chrome. */
+    overflow-x: clip;
 
     &::before {
       content: '';

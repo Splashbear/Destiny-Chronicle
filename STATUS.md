@@ -3,6 +3,14 @@
 > **Grokbot / handoff read this section first.**
 > Bot owns `~/agent-tools/cursor-handoff/BOT_DECISIONS.md` (Cursor does not overwrite it).
 
+## Progress (2026-12-06) — Mobile account/year chip taps (review only)
+
+### Website
+- **Open:** PR for mobile account chips + Today year chips — taps were landing on the wrong layer on iPhone Safari.
+- **Root cause (elementFromPoint, iPhone metrics on destinychronicle.com):** `.destiny-bg-shell { overflow-x: hidden }` created scroll containment so `.dc-mobile-sticky-chrome` did not stick; with the bar unstuck, taps in the top chip band hit the date input / Today card / anniversary art instead. Day-swipe on `.dc-flow-main` also needed `elementFromPoint` ignore for chip rows (event.target alone was insufficient). Related: #168 introduced the sticky chrome + ≤375 `-28px` activities pull; #174 left `data-tyra-year` unwired on year blocks; #175 fixed decrypt-gate PGCR interception (not this chip path); #177/#178 fireteam work did not own the overlay.
+- **Fix:** `overflow-x: clip` on the shell; clip the date input; `touch-action: pan-x` + z-index on chip rows; swipe ignore via `elementFromPoint`; `pointer-events: none` on anniversary embers; wire `data-tyra-year`. Frontend only.
+- **Do not merge / deploy** until Splashbear reviews.
+
 ## Progress (2026-12-06) — Tyra notes / Hard labels / Year in Review page (review only)
 
 ### Website
