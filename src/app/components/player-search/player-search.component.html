@@ -178,7 +178,7 @@
                     [class.is-on]="isMobileAllAccountsSelected"
                     [attr.aria-pressed]="isMobileAllAccountsSelected"
                     (click)="clearMobileAccountFilter()">All</button>
-            <button *ngFor="let plat of perPlatformStats"
+            <button *ngFor="let plat of perPlatformStats; trackBy: trackByMobileAccountChip"
                     type="button"
                     class="dc-mobile-acct-chip"
                     [class.is-on]="isMobileAccountChipSelected(plat.accountKey)"
