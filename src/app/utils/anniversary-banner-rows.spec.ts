@@ -173,4 +173,56 @@ describe('buildAnniversaryBannerRows', () => {
       names: [],
     });
   });
-});
+
+  it('does not call a first clear alone when isSolo was merged in from a later solo clear', () => {
+    const first = {
+      isSolo: true,
+      firstClearWasSolo: false,
+      fireteamNames: ['Splashbear', 'PuddleCubs'],
+    } as ActivityFirstCompletion;
+    expect(anniversaryFireteamFacts(first, 'guardian-first', () => null)).toEqual({
+      label: null,
+      names: ['Splashbear', 'PuddleCubs'],
+    });
+  });
+
+  it('still emits the anniversary row for a first clear whose solo flag was merged from a later clear', () => {
+    const first = {
+      type: 'dungeon',
+      name: 'Grasp of Avarice',
+      game: 'D2',
+      period: '2021-12-07T12:00:00Z',
+      completionDate: '2021-12-07T12:00:00Z',
+      instanceId: '9',
+      referenceId: '3774021532',
+      mode: 82,
+      characterId: 'c',
+      membershipId: 'm',
+      completed: 1,
+      isSolo: true,
+      isSoloFlawless: false,
+      firstClearWasSolo: false,
+      firstClearWasSoloFlawless: false,
+      fireteamNames: ['Splashbear', 'PuddleCubs'],
+    } as ActivityFirstCompletion;
+    const rows = buildAnniversaryBannerRows({
+      selectedDate: '2026-12-07',
+      selectedPlayersLength: 1,
+      rawFirstsByPlayer: [[first]],
+      displayedRaidDungeonFirsts: [first],
+      firstEvers: [],
+      resolvers: {
+        getActivityName: () => 'Grasp of Avarice',
+        formatDate: () => 'December 7, 2021',
+        resolveIconUrl: () => null,
+        resolveFirstCompletionImage: () => null,
+        resolvePgcrImageUrl: () => null,
+        getFirstClearFireteam: () => null,
+        resolvePlatform: () => 'PlayStation',
+      },
+    });
+    expect(rows.length).toBe(1);
+    expect(rows[0].type).toBe('guardian-first');
+    expect(rows[0].fireteamLabel).toBeNull();
+    expect(rows[0].fireteamNames).toEqual(['Splashbear', 'PuddleCubs']);
+  });});

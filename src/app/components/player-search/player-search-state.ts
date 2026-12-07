@@ -20,6 +20,7 @@ import { AccountStats } from '../../services/stats.service';
 import { ActivityCountRow } from '../../services/activity-breakdown.service';
 import { AnniversaryFirst } from '../anniversary-celebration-banner/anniversary-celebration-banner.component';
 import { PlayedWithAccountChoice } from '../../utils/played-with-accounts';
+import { mobileAccountChipTrackKey, todayYearChipTrackKey } from '../../utils/today-card';
 import { HeatmapCharacterLookup } from '../../utils/heatmap-filters';
 import {
   type ActivitiesViewMode,
@@ -402,6 +403,12 @@ export abstract class PlayerSearchState {
   trackByYearGroup: TrackByFunction<YearGroup> = (index: number, group: YearGroup): string => {
     return group.year;
   };
+  /** Stable key so Today-card year chips keep their DOM node across change detection (iOS tap). */
+  trackByTodayYearChip = (_index: number, card: { game?: string; year?: number | string }): string =>
+    todayYearChipTrackKey(card);
+  /** Stable key so mobile account chips keep their DOM node across change detection (iOS tap). */
+  trackByMobileAccountChip = (index: number, plat: { accountKey?: string }): string =>
+    mobileAccountChipTrackKey(plat, index);
   /**
    * TrackBy function for account groups to optimize ngFor performance
    */

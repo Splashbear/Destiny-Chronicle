@@ -89,7 +89,7 @@
                aria-label="Jump to year"
                (touchstart)="$event.stopPropagation()"
                (touchend)="$event.stopPropagation()">
-            <button *ngFor="let card of ps.headerOnThisDayYears"
+            <button *ngFor="let card of ps.headerOnThisDayYears; trackBy: ps.trackByTodayYearChip"
                     type="button"
                     class="dc-today-card__chip"
                     [class.is-on]="ps.isTodayCardYearSelected(card.game, card.year)"

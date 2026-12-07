@@ -1,6 +1,6 @@
 import { ActivityFirstCompletion } from '../models/guardian-firsts.model';
 import { ActivityHistory } from '../models/activity-history.model';
-import { guardianFirstsDedupKey } from './guardian-firsts-dedupe';
+import { guardianFirstsDedupKey, ownClearSoloFlags } from './guardian-firsts-dedupe';
 import {
   collectFirstsTabMilestonesOnDate,
   raidDungeonFirstsShownOnCards,
@@ -167,7 +167,8 @@ export function anniversaryFireteamFacts(
   type: AnniversaryFirst['type'],
   getFirstClearFireteam: (first: ActivityFirstCompletion) => string | null
 ): { label: string | null; names: string[] } {
-  if (type === 'solo' || type === 'solo-flawless' || first.isSolo || first.isSoloFlawless) {
+  const own = ownClearSoloFlags(first);
+  if (type === 'solo' || type === 'solo-flawless' || own.solo || own.soloFlawless) {
     return { label: 'alone', names: [] };
   }
   const direct = (first.fireteamNames || []).map((n) => String(n).trim()).filter(Boolean);

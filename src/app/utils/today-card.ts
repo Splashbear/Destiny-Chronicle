@@ -7,6 +7,21 @@ export interface TodayCardYearChip {
   line: string;
 }
 
+/**
+ * Stable ngFor key for Today-card year chips. `headerOnThisDayYears` rebuilds its
+ * objects on every access; without a key, ngFor destroys and recreates every chip
+ * <button> on each change detection. iOS Safari then never fires `click` if the
+ * node under the finger is replaced between touchstart and touchend.
+ */
+export function todayYearChipTrackKey(card: { game?: string; year?: number | string }): string {
+  return `${card.game === 'D1' ? 'D1' : 'D2'}-${String(card.year ?? '')}`;
+}
+
+/** Stable ngFor key for mobile account chips (same reason as year chips). */
+export function mobileAccountChipTrackKey(plat: { accountKey?: string }, index = 0): string {
+  return plat.accountKey ? String(plat.accountKey) : `idx-${index}`;
+}
+
 export interface TodayCardSummary {
   activityCount: number;
   yearCount: number;

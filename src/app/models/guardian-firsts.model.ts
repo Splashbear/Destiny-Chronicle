@@ -15,6 +15,14 @@ export interface ActivityFirstCompletion {
   completed: number;
   isSolo?: boolean;
   isSoloFlawless?: boolean;
+  /**
+   * Whether the clear on `completionDate` itself was solo / solo flawless (from its own PGCR).
+   * `isSolo` / `isSoloFlawless` may be merged in from a LATER clear of the same activity
+   * (Firsts tab "has been soloed" tags), so date-anchored copy ("you cleared X alone" on the
+   * first-clear anniversary) must use these instead.
+   */
+  firstClearWasSolo?: boolean;
+  firstClearWasSoloFlawless?: boolean;
   /** Optional flawless status for raids (all players with 0 deaths) */
   isFlawless?: boolean;
   /** Optional fireteam size from PGCR data */

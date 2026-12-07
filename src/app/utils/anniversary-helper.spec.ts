@@ -105,6 +105,28 @@ describe('getFirstsOnCalendarDate', () => {
     expect(result[0].type).toBe('solo');
   });
 
+  it('does not label a first clear solo when isSolo came from a later solo clear', () => {
+    const firsts: ActivityFirstCompletion[] = [{
+      type: 'dungeon',
+      name: 'Grasp of Avarice',
+      game: 'D2',
+      period: '2021-12-10T18:00:00Z',
+      completionDate: '2021-12-10T18:00:00Z',
+      instanceId: '1',
+      referenceId: '3774021532',
+      mode: 82,
+      characterId: 'c1',
+      membershipId: 'm1',
+      completed: 1,
+      isSolo: true,
+      isSoloFlawless: true,
+      firstClearWasSolo: false,
+      firstClearWasSoloFlawless: false,
+    }];
+    const result = getFirstsOnCalendarDate(firsts, '2026-12-10');
+    expect(result.length).toBe(1);
+    expect(result[0].type).toBe('guardian-first');
+  });
   it('should emit solo-flawless type for solo flawless dungeons (one match per first)', () => {
     const firsts: ActivityFirstCompletion[] = [{
       type: 'dungeon',

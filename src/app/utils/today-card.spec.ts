@@ -1,9 +1,11 @@
 import {
   buildCareerCompactLine,
   compactCareerHoursLabel,
+  mobileAccountChipTrackKey,
   pickTodayFeaturedMoment,
   summarizeActivityYearHeading,
   summarizeTodayCard,
+  todayYearChipTrackKey,
 } from './today-card';
 
 describe('today-card helpers', () => {
@@ -192,5 +194,18 @@ describe('today-card helpers', () => {
     );
     expect(featured?.name).toBe('Flawless Strike');
     expect(featured?.kind).toBe('FLAWLESS');
+  });
+
+  it('todayYearChipTrackKey is stable across rebuilt objects (iOS tap needs the same DOM node)', () => {
+    const a = { year: 2025, game: 'D2' as const, season: null, line: 'x' };
+    const b = { year: 2025, game: 'D2' as const, season: null, line: 'x' };
+    expect(a).not.toBe(b);
+    expect(todayYearChipTrackKey(a)).toBe(todayYearChipTrackKey(b));
+    expect(todayYearChipTrackKey({ year: 2025, game: 'D1' })).not.toBe(todayYearChipTrackKey(a));
+  });
+
+  it('mobileAccountChipTrackKey prefers accountKey and falls back to index', () => {
+    expect(mobileAccountChipTrackKey({ accountKey: 'steam-1' }, 3)).toBe('steam-1');
+    expect(mobileAccountChipTrackKey({}, 3)).toBe('idx-3');
   });
 });

@@ -1358,14 +1358,16 @@ body {
       margin-top: 0.15rem;
       padding: 0.35rem 0.55rem;
     }
-    /* Toolbar stays available but after year headings so the first year can clear the tab bar. */
+    /* Toolbar (Fireteam / Collapse / view) leads the list so Fireteam is easy to find;
+       it was previously ordered after every year and got missed on phones. */
     .activities-glass-view {
       display: flex;
       flex-direction: column;
     }
     .activities-glass-view > .dc-otd-toolbar {
-      order: 20;
-      margin-top: 0.5rem;
+      order: 0;
+      margin-top: 0;
+      margin-bottom: 0.5rem;
     }
     .activities-glass-view > .space-y-6 {
       order: 10;
