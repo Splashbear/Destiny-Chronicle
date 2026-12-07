@@ -8,7 +8,7 @@
 ### Website
 - **Chip taps (follow-up to #179):** #179 did not fix the Activities tab on a real iPhone; its `overflow-x` / sticky root-cause claim below was not proven. Likely cause: Today-card year chips come from a getter that rebuilds objects every change detection, and the `*ngFor` had no `trackBy`, so the buttons were recreated between touchstart and touchend (iOS Safari then drops the `click`). Fix: stable `trackBy` keys for the year chips and the mobile account chips (`todayYearChipTrackKey`, `mobileAccountChipTrackKey`). Confirmed working on a phone against a LAN dev server by Splashbear.
 - **Anniversary "you cleared X alone" was wrong for first clears:** the Guardian Firsts dedupe copies `isSolo` from a LATER solo clear onto the earliest clear record (Firsts tab "has been soloed" tag). The On This Day card then read that merged flag against the first-clear date. Data source: per-clear flags from each clear's own PGCR roster (`soloFromPgcr`). Fix: new `firstClearWasSolo` / `firstClearWasSoloFlawless` stamped before any merge; the anniversary card and its fireteam line use those. Firsts tab behavior is unchanged.
-- **Open question:** Fireteam toggle on phone sits at the bottom of the Activities list (`order: 20` in `mobile-layout.scss`), so it is easy to miss. Awaiting placement decision.
+- **Fireteam toggle placement:** on phones the Activities toolbar (Fireteam / Collapse / view) was ordered after every year (`order: 20` in `mobile-layout.scss`) and was easy to miss. It now leads the list (`order: 0`). Fireteam stays off by default; names come from PGCR rosters only when it is on.
 - **Do not merge / deploy** until Splashbear reviews.
 
 ## Progress (2026-12-06) — Mobile account/year chip taps (#179, superseded above)
