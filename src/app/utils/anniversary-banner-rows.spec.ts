@@ -173,4 +173,15 @@ describe('buildAnniversaryBannerRows', () => {
       names: [],
     });
   });
-});
+
+  it('does not call a first clear alone when isSolo was merged in from a later solo clear', () => {
+    const first = {
+      isSolo: true,
+      firstClearWasSolo: false,
+      fireteamNames: ['Splashbear', 'PuddleCubs'],
+    } as ActivityFirstCompletion;
+    expect(anniversaryFireteamFacts(first, 'guardian-first', () => null)).toEqual({
+      label: null,
+      names: ['Splashbear', 'PuddleCubs'],
+    });
+  });});

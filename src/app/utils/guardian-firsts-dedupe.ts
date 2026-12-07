@@ -11,6 +11,23 @@ export function guardianFirstsDedupKey(f: ActivityFirstCompletion): string {
   return `${f.game}|${f.type}|${f.name}`;
 }
 
+/**
+ * Record whether THIS row's own clear was solo before any merge copies flags in from a
+ * later clear. Idempotent: an already-stamped row keeps its stamp.
+ */
+export function stampOwnClearSolo(f: ActivityFirstCompletion): void {
+  if (f.firstClearWasSolo === undefined) f.firstClearWasSolo = !!f.isSolo;
+  if (f.firstClearWasSoloFlawless === undefined) f.firstClearWasSoloFlawless = !!f.isSoloFlawless;
+}
+
+/** Solo flags for the clear that happened on `completionDate` (not merged from later clears). */
+export function ownClearSoloFlags(f: ActivityFirstCompletion): { solo: boolean; soloFlawless: boolean } {
+  return {
+    solo: f.firstClearWasSolo ?? !!f.isSolo,
+    soloFlawless: f.firstClearWasSoloFlawless ?? !!f.isSoloFlawless,
+  };
+}
+
 function mergeSoloFlags(into: ActivityFirstCompletion, from: ActivityFirstCompletion): void {
   into.isSolo = into.isSolo || from.isSolo;
   into.isSoloFlawless = into.isSoloFlawless || from.isSoloFlawless;
@@ -30,6 +47,7 @@ export function dedupeFirstCompletionsEarliest(
       const c: unknown = f.completed;
       if (!(c === 1 || c === true || Number(c) === 1)) continue;
     }
+    stampOwnClearSolo(f);
     const key = guardianFirstsDedupKey(f);
     const existing = perName.get(key);
     if (!existing || new Date(f.completionDate) < new Date(existing.completionDate)) {
@@ -54,6 +72,7 @@ export function aggregateGuardianFirstsFromLists(
   const aggregate: ActivityFirstCompletion[] = [];
   for (const list of lists) {
     for (const f of list || []) {
+      stampOwnClearSolo(f);
       const key = guardianFirstsDedupKey(f);
       const existing = aggregate.find(x => guardianFirstsDedupKey(x) === key);
       if (!existing || new Date(f.completionDate) < new Date(existing.completionDate)) {

@@ -1,5 +1,6 @@
 import { ActivityFirstCompletion } from '../models/guardian-firsts.model';
 import { ActivityHistory } from '../models/activity-history.model';
+import { ownClearSoloFlags } from './guardian-firsts-dedupe';
 
 export interface FirstsOnDateMatch {
   first: ActivityFirstCompletion | ActivityHistory;
@@ -58,10 +59,12 @@ export function getFirstsOnCalendarDate(
       // solo-flawless > solo > guardian-first (regular completion)
       let matchType: 'guardian-first' | 'solo' | 'solo-flawless' = 'guardian-first';
       
+      // Use the flags of the clear on this date, not solo flags merged in from a later clear.
       if (first.type === 'dungeon') {
-        if (first.isSoloFlawless) {
+        const own = ownClearSoloFlags(first);
+        if (own.soloFlawless) {
           matchType = 'solo-flawless';
-        } else if (first.isSolo) {
+        } else if (own.solo) {
           matchType = 'solo';
         }
       }

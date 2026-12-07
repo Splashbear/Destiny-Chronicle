@@ -3,13 +3,18 @@
 > **Grokbot / handoff read this section first.**
 > Bot owns `~/agent-tools/cursor-handoff/BOT_DECISIONS.md` (Cursor does not overwrite it).
 
-## Progress (2026-12-06) — Mobile account/year chip taps (review only)
+## Progress (2026-12-07) — Anniversary "cleared alone" + chip DOM stability (review only)
 
 ### Website
-- **Open:** PR for mobile account chips + Today year chips — taps were landing on the wrong layer on iPhone Safari.
-- **Root cause (elementFromPoint, iPhone metrics on destinychronicle.com):** `.destiny-bg-shell { overflow-x: hidden }` created scroll containment so `.dc-mobile-sticky-chrome` did not stick; with the bar unstuck, taps in the top chip band hit the date input / Today card / anniversary art instead. Day-swipe on `.dc-flow-main` also needed `elementFromPoint` ignore for chip rows (event.target alone was insufficient). Related: #168 introduced the sticky chrome + ≤375 `-28px` activities pull; #174 left `data-tyra-year` unwired on year blocks; #175 fixed decrypt-gate PGCR interception (not this chip path); #177/#178 fireteam work did not own the overlay.
-- **Fix:** `overflow-x: clip` on the shell; clip the date input; `touch-action: pan-x` + z-index on chip rows; swipe ignore via `elementFromPoint`; `pointer-events: none` on anniversary embers; wire `data-tyra-year`. Frontend only.
+- **Chip taps (follow-up to #179):** #179 did not fix the Activities tab on a real iPhone; its `overflow-x` / sticky root-cause claim below was not proven. Likely cause: Today-card year chips come from a getter that rebuilds objects every change detection, and the `*ngFor` had no `trackBy`, so the buttons were recreated between touchstart and touchend (iOS Safari then drops the `click`). Fix: stable `trackBy` keys for the year chips and the mobile account chips (`todayYearChipTrackKey`, `mobileAccountChipTrackKey`). Confirmed working on a phone against a LAN dev server by Splashbear.
+- **Anniversary "you cleared X alone" was wrong for first clears:** the Guardian Firsts dedupe copies `isSolo` from a LATER solo clear onto the earliest clear record (Firsts tab "has been soloed" tag). The On This Day card then read that merged flag against the first-clear date. Data source: per-clear flags from each clear's own PGCR roster (`soloFromPgcr`). Fix: new `firstClearWasSolo` / `firstClearWasSoloFlawless` stamped before any merge; the anniversary card and its fireteam line use those. Firsts tab behavior is unchanged.
+- **Open question:** Fireteam toggle on phone sits at the bottom of the Activities list (`order: 20` in `mobile-layout.scss`), so it is easy to miss. Awaiting placement decision.
 - **Do not merge / deploy** until Splashbear reviews.
+
+## Progress (2026-12-06) — Mobile account/year chip taps (#179, superseded above)
+
+### Website
+- **Merged:** PR #179 — `overflow-x: clip` on the shell, `touch-action`/z-index on chip rows, day-swipe `elementFromPoint` ignore, embers `pointer-events: none`, `data-tyra-year` wired. Its stated root cause (`overflow-x: hidden` breaking the sticky bar) was not confirmed and did not resolve the Activities tab on iPhone; see the 2026-12-07 entry.
 
 ## Progress (2026-12-06) — Tyra notes / Hard labels / Year in Review page (review only)
 

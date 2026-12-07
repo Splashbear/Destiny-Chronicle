@@ -2,6 +2,7 @@ import {
   aggregateGuardianFirstsFromLists,
   dedupeFirstCompletionsEarliest,
   guardianFirstsDedupKey,
+  ownClearSoloFlags,
 } from './guardian-firsts-dedupe';
 import { ActivityFirstCompletion } from '../models/guardian-firsts.model';
 
@@ -61,4 +62,24 @@ describe('guardian-firsts-dedupe', () => {
     expect(agg[0].completionDate).toBe('2021-01-01');
     expect(agg[0].isSoloFlawless).toBe(true);
   });
-});
+
+  it('keeps merged isSolo for the Firsts tab but records that the earliest clear was not solo', () => {
+    const out = dedupeFirstCompletionsEarliest([
+      first({ name: 'Grasp', type: 'dungeon', referenceId: '3', completionDate: '2021-12-10', isSolo: false }),
+      first({ name: 'Grasp', type: 'dungeon', referenceId: '3', completionDate: '2024-05-01', isSolo: true }),
+    ]);
+    expect(out[0].completionDate).toBe('2021-12-10');
+    expect(out[0].isSolo).toBe(true);
+    expect(out[0].firstClearWasSolo).toBe(false);
+    expect(ownClearSoloFlags(out[0])).toEqual({ solo: false, soloFlawless: false });
+  });
+
+  it('stamp survives a second aggregate pass', () => {
+    const lists = dedupeFirstCompletionsEarliest([
+      first({ name: 'Grasp', type: 'dungeon', referenceId: '3', completionDate: '2021-12-10', isSolo: false }),
+      first({ name: 'Grasp', type: 'dungeon', referenceId: '3', completionDate: '2024-05-01', isSolo: true }),
+    ]);
+    const agg = aggregateGuardianFirstsFromLists([lists]);
+    expect(agg[0].isSolo).toBe(true);
+    expect(agg[0].firstClearWasSolo).toBe(false);
+  });});
