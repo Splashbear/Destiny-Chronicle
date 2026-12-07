@@ -23,6 +23,30 @@ export function isDaySwipeIgnoredTarget(target: EventTarget | null): boolean {
   return !!el.closest(DAY_SWIPE_IGNORE_SELECTOR);
 }
 
+/**
+ * Ignore day-swipe when the hit-tested element under the finger is a chip row
+ * (or Tyra notes). Prefer this over event.target alone — on iOS the target can
+ * be a parent while elementFromPoint still reports the chip control.
+ */
+export function isDaySwipeIgnoredPoint(
+  clientX: number,
+  clientY: number,
+  atPoint: (x: number, y: number) => Element | null = defaultElementFromPoint
+): boolean {
+  return isDaySwipeIgnoredTarget(atPoint(clientX, clientY));
+}
+
+function defaultElementFromPoint(x: number, y: number): Element | null {
+  if (typeof document === 'undefined' || typeof document.elementFromPoint !== 'function') {
+    return null;
+  }
+  try {
+    return document.elementFromPoint(x, y);
+  } catch {
+    return null;
+  }
+}
+
 export function beginDaySwipe(
   clientX: number,
   clientY: number,
@@ -36,12 +60,15 @@ export function beginDaySwipeFromEvent(
   clientX: number,
   clientY: number,
   target: EventTarget | null,
-  forceFromChipRow = false
+  forceFromChipRow = false,
+  atPoint?: (x: number, y: number) => Element | null
 ): DaySwipeState {
   return beginDaySwipe(
     clientX,
     clientY,
-    forceFromChipRow || isDaySwipeIgnoredTarget(target)
+    forceFromChipRow ||
+      isDaySwipeIgnoredTarget(target) ||
+      isDaySwipeIgnoredPoint(clientX, clientY, atPoint)
   );
 }
 

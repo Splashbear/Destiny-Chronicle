@@ -264,6 +264,7 @@
               <div *ngFor="let yearGroup of gameGroup.yearGroups; trackBy: ps.trackByYearGroup; let yi = index"
                    class="destiny-year-block mb-8 p-4"
                    [attr.data-activity-year]="'D2-' + yearGroup.year"
+                   [attr.data-tyra-year]="yearGroup.year"
                    [attr.id]="'activity-year-D2-' + yearGroup.year + '-' + gi + '-' + yi">
                 <button type="button"
                         class="activity-collapse-toggle activity-year-heading flex items-center mb-4 w-full text-left group"
@@ -319,6 +320,7 @@
               <div *ngFor="let yearGroup of gameGroup.yearGroups; trackBy: ps.trackByYearGroup; let yi = index"
                    class="destiny-year-block mb-8 p-4"
                    [attr.data-activity-year]="'D1-' + yearGroup.year"
+                   [attr.data-tyra-year]="yearGroup.year"
                    [attr.id]="'activity-year-D1-' + yearGroup.year + '-' + gi + '-' + yi">
                 <button type="button"
                         class="activity-collapse-toggle activity-year-heading flex items-center mb-4 w-full text-left group"
