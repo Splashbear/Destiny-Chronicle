@@ -35,11 +35,13 @@ function act(
 function roster(
   partial: Partial<TyraStoryGameRoster> & { instanceId: string }
 ): TyraStoryGameRoster {
+  const partnerNames = partial.partnerNames || [];
   return {
     durationSeconds: 3600,
     period: partial.period || '2020-01-01T12:00:00Z',
-    partnerNames: partial.partnerNames || [],
     ...partial,
+    partnerNames,
+    state: partial.state ?? (partnerNames.length ? 'with' : 'solo'),
   };
 }
 

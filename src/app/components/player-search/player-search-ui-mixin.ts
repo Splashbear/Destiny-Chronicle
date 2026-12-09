@@ -608,14 +608,15 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     return classSeconds;
   }
 
-  /** Same key Played With passes into createSession so partners reach Tyra stories. */
+  /** Same key Played With uses for combined partner prefetch. */
   get tyraPartnerLookupKey(): string {
     return FireteamStatsService.lookupKey(this.selectedPlayers || []);
   }
 
   /**
-   * In-memory Played With partners only (idea 5). Empty when Played With was never
-   * opened this session — never creates a session or walks PGCR cache.
+   * Combined Played With partners for Tyra stories only.
+   * Empty until every loaded D2 account is covered (or a combined prefetch finished).
+   * Never creates a session or walks PGCR cache from here.
    */
   getTyraPlayedWithPartners(): Array<{
     displayName: string;
@@ -626,8 +627,11 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     timeTogetherSeconds?: number;
   }> {
     try {
-      const keyed = this.tyraPartnerLookupKey;
-      const rows = this.fireteamStats?.getLastKnownPartners?.(keyed) || [];
+      const d2Ids = (this.selectedPlayers || [])
+        .filter((p: any) => (p.game || 'D2') !== 'D1' && p.membershipId)
+        .map((p: any) => String(p.membershipId));
+      const rows =
+        this.fireteamStats?.getStoryPartners?.(this.tyraPartnerLookupKey, d2Ids) || [];
       return rows
         .map((p: any) => ({
           displayName: String(p?.displayName || '').trim(),
@@ -643,6 +647,11 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     } catch {
       return [];
     }
+  }
+
+  /** Played With finished a load — republish notes once so partner sentences can appear. */
+  onTyraPlayedWithPartnersReady(): void {
+    this.publishTyraNotesContext?.();
   }
 
   /** Lean Firsts rows for P1 insights — already-loaded raids/dungeons only. */

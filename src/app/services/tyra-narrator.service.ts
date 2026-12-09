@@ -10,7 +10,7 @@ import {
   TyraNoteLine,
 } from '../utils/tyra-dossier-notes';
 import type { TyraInsightTap } from '../utils/tyra-insights';
-import { collectTyraStories, type TyraStoryLine } from '../utils/tyra-stories';
+import { collectTyraStoriesAsync, type TyraStoryLine } from '../utils/tyra-stories';
 import type { TyraYearInReviewTeaser } from '../utils/tyra-year-review';
 import { fillTyraTemplate, tyraLineById } from '../data/tyra-lines';
 import { rememberTyraSeenFactIds } from '../utils/tyra-seen-facts';
@@ -47,6 +47,8 @@ export class TyraNarratorService {
   readonly tellMeLine = signal<TyraNoteLine | null>(null);
   /** Stories computed once per notes context — never inside a template getter. */
   readonly resolvedStories = signal<TyraStoryLine[]>([]);
+  /** True while deferred story build is in flight (panel shows a short loading line). */
+  readonly storiesBuilding = signal(false);
 
   private readonly manifest = inject(DestinyManifestService);
   /** True after a definitive lookup (icon found or confirmed missing). */
@@ -62,6 +64,7 @@ export class TyraNarratorService {
   /** True after a successful rebuild for storiesContextKey, including empty results. */
   private storiesBuiltForKey = false;
   private storyRebuildTimer: ReturnType<typeof setTimeout> | null = null;
+  private storyRebuildGeneration = 0;
   /** Cycle index for multi-tap stories (partner names). */
   private storyTapCursor = 0;
 
@@ -170,10 +173,16 @@ export class TyraNarratorService {
     return selectTyraPanelNotes(this.notesContext());
   }
 
-  /** Longer story below the short insight line; null when hidden or silent. */
+  /** Longer story below the short insight line; null when hidden, building, or silent. */
   panelStory(): TyraStoryLine | null {
-    if (!this.enabled()) return null;
+    if (!this.enabled() || this.storiesBuilding()) return null;
     return selectTyraPanelStoryFromList(this.resolvedStories(), this.storyIndex());
+  }
+
+  /** Short line while stories build off the main open path. */
+  panelStoryLoadingText(): string | null {
+    if (!this.enabled() || !this.storiesBuilding()) return null;
+    return 'Looking through your history…';
   }
 
   /** Optional short insight from the last Tell me something tap. */
@@ -268,38 +277,73 @@ export class TyraNarratorService {
     }
   }
 
-  /** Defer story build so lookup / first paint are never blocked. */
+  /** Defer story build so panel open / lookup are never blocked by a long sync pass. */
   private scheduleStoryRebuild(): void {
-    if (this.storyRebuildTimer != null) return;
-    this.storyRebuildTimer = setTimeout(() => {
-      this.storyRebuildTimer = null;
-      if (!this.panelOpen() || !this.enabled()) return;
-      this.rebuildStoriesIfNeeded(this.notesContext());
-    }, 0);
-  }
-
-  private rebuildStoriesIfNeeded(ctx: TyraDossierNotesContext | null): void {
+    if (!this.panelOpen() || !this.enabled()) return;
+    const ctx = this.notesContext();
     if (!ctx || ctx.statsPending) {
       this.clearStoryState();
       return;
     }
-    if (!this.panelOpen() || !this.enabled()) return;
+    const key = storyContextKey(ctx);
+    if (key === this.storiesContextKey && this.storiesBuiltForKey) {
+      this.storiesBuilding.set(false);
+      return;
+    }
+    if (this.storyRebuildTimer != null) return;
+    this.storiesBuilding.set(true);
+    this.storyRebuildTimer = setTimeout(() => {
+      this.storyRebuildTimer = null;
+      void this.rebuildStoriesIfNeeded(this.notesContext());
+    }, 0);
+  }
+
+  private async rebuildStoriesIfNeeded(ctx: TyraDossierNotesContext | null): Promise<void> {
+    if (!ctx || ctx.statsPending) {
+      this.clearStoryState();
+      return;
+    }
+    if (!this.panelOpen() || !this.enabled()) {
+      this.storiesBuilding.set(false);
+      return;
+    }
     const key = storyContextKey(ctx);
     // Cache empty results too — do not rebuild on every publish.
     if (key === this.storiesContextKey && this.storiesBuiltForKey) {
+      this.storiesBuilding.set(false);
       return;
     }
-    const stories = collectTyraStories(ctx.stories || null);
-    this.storiesContextKey = key;
-    this.storiesBuiltForKey = true;
-    this.resolvedStories.set(stories);
-    this.storyIndex.set(0);
-    this.tellMeLine.set(null);
-    this.storyTapCursor = 0;
-    this.shownStoryIds = new Set(stories[0] ? [stories[0].storyId] : []);
+    const gen = ++this.storyRebuildGeneration;
+    this.storiesBuilding.set(true);
+    try {
+      const stories = await collectTyraStoriesAsync(ctx.stories || null, () =>
+        idleYield()
+      );
+      if (gen !== this.storyRebuildGeneration) return; // stale
+      if (!this.panelOpen() || !this.enabled()) return;
+      this.storiesContextKey = key;
+      this.storiesBuiltForKey = true;
+      this.resolvedStories.set(stories);
+      this.storyIndex.set(0);
+      this.tellMeLine.set(null);
+      this.storyTapCursor = 0;
+      this.shownStoryIds = new Set(stories[0] ? [stories[0].storyId] : []);
+    } catch {
+      if (gen !== this.storyRebuildGeneration) return;
+      // Never leave the panel stuck loading — cache empty and move on.
+      this.storiesContextKey = key;
+      this.storiesBuiltForKey = true;
+      this.resolvedStories.set([]);
+      this.shownStoryIds = new Set();
+    } finally {
+      if (gen === this.storyRebuildGeneration) {
+        this.storiesBuilding.set(false);
+      }
+    }
   }
 
   private clearStoryState(): void {
+    this.storyRebuildGeneration++;
     if (this.storyRebuildTimer != null) {
       clearTimeout(this.storyRebuildTimer);
       this.storyRebuildTimer = null;
@@ -311,6 +355,7 @@ export class TyraNarratorService {
     this.storiesContextKey = '';
     this.storiesBuiltForKey = false;
     this.storyTapCursor = 0;
+    this.storiesBuilding.set(false);
   }
 
   private persist(): void {
@@ -337,4 +382,18 @@ function storyContextKey(ctx: TyraDossierNotesContext): string {
     rostN,
     partN,
   ].join('|');
+}
+
+/** Yield to the browser (idle when available) so the notes sheet can paint. */
+function idleYield(): Promise<void> {
+  return new Promise(resolve => {
+    const ric = (globalThis as any).requestIdleCallback as
+      | ((cb: () => void, opts?: { timeout: number }) => number)
+      | undefined;
+    if (typeof ric === 'function') {
+      ric(() => resolve(), { timeout: 120 });
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
 }

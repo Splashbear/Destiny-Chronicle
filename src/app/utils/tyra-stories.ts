@@ -92,8 +92,10 @@ export interface TyraStoryGameRoster {
   instanceId: string;
   durationSeconds: number;
   period: string;
-  /** Empty = solo (or filtered empty). */
+  /** Empty names with state `with` means names unknown — not solo. */
   partnerNames: string[];
+  /** Carry API/cache state; omit only in older fixtures (treated as with if names else solo). */
+  state?: 'solo' | 'with' | 'unknown';
 }
 
 export interface TyraStorySources {
@@ -125,6 +127,41 @@ export function collectTyraStories(sources: TyraStorySources | null | undefined)
     if (line) out.push(line);
   }
   return out;
+}
+
+/**
+ * Same as collectTyraStories but yields between builders so the panel can paint.
+ * `yieldFn` defaults to a 0ms timeout (idle-friendly when the caller wraps it).
+ */
+export async function collectTyraStoriesAsync(
+  sources: TyraStorySources | null | undefined,
+  yieldFn: () => Promise<void> = () => new Promise(r => setTimeout(r, 0))
+): Promise<TyraStoryLine[]> {
+  if (!sources || sources.pending) return [];
+  const out: TyraStoryLine[] = [];
+  for (const id of STORY_ORDER) {
+    await yieldFn();
+    const line = buildTyraStory(id, sources);
+    if (line) out.push(line);
+  }
+  return out;
+}
+
+/** Roster is solo only when explicitly marked solo (not empty names on a "with" row). */
+export function rosterIsSolo(roster: TyraStoryGameRoster | null | undefined): boolean {
+  if (!roster) return false;
+  if (roster.state === 'solo') return true;
+  if (roster.state === 'with' || roster.state === 'unknown') return false;
+  // Legacy fixtures without state: empty names meant solo.
+  return !roster.partnerNames?.length;
+}
+
+/** Shared (non-solo) roster usable for raid-regulars time. */
+export function rosterIsShared(roster: TyraStoryGameRoster | null | undefined): boolean {
+  if (!roster) return false;
+  if (roster.state === 'solo' || roster.state === 'unknown') return false;
+  if (roster.state === 'with') return true;
+  return !!roster.partnerNames?.length;
 }
 
 export function buildTyraStory(
@@ -567,8 +604,7 @@ export function buildRaidRegulars(sources: TyraStorySources): TyraStoryLine | nu
   for (const a of raids) {
     const roster =
       rosterByIid.get(`D2|${a.instanceId}`) || rosterByIid.get(a.instanceId);
-    if (!roster) continue; // unknown / no summary row — skip (do not treat as shared)
-    if (!roster.partnerNames.length) continue; // solo or filtered empty — not shared
+    if (!roster || !rosterIsShared(roster)) continue; // unknown / solo / missing — not shared
     const ymd = ymdInTimeZone(roster.period || a.period, tz);
     if (!ymd || ymd.year >= asOfYear) continue;
     const secs =
@@ -624,10 +660,10 @@ export function buildSoloRaid(sources: TyraStorySources): TyraStoryLine | null {
   for (const a of raids) {
     const roster =
       rosterByIid.get(`D2|${a.instanceId}`) || rosterByIid.get(a.instanceId);
-    // Solo = one distinct membership. Unknown / filtered-out rosters do not count.
+    // Solo = explicit solo state only. "with" + empty names is not solo.
     let isSolo = false;
     if (roster) {
-      isSolo = roster.partnerNames.length === 0;
+      isSolo = rosterIsSolo(roster);
     } else if (a.soloStatus === 'solo') {
       isSolo = true;
     } else {

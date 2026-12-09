@@ -2,10 +2,12 @@ import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
   Component,
+  EventEmitter,
   inject,
   Input,
   OnChanges,
   OnDestroy,
+  Output,
   SimpleChanges
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -100,11 +102,14 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
   @Input() accountKeys: string[] = [];
   /**
    * Same key Tyra stories use (`FireteamStatsService.lookupKey(selectedPlayers)`).
-   * Required so createSession stores partners where stories can read them.
+   * Used for combined partner prefetch — never to label a single-account list as the whole lookup.
    */
   @Input() partnerLookupKey = '';
+  /** Parent republishes Tyra notes once when partners are ready for stories. */
+  @Output() partnersReady = new EventEmitter<void>();
   selectedId = '';
   private accountKeysKey = '';
+  private partnersReadyEmittedFor = '';
 
   session: FireteamStatsSession | null = null;
   coverage: FireteamCoverage | null = null;
@@ -366,6 +371,11 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
       return;
     }
 
+    // Per-account session finished — refresh Tyra notes + prefetch combined partners (no wait on pending).
+    if (token === this.reloadToken) {
+      void this.afterPartnersSaved(token);
+    }
+
     if (session.fromApi) {
       // Some accounts still building (or refreshing newer games): keep polling so they join the list.
       const busy = !!session.partial || (session.accounts || []).some(a => a.refreshing);
@@ -401,6 +411,27 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
       ? formatBuildProgress(session.pendingStatus, session.pendingPosition, session.pendingProgress)
       : '';
     this.cdr.markForCheck();
+  }
+
+  /**
+   * Emit partnersReady once per account load, then optionally prefetch the combined
+   * multi-account list for Tyra (read-only; ignore pending builds).
+   */
+  private async afterPartnersSaved(token: number): Promise<void> {
+    const emitKey = `${this.partnerLookupKey}|${this.selectedId}`;
+    if (this.partnersReadyEmittedFor !== emitKey) {
+      this.partnersReadyEmittedFor = emitKey;
+      this.partnersReady.emit();
+    }
+    const allIds = (this.accounts || []).map(a => a.id).filter(Boolean);
+    if (allIds.length < 2 || !this.partnerLookupKey) return;
+    await this.fireteamStats.prefetchCombinedPartnersForStories(
+      allIds,
+      this.partnerLookupKey
+    );
+    if (token !== this.reloadToken) return;
+    // Combined list may now be ready — one more notes refresh (idempotent for Tyra).
+    this.partnersReady.emit();
   }
 
   private applySort(): void {

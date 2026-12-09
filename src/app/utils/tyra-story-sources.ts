@@ -64,6 +64,7 @@ export function tyraStoryRostersFromApi(
       instanceId: String(instanceId),
       durationSeconds: 0, // roster API has no duration; story uses activity seconds
       period: '',
+      state: row.state === 'solo' ? 'solo' : 'with',
       partnerNames:
         row.state === 'solo'
           ? []
@@ -95,7 +96,7 @@ export function buildTyraStorySources(input: {
         r.durationSeconds > 0 ? r.durationSeconds : a?.seconds || 0,
     };
   });
-  // Stamp soloStatus from known rosters onto activities (unknown stays unset).
+  // Stamp soloStatus from known roster state (empty names on "with" is not solo).
   const rosterByKey = new Map(
     d2Rosters.map(r => [tyraStoryInstanceKey('D2', r.instanceId), r])
   );
@@ -103,7 +104,10 @@ export function buildTyraStorySources(input: {
     if (a.game !== 'D2') continue;
     const r = rosterByKey.get(tyraStoryInstanceKey('D2', a.instanceId));
     if (!r) continue;
-    a.soloStatus = r.partnerNames.length === 0 ? 'solo' : 'with';
+    if (r.state === 'solo') a.soloStatus = 'solo';
+    else if (r.state === 'with') a.soloStatus = 'with';
+    else if (r.state === 'unknown') a.soloStatus = 'unknown';
+    else a.soloStatus = r.partnerNames.length === 0 ? 'solo' : 'with';
   }
   return {
     pending: !!input.pending,

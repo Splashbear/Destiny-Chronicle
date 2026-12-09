@@ -72,6 +72,11 @@ import { TyraLineComponent } from '../tyra-line/tyra-line.component';
                           (activated)="tyra.activateInsightTap(told.tap)"
                           size="body"></dc-tyra-line>
           </li>
+          <li *ngIf="tyra.panelStoryLoadingText() as loading" class="dc-tyra-notes__story">
+            <dc-tyra-line [text]="loading"
+                          [iconUrl]="tyra.iconUrl()"
+                          size="body"></dc-tyra-line>
+          </li>
           <li *ngIf="tyra.panelStory() as story" class="dc-tyra-notes__story">
             <dc-tyra-line [text]="story.text"
                           [iconUrl]="tyra.iconUrl()"
