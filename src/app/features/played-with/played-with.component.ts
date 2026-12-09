@@ -101,8 +101,9 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
   /** Header account-card keys (site-wide filter). Empty = no card filter. */
   @Input() accountKeys: string[] = [];
   /**
-   * Same key Tyra stories use (`FireteamStatsService.lookupKey(selectedPlayers)`).
-   * Used for combined partner prefetch — never to label a single-account list as the whole lookup.
+   * Dossier lookup key (`FireteamStatsService.lookupKey(selectedPlayers)`).
+   * Passed into createSession for multi-id completeness checks only — single-account
+   * loads are stored per membership id, never as the combined result.
    */
   @Input() partnerLookupKey = '';
   /** Parent republishes Tyra notes once when partners are ready for stories. */
