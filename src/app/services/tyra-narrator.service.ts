@@ -67,6 +67,10 @@ export class TyraNarratorService {
   private storyRebuildGeneration = 0;
   /** Cycle index for multi-tap stories (partner names). */
   private storyTapCursor = 0;
+  /** Host fills peek partners / post-archive PGCRs when the panel opens (off lookup path). */
+  private panelDataHandler: (() => void) | null = null;
+  /** Host cancels peek / PGCR fill when the panel closes. */
+  private panelCloseHandler: (() => void) | null = null;
 
   constructor() {
     try {
@@ -126,6 +130,15 @@ export class TyraNarratorService {
     this.insightTapHandler = handler;
   }
 
+  /** Player-search registers peek + post-archive PGCR fill (never during lookup). */
+  setPanelDataHandler(
+    onOpen: (() => void) | null,
+    onClose?: (() => void) | null
+  ): void {
+    this.panelDataHandler = onOpen;
+    this.panelCloseHandler = onClose || null;
+  }
+
   activateInsightTap(tap: TyraInsightTap | null | undefined): void {
     if (!tap || !this.insightTapHandler) return;
     this.insightTapHandler(tap);
@@ -144,12 +157,29 @@ export class TyraNarratorService {
     this.panelOpen.set(true);
     if (this.enabled()) {
       void this.ensureVendorIcon();
+      try {
+        this.panelDataHandler?.();
+      } catch {
+        /* peek / fill are best-effort */
+      }
       this.scheduleStoryRebuild();
     }
   }
 
   closePanel(): void {
     this.panelOpen.set(false);
+    // Stop remaining story-build chunks instead of letting them finish discarded.
+    this.storyRebuildGeneration++;
+    if (this.storyRebuildTimer != null) {
+      clearTimeout(this.storyRebuildTimer);
+      this.storyRebuildTimer = null;
+    }
+    this.storiesBuilding.set(false);
+    try {
+      this.panelCloseHandler?.();
+    } catch {
+      /* ignore */
+    }
   }
 
   /** Activate the next story tap in order (partners cycle on repeated taps). */

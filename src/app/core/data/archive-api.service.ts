@@ -304,6 +304,52 @@ export class PgcrApiService {
     }
   }
 
+  /**
+   * POST /played-with/peek — read-only combined partners from ready summaries.
+   * 404 / errors / complete:false → null (stay silent). Never queues a build.
+   */
+  async fetchPlayedWithPeek(
+    membershipIds: string[],
+    opts: { include?: string[]; sortBy?: string } = {}
+  ): Promise<{
+    complete: boolean;
+    partners: ExternalPgcrPartner[];
+    accounts?: PlayedWithAccount[];
+  } | null> {
+    if (!environment.enablePlayedWith) {
+      return null;
+    }
+    if (!this.enabled || !membershipIds.length) {
+      return null;
+    }
+    try {
+      const resp = await firstValueFrom(
+        this.http.post<{
+          complete?: boolean;
+          partners?: ExternalPgcrPartner[];
+          accounts?: PlayedWithAccount[];
+        }>(
+          this.url('/played-with/peek'),
+          { membershipIds, include: opts.include, sortBy: opts.sortBy, limit: 500 },
+          { headers: this.headers() }
+        )
+      );
+      if (!resp || resp.complete !== true) {
+        return { complete: false, partners: [], accounts: resp?.accounts ?? [] };
+      }
+      return {
+        complete: true,
+        partners: resp.partners ?? [],
+        accounts: resp.accounts ?? [],
+      };
+    } catch (err: unknown) {
+      const status = (err as { status?: number })?.status;
+      // 404 on older APIs — stay silent.
+      if (status === 404 || status == null) return null;
+      return null;
+    }
+  }
+
   async fetchPlayedWithStats(
     membershipIds: string[],
     opts: { include?: string[]; sortBy?: string } = {}

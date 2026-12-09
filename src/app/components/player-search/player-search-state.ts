@@ -289,6 +289,12 @@ export abstract class PlayerSearchState {
   tyraStoryFetchKey = '';
   /** In-flight story prefetch promise (one per lookup). */
   tyraStoryFetchInflight: Promise<void> | null = null;
+  /** Bumps to cancel panel-only peek / post-archive PGCR fill. */
+  tyraPanelWorkToken = 0;
+  tyraPeekInflight: Promise<void> | null = null;
+  tyraPgcrFillInflight: Promise<void> | null = null;
+  /** Last panel-open Bungie PGCR fill call count (diagnostics / audit). */
+  tyraPanelLastBungiePgcrCalls = 0;
   /** Scoped Active is a lower bound (some D1 durations still missing after cache backfill). */
   breakdownActiveDurationIncomplete = false;
   /** Selected activity card labels for filtering; empty = show all */

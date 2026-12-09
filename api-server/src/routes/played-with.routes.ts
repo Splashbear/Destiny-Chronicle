@@ -200,6 +200,124 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
     return res.json({ pending: false, partial: ready.length < include.length, source: 'accounts', sortBy, accounts, games: merged.games, totalPartners: merged.totalPartners, partners, coverage, mergeMs, nameRefresh });
   };
 
+  /**
+   * POST /played-with/peek — read-only combined partners from existing per-account summaries.
+   * Never queues a build or refresh. complete:true only when every requested account is ready.
+   * Older APIs 404 this route so the site stays silent instead of calling /stats.
+   */
+  const servePeek = async (req: Request, res: Response, store: SummaryStore, ids: string[], limit: number) => {
+    const body = (req.body || {}) as { include?: unknown; sortBy?: unknown; game?: unknown };
+    const game = body.game === 'D1' || body.game === 'D2' ? body.game : undefined;
+    if (game === 'D1') {
+      return res.status(501).json({
+        error: 'D1 Played With not supported on per-account route',
+        complete: false,
+        partners: [],
+      });
+    }
+    const include = Array.isArray(body.include)
+      ? ids.filter((x) => (body.include as unknown[]).map(String).includes(x))
+      : ids;
+    const sortBy =
+      typeof body.sortBy === 'string' && include.includes(body.sortBy) ? body.sortBy : 'total';
+    const sums = new Map<string, AccountSummary>();
+    const accounts = ids.map((id) => {
+      const s = readAccountSummary(store.dir, id);
+      if (s) {
+        sums.set(id, s);
+        return {
+          id,
+          name: s.name || null,
+          membershipType: s.membershipType ?? null,
+          platform: PLATFORM[s.membershipType || 0] || null,
+          game: 'D2' as const,
+          status: 'ready' as const,
+          included: include.includes(id),
+          games: s.games,
+        };
+      }
+      return {
+        id,
+        name: null,
+        membershipType: null,
+        platform: null,
+        game: 'D2' as const,
+        status: 'missing' as const,
+        included: include.includes(id),
+      };
+    });
+    // Peek never touches store.request / the build queue.
+    const ready = include.filter((id) => sums.has(id)).map((id) => sums.get(id)!);
+    if (ready.length < include.length || ready.length === 0) {
+      return res.json({
+        complete: false,
+        pending: false,
+        partial: true,
+        source: 'peek',
+        accounts,
+        partners: [],
+        sortBy,
+      });
+    }
+    const merged = mergeAccounts(ready, ids, limit, sortBy);
+    const partners = merged.partners;
+    const unnamed = partners.filter((p) => !p.displayName);
+    if (unnamed.length && pw?.fillNames) {
+      const rows: PartnerRow[] = unnamed.slice(0, 200).map((p) => ({
+        membershipId: p.membershipId,
+        displayName: '',
+        activitiesTogether: p.activitiesTogether,
+        timeTogetherSeconds: p.timeTogetherSeconds,
+        firstPlayedTogether: p.firstPlayedTogether,
+        firstInstanceId: p.firstInstanceId,
+        lastPlayedTogether: p.lastPlayedTogether,
+        lastInstanceId: p.lastInstanceId,
+      }));
+      try {
+        await pw.fillNames(rows);
+      } catch (e) {
+        logger.debug('Played With peek name fill failed', { error: String(e) });
+      }
+      rows.forEach((r, i) => {
+        if (r.displayName) {
+          unnamed[i].displayName = r.displayName;
+          unnamed[i].nameSource = r.nameSource;
+        }
+      });
+    }
+    for (const p of partners) {
+      if (!p.displayName) {
+        p.displayName = PRIVATE_GUARDIAN;
+        p.nameSource = 'private';
+      }
+    }
+    return res.json({
+      complete: true,
+      pending: false,
+      partial: false,
+      source: 'peek',
+      accounts,
+      partners,
+      games: merged.games,
+      totalPartners: merged.totalPartners,
+      sortBy,
+    });
+  };
+
+  router.post('/peek', async (req: Request, res: Response) => {
+    const body = (req.body || {}) as { membershipIds?: unknown; limit?: unknown; game?: unknown };
+    const ids = Array.isArray(body.membershipIds)
+      ? [...new Set(body.membershipIds.map(String).filter((s) => /^\d{1,20}$/.test(s)))].sort().slice(0, 10)
+      : [];
+    if (!ids.length) return res.status(400).json({ error: 'membershipIds required' });
+    const limit = Math.max(1, Math.min(5000, Number(body.limit) || 500));
+    if (!summaries) {
+      // No summary store → cannot peek without queueing; stay incomplete.
+      return res.json({ complete: false, partners: [], accounts: [], source: 'peek' });
+    }
+    return servePeek(req, res, summaries, ids, limit);
+  });
+
   router.post('/stats', async (req: Request, res: Response) => {
     const body = (req.body || {}) as { membershipIds?: unknown; limit?: unknown; game?: unknown };
     const ids = Array.isArray(body.membershipIds)

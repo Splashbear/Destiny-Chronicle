@@ -53,6 +53,9 @@ export function resetSessionForPrimarySelect(c: any): void {
   c.tyraStoryRosters = null;
   c.tyraStoryFetchKey = '';
   c.tyraStoryFetchInflight = null;
+  c.tyraPanelWorkToken = (c.tyraPanelWorkToken || 0) + 1;
+  c.tyraPeekInflight = null;
+  c.tyraPgcrFillInflight = null;
   try {
     c.fireteamStats?.clearLastKnownPartners?.();
   } catch {

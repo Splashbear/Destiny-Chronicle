@@ -488,6 +488,77 @@ describe('FireteamStatsService partner lookup key', () => {
     );
     expect(out.map(p => p.displayName)).toEqual(['Friend']);
   });
+
+  it('applyPeekPartners stores complete peek and drops own accounts', () => {
+    const lookupKey = FireteamStatsService.lookupKey([
+      { game: 'D2', membershipType: 3, membershipId: '111' },
+      { game: 'D2', membershipType: 1, membershipId: '222' },
+    ]);
+    const svc = new FireteamStatsService(
+      { getActivityIdentityForMembership: async () => [] } as any,
+      { getBatch: async () => new Map() } as any,
+      { enabled: true, fetchPlayedWithStats: async () => null } as any
+    );
+    expect(svc.hasPeekAttempted(lookupKey)).toBe(false);
+    svc.applyPeekPartners(
+      lookupKey,
+      [
+        {
+          membershipId: '222',
+          displayName: 'OwnOther',
+          activitiesTogether: 9,
+          timeTogetherSeconds: 9,
+        },
+        {
+          membershipId: 'p1',
+          displayName: 'PeekFriend',
+          activitiesTogether: 40,
+          timeTogetherSeconds: 100,
+        },
+      ],
+      ['111', '222']
+    );
+    expect(svc.hasPeekAttempted(lookupKey)).toBe(true);
+    const partners = svc.getStoryPartners(lookupKey, ['111', '222']);
+    expect(partners.map(p => p.displayName)).toEqual(['PeekFriend']);
+    // Empty / incomplete peek still marks attempted so we never refetch.
+    const otherKey = FireteamStatsService.lookupKey([
+      { game: 'D2', membershipType: 3, membershipId: '333' },
+    ]);
+    svc.markPeekAttempted(otherKey);
+    expect(svc.hasPeekAttempted(otherKey)).toBe(true);
+    expect(svc.getStoryPartners(otherKey, ['333']).length).toBe(0);
+  });
+
+  it('stale peek lookup key does not overwrite partners', () => {
+    const keyA = FireteamStatsService.lookupKey([
+      { game: 'D2', membershipType: 3, membershipId: '111' },
+    ]);
+    const keyB = FireteamStatsService.lookupKey([
+      { game: 'D2', membershipType: 3, membershipId: '222' },
+    ]);
+    const svc = new FireteamStatsService(
+      { getActivityIdentityForMembership: async () => [] } as any,
+      { getBatch: async () => new Map() } as any,
+      { enabled: true, fetchPlayedWithStats: async () => null } as any
+    );
+    svc.applyPeekPartners(
+      keyA,
+      [
+        {
+          membershipId: 'p1',
+          displayName: 'ForA',
+          activitiesTogether: 10,
+          timeTogetherSeconds: 10,
+        },
+      ],
+      ['111']
+    );
+    expect(svc.getStoryPartners(keyA, ['111'])[0].displayName).toBe('ForA');
+    expect(svc.getStoryPartners(keyB, ['222']).length).toBe(0);
+    svc.clearLastKnownPartners();
+    expect(svc.hasPeekAttempted(keyA)).toBe(false);
+  });
 });
 
 describe('collectTyraStoriesAsync', () => {
