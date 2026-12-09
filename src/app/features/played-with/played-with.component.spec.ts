@@ -57,8 +57,25 @@ describe('PlayedWithComponent reload guard', () => {
 
     expect(createSession).toHaveBeenCalledTimes(1);
     expect(createSession.calls.mostRecent().args[0]).toEqual([ids[0]]);
+    expect(createSession.calls.mostRecent().args[2]).toEqual({
+      lookupKey: undefined,
+    });
     expect(c.loading).toBeFalse();
     expect(c.sortedPartners.length).toBe(1);
+    c.ngOnDestroy();
+  });
+
+  it('passes partnerLookupKey into createSession', async () => {
+    const createSession = jasmine.createSpy('createSession').and.callFake(async () => readySession());
+    const c = makeComponent(createSession);
+    c.accounts = [{ id: 'xbox', label: 'X' }];
+    c.partnerLookupKey = 'D2|1|xbox';
+    c.ngOnChanges({ accounts: new SimpleChange(undefined, c.accounts, true) });
+    await new Promise(r => setTimeout(r, 0));
+    await new Promise(r => setTimeout(r, 0));
+    expect(createSession.calls.mostRecent().args[2]).toEqual({
+      lookupKey: 'D2|1|xbox',
+    });
     c.ngOnDestroy();
   });
 

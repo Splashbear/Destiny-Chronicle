@@ -98,6 +98,11 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
   @Input() accounts: PlayedWithAccountChoice[] = [];
   /** Header account-card keys (site-wide filter). Empty = no card filter. */
   @Input() accountKeys: string[] = [];
+  /**
+   * Same key Tyra stories use (`FireteamStatsService.lookupKey(selectedPlayers)`).
+   * Required so createSession stores partners where stories can read them.
+   */
+  @Input() partnerLookupKey = '';
   selectedId = '';
   private accountKeysKey = '';
 
@@ -333,7 +338,8 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
           return;
         }
         this.applySession(s);
-      }
+      },
+      { lookupKey: this.partnerLookupKey || undefined }
     );
 
     if (token !== this.reloadToken) {

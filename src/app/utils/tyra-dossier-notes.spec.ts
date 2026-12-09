@@ -355,6 +355,7 @@ describe('selectTyraPanelNotes — insights batch 1', () => {
     });
     expect(done.kind).toBe('none');
     expect(done.id).toBe(33);
+    expect(done.text.length).toBeGreaterThan(0);
   });
 
   it('is deterministic for the same seed when seen-facts are cleared', () => {

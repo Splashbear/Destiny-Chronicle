@@ -274,8 +274,9 @@ export class FireteamStatsService {
     onChunk?: (session: FireteamStatsSession) => void,
     opts: { include?: string[]; sortBy?: string; lookupKey?: string } = {}
   ): Promise<FireteamStatsSession> {
-    const partnerKey =
-      opts.lookupKey || [...membershipIds].map(String).sort().join(',');
+    // Partners are keyed only by lookupKey (game|platform|membershipId…).
+    // Never fall back to bare membership ids — that breaks Tyra story reads.
+    const partnerKey = String(opts.lookupKey || '').trim();
     const allIds = await this.collectInstanceIds(membershipIds);
     const session = new FireteamStatsSession(membershipIds, allIds.length);
 
@@ -311,7 +312,7 @@ export class FireteamStatsService {
             perAccount: p.perAccount
           }))
         );
-        this.rememberPartners(session, partnerKey);
+        if (partnerKey) this.rememberPartners(session, partnerKey);
         onChunk?.(session);
         return session;
       }
@@ -341,7 +342,7 @@ export class FireteamStatsService {
       await yieldToUi();
     }
 
-    this.rememberPartners(session, partnerKey);
+    if (partnerKey) this.rememberPartners(session, partnerKey);
     return session;
   }
 

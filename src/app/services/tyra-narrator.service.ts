@@ -57,8 +57,13 @@ export class TyraNarratorService {
   private insightTapHandler: ((tap: TyraInsightTap) => void) | null = null;
   /** Story ids already shown (initial panel story counts). */
   private shownStoryIds = new Set<string>();
-  /** Key of the context the resolved stories were built for. */
+  /** Key of the context the resolved stories were built for (empty list counts as cached). */
   private storiesContextKey = '';
+  /** True after a successful rebuild for storiesContextKey, including empty results. */
+  private storiesBuiltForKey = false;
+  private storyRebuildTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Cycle index for multi-tap stories (partner names). */
+  private storyTapCursor = 0;
 
   constructor() {
     try {
@@ -79,7 +84,12 @@ export class TyraNarratorService {
   setEnabled(on: boolean): void {
     this.enabled.set(on);
     this.persist();
-    if (on) void this.ensureVendorIcon();
+    if (on) {
+      void this.ensureVendorIcon();
+      if (this.panelOpen()) this.scheduleStoryRebuild();
+    } else {
+      this.clearStoryState();
+    }
   }
 
   setDossierActive(active: boolean): void {
@@ -93,7 +103,19 @@ export class TyraNarratorService {
 
   publishNotesContext(ctx: TyraDossierNotesContext | null): void {
     this.notesContext.set(ctx);
-    this.rebuildStoriesIfNeeded(ctx);
+    // Invalidate the cache key when context changes; do not build on the lookup path.
+    if (!ctx || ctx.statsPending) {
+      this.clearStoryState();
+      return;
+    }
+    const key = storyContextKey(ctx);
+    if (key !== this.storiesContextKey) {
+      this.storiesContextKey = '';
+      this.storiesBuiltForKey = false;
+    }
+    if (this.panelOpen() && this.enabled()) {
+      this.scheduleStoryRebuild();
+    }
   }
 
   /** Player-search registers navigation for spoken-line taps. */
@@ -117,11 +139,23 @@ export class TyraNarratorService {
   openPanel(): void {
     if (!this.dossierActive()) return;
     this.panelOpen.set(true);
-    if (this.enabled()) void this.ensureVendorIcon();
+    if (this.enabled()) {
+      void this.ensureVendorIcon();
+      this.scheduleStoryRebuild();
+    }
   }
 
   closePanel(): void {
     this.panelOpen.set(false);
+  }
+
+  /** Activate the next story tap in order (partners cycle on repeated taps). */
+  activateStoryTap(story: TyraStoryLine | null | undefined): void {
+    const taps = story?.taps || [];
+    if (!taps.length) return;
+    const tap = taps[this.storyTapCursor % taps.length];
+    this.storyTapCursor = (this.storyTapCursor + 1) % taps.length;
+    this.activateInsightTap(tap);
   }
 
   panelNotes(): TyraNoteLine[] {
@@ -184,9 +218,16 @@ export class TyraNarratorService {
       this.tellMeLine.set(null);
       this.storyIndex.set(result.storyIndex);
       this.shownStoryIds.add(result.story.storyId);
+      this.storyTapCursor = 0;
       return result;
     }
-    this.tellMeLine.set(null);
+    // "Nothing new" (line 33) — show it in the panel; do not loop stories.
+    this.tellMeLine.set({
+      id: result.id,
+      text: result.text,
+      factId: result.factId,
+      tap: result.tap || null,
+    });
     return result;
   }
 
@@ -227,29 +268,49 @@ export class TyraNarratorService {
     }
   }
 
+  /** Defer story build so lookup / first paint are never blocked. */
+  private scheduleStoryRebuild(): void {
+    if (this.storyRebuildTimer != null) return;
+    this.storyRebuildTimer = setTimeout(() => {
+      this.storyRebuildTimer = null;
+      if (!this.panelOpen() || !this.enabled()) return;
+      this.rebuildStoriesIfNeeded(this.notesContext());
+    }, 0);
+  }
+
   private rebuildStoriesIfNeeded(ctx: TyraDossierNotesContext | null): void {
     if (!ctx || ctx.statsPending) {
       this.clearStoryState();
       return;
     }
+    if (!this.panelOpen() || !this.enabled()) return;
     const key = storyContextKey(ctx);
-    if (key === this.storiesContextKey && this.resolvedStories().length) {
+    // Cache empty results too — do not rebuild on every publish.
+    if (key === this.storiesContextKey && this.storiesBuiltForKey) {
       return;
     }
     const stories = collectTyraStories(ctx.stories || null);
     this.storiesContextKey = key;
+    this.storiesBuiltForKey = true;
     this.resolvedStories.set(stories);
     this.storyIndex.set(0);
     this.tellMeLine.set(null);
+    this.storyTapCursor = 0;
     this.shownStoryIds = new Set(stories[0] ? [stories[0].storyId] : []);
   }
 
   private clearStoryState(): void {
+    if (this.storyRebuildTimer != null) {
+      clearTimeout(this.storyRebuildTimer);
+      this.storyRebuildTimer = null;
+    }
     this.resolvedStories.set([]);
     this.storyIndex.set(0);
     this.tellMeLine.set(null);
     this.shownStoryIds = new Set();
     this.storiesContextKey = '';
+    this.storiesBuiltForKey = false;
+    this.storyTapCursor = 0;
   }
 
   private persist(): void {

@@ -30,8 +30,7 @@ import {
   tyraStoryRostersFromApi,
 } from '../../utils/tyra-story-sources';
 import { FireteamStatsService } from '../../services/fireteam-stats.service';
-import { soloFromPgcr } from '../../utils/solo-from-pgcr';
-import { fireteamNamesFromPgcr } from '../../utils/firsts-fireteam';
+import { classifyRaidRosterFromPgcr } from '../../utils/played-with-roster-filters';
 import {
   getCachedPlayedWithAccounts,
   getCachedHeatmapMembershipIds,
@@ -609,6 +608,11 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     return classSeconds;
   }
 
+  /** Same key Played With passes into createSession so partners reach Tyra stories. */
+  get tyraPartnerLookupKey(): string {
+    return FireteamStatsService.lookupKey(this.selectedPlayers || []);
+  }
+
   /**
    * In-memory Played With partners only (idea 5). Empty when Played With was never
    * opened this session — never creates a session or walks PGCR cache.
@@ -622,7 +626,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     timeTogetherSeconds?: number;
   }> {
     try {
-      const keyed = FireteamStatsService.lookupKey(this.selectedPlayers || []);
+      const keyed = this.tyraPartnerLookupKey;
       const rows = this.fireteamStats?.getLastKnownPartners?.(keyed) || [];
       return rows
         .map((p: any) => ({
@@ -1889,12 +1893,25 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
         Object.assign(merged, resp.rosters || {});
       }
 
+      // Publish archive rosters first so lookup / panel stay responsive.
+      if (this.tyraStoryFetchKey !== lookupKey) return;
+      this.tyraStoryRosters = tyraStoryRostersFromApi(merged);
+      this.publishTyraNotesContext();
+      this.cdr.markForCheck();
+
       // Fill unknown post-archive raids from the browser PGCR cache only (no Bungie).
+      // Deferred off the lookup path — never scan IndexedDB on the main thread mid-load.
       const unknownIds = raidIds.filter(
         id => !merged[id] || merged[id].state === 'unknown'
       );
       if (unknownIds.length && this.pgcrCacheService?.getBatch) {
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+        if (this.tyraStoryFetchKey !== lookupKey) return;
         const own = new Set(d2Ids);
+        const periodByIid = new Map(
+          activities.filter(a => a.game === 'D2').map(a => [a.instanceId, a.period])
+        );
+        let filled = false;
         for (let i = 0; i < unknownIds.length; i += 400) {
           if (this.tyraStoryFetchKey !== lookupKey) return;
           const chunk = unknownIds.slice(i, i + 400);
@@ -1902,37 +1919,33 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
           for (const id of chunk) {
             const pgcr = batch.get(id);
             if (!pgcr) continue;
-            const solo = soloFromPgcr(pgcr);
-            if (!solo.resolved) continue;
-            if (solo.isSolo) {
+            const classified = classifyRaidRosterFromPgcr(
+              pgcr as any,
+              own,
+              periodByIid.get(id) || null
+            );
+            if (classified.state === 'unknown') continue;
+            if (classified.state === 'solo') {
               merged[id] = { state: 'solo', names: [] };
             } else {
-              const names = (fireteamNamesFromPgcr(pgcr) || [])
-                .map((n: string) => String(n || '').trim())
-                .filter(Boolean);
-              // Prefer membership-filtered names when the pruned PGCR exposes ids.
-              const players = Array.isArray((pgcr as any).players)
-                ? (pgcr as any).players
-                : [];
-              const otherNames = players
-                .filter((p: any) => p?.id && !own.has(String(p.id)))
-                .map((p: any) => String(p.name || '').trim())
-                .filter(Boolean);
               merged[id] = {
                 state: 'with',
-                names: (otherNames.length ? otherNames : names).map(
-                  (displayName: string) => ({ displayName, membershipId: '' })
-                ),
+                names: classified.names.map((displayName: string) => ({
+                  displayName,
+                  membershipId: '',
+                })),
               };
             }
+            filled = true;
           }
+          await new Promise<void>(resolve => setTimeout(resolve, 0));
+        }
+        if (filled && this.tyraStoryFetchKey === lookupKey) {
+          this.tyraStoryRosters = tyraStoryRostersFromApi(merged);
+          this.publishTyraNotesContext();
+          this.cdr.markForCheck();
         }
       }
-
-      if (this.tyraStoryFetchKey !== lookupKey) return;
-      this.tyraStoryRosters = tyraStoryRostersFromApi(merged);
-      this.publishTyraNotesContext();
-      this.cdr.markForCheck();
     } catch {
       /* stories stay silent on partner sentences */
     }

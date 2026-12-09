@@ -76,7 +76,7 @@ import { TyraLineComponent } from '../tyra-line/tyra-line.component';
             <dc-tyra-line [text]="story.text"
                           [iconUrl]="tyra.iconUrl()"
                           [tappable]="!!story.taps?.length"
-                          (activated)="tyra.activateInsightTap(story.taps?.[0])"
+                          (activated)="tyra.activateStoryTap(story)"
                           size="body"></dc-tyra-line>
           </li>
         </ul>

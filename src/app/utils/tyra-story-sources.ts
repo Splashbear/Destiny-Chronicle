@@ -83,9 +83,11 @@ export function buildTyraStorySources(input: {
 }): TyraStorySources {
   const activities = tyraStoryActivitiesFromRecords(input.records);
   // Fill roster periods/durations from matching activities when the roster API omits them.
-  const byIid = new Map(activities.map(a => [a.instanceId, a]));
+  const byKey = new Map(
+    activities.map(a => [tyraStoryInstanceKey(a.game, a.instanceId), a])
+  );
   const d2Rosters = (input.d2Rosters || []).map(r => {
-    const a = byIid.get(r.instanceId);
+    const a = byKey.get(tyraStoryInstanceKey('D2', r.instanceId));
     return {
       ...r,
       period: r.period || a?.period || '',
@@ -94,10 +96,12 @@ export function buildTyraStorySources(input: {
     };
   });
   // Stamp soloStatus from known rosters onto activities (unknown stays unset).
-  const rosterByIid = new Map(d2Rosters.map(r => [r.instanceId, r]));
+  const rosterByKey = new Map(
+    d2Rosters.map(r => [tyraStoryInstanceKey('D2', r.instanceId), r])
+  );
   for (const a of activities) {
     if (a.game !== 'D2') continue;
-    const r = rosterByIid.get(a.instanceId);
+    const r = rosterByKey.get(tyraStoryInstanceKey('D2', a.instanceId));
     if (!r) continue;
     a.soloStatus = r.partnerNames.length === 0 ? 'solo' : 'with';
   }

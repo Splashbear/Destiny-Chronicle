@@ -174,7 +174,7 @@ export function buildStoryOverTime(sources: TyraStorySources): TyraStoryLine | n
 
   const rosterByIid = rosterMap(sources.d2Rosters);
   const raidPartnerCounts = countPartnersInInstances(
-    raidActs.map(a => a.instanceId),
+    raidActs.map(a => `D2|${a.instanceId}`),
     rosterByIid
   );
   // All-modes ranking uses Played With aggregates (games together in all modes).
@@ -256,26 +256,27 @@ function raidNightShiftSentence(
   }
   if (leaders.length < 2) return null;
 
-  // Find a clear change that holds afterward.
+  // Latest clear change that holds for every year afterward (earlier noisy years ignored).
   let changeIdx = -1;
   for (let i = 1; i < leaders.length; i++) {
     if (leaders[i].day !== leaders[i - 1].day) {
       const after = leaders.slice(i);
       if (after.every(l => l.day === leaders[i].day)) {
         changeIdx = i;
-        break;
       }
     }
   }
   if (changeIdx < 1) return null;
 
-  const before = leaders.slice(0, changeIdx);
-  const dayA = before[0].day;
-  if (!before.every(l => l.day === dayA)) return null;
-  // Each named leader must be clearly ahead in the years named — already gated by clearLeader.
+  const dayA = leaders[changeIdx - 1].day;
+  const dayB = leaders[changeIdx].day;
+  // Consecutive years right before the switch that share dayA (not all earlier years).
+  let start = changeIdx - 1;
+  while (start > 0 && leaders[start - 1].day === dayA) start--;
+  const before = leaders.slice(start, changeIdx);
+  if (!before.length) return null;
   const yearsA = formatYearSpan(before.map(l => l.year));
   const yearB = leaders[changeIdx].year;
-  const dayB = leaders[changeIdx].day;
   return `${dayA} was your main raid night in ${yearsA}, and ${dayB} has led since ${yearB}.`;
 }
 
@@ -291,7 +292,10 @@ function firstTogetherSentence(
   if (!date) return null;
   let activity = (p.firstActivityName || '').trim();
   if (!activity && p.firstInstanceId && sources.activities) {
-    const hit = sources.activities.find(a => a.instanceId === p.firstInstanceId);
+    const key = `D2|${String(p.firstInstanceId)}`;
+    const hit = sources.activities.find(
+      a => `${a.game}|${a.instanceId}` === key
+    );
     activity = (hit?.activityName || '').trim();
   }
   if (!activity) return null;
@@ -561,7 +565,8 @@ export function buildRaidRegulars(sources: TyraStorySources): TyraStoryLine | nu
   const byYear = new Map<number, { shared: number; withTop4: number }>();
 
   for (const a of raids) {
-    const roster = rosterByIid.get(a.instanceId);
+    const roster =
+      rosterByIid.get(`D2|${a.instanceId}`) || rosterByIid.get(a.instanceId);
     if (!roster) continue; // unknown / no summary row — skip (do not treat as shared)
     if (!roster.partnerNames.length) continue; // solo or filtered empty — not shared
     const ymd = ymdInTimeZone(roster.period || a.period, tz);
@@ -617,7 +622,8 @@ export function buildSoloRaid(sources: TyraStorySources): TyraStoryLine | null {
   const byRaid = new Map<string, Acc>();
 
   for (const a of raids) {
-    const roster = rosterByIid.get(a.instanceId);
+    const roster =
+      rosterByIid.get(`D2|${a.instanceId}`) || rosterByIid.get(a.instanceId);
     // Solo = one distinct membership. Unknown / filtered-out rosters do not count.
     let isSolo = false;
     if (roster) {
@@ -786,7 +792,11 @@ function rosterMap(
 ): Map<string, TyraStoryGameRoster> {
   const m = new Map<string, TyraStoryGameRoster>();
   for (const r of rows || []) {
-    if (r?.instanceId) m.set(String(r.instanceId), r);
+    if (!r?.instanceId) continue;
+    // D2 raid rosters — key as game|instance so D1 ids never collide.
+    m.set(`D2|${String(r.instanceId)}`, r);
+    // Also accept bare id for older call sites that still pass instance-only lists.
+    m.set(String(r.instanceId), r);
   }
   return m;
 }
@@ -907,7 +917,8 @@ function raidFamilyName(a: TyraStoryActivity): string {
   return colon > 0 ? raw.slice(0, colon).trim() : raw;
 }
 
+/** One tap per partner so the notes panel can cycle through them. */
 function partnerTaps(names: string[]): TyraInsightTap[] {
   const cleaned = [...new Set(names.map(n => n.trim()).filter(Boolean))];
-  return cleaned.length ? [{ kind: 'played-with', names: cleaned }] : [];
+  return cleaned.map(name => ({ kind: 'played-with' as const, names: [name] }));
 }

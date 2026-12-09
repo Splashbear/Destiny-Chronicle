@@ -56,6 +56,63 @@ describe('tyra-stories helpers', () => {
     expect(weekdayFromYmd(kirYmd)).toBe('Saturday');
   });
 
+  it('viewer-zone weekday end-to-end: same raids land on Friday in New York and Saturday in UTC', () => {
+    // 03:00 UTC June evenings → prior calendar evening in America/New_York.
+    const friNy = {
+      2021: '2021-06-05T03:00:00Z', // Fri Jun 4 NY / Sat Jun 5 UTC
+      2022: '2022-06-04T03:00:00Z',
+    };
+    const satNy = {
+      2023: '2023-06-04T03:00:00Z', // Sat Jun 3 NY / Sun Jun 4 UTC
+      2024: '2024-06-09T03:00:00Z',
+    };
+    const activities: TyraStoryActivity[] = [];
+    const d2Rosters: TyraStoryGameRoster[] = [];
+    let n = 0;
+    const add = (period: string, count: number) => {
+      for (let i = 0; i < count; i++) {
+        const iid = `vz-${n++}`;
+        activities.push(
+          act({
+            instanceId: iid,
+            period,
+            game: 'D2',
+            seconds: 3600,
+            activityName: 'Last Wish',
+          })
+        );
+        d2Rosters.push(roster({ instanceId: iid, period, partnerNames: ['A'] }));
+      }
+    };
+    add(friNy[2021], 30);
+    add(friNy[2022], 30);
+    add(satNy[2023], 30);
+    add(satNy[2024], 30);
+    const partners: TyraStoryPartner[] = [
+      { displayName: 'A', activitiesTogether: 40 },
+    ];
+    const ny = buildStoryOverTime({
+      activities,
+      d2Rosters,
+      partners,
+      timeZone: 'America/New_York',
+      asOfYear: 2026,
+    });
+    const utc = buildStoryOverTime({
+      activities,
+      d2Rosters,
+      partners,
+      timeZone: 'UTC',
+      asOfYear: 2026,
+    });
+    expect(ny?.text).toMatch(
+      /Friday was your main raid night in 2021 and 2022, and Saturday has led since 2023/
+    );
+    expect(utc?.text).toMatch(
+      /Saturday was your main raid night in 2021 and 2022, and Sunday has led since 2023/
+    );
+  });
+
   it('treats The Shattered Throne as a dungeon, not a raid', () => {
     for (const hash of SHATTERED_THRONE_HASHES) {
       const a = act({
@@ -262,6 +319,59 @@ describe('story over time', () => {
     );
     expect(line!.text).toMatch(
       /Friday was your main raid night in 2021 and 2022, and Saturday has led since 2023/
+    );
+  });
+
+  it('raid-night sentence ignores early years with different leaders (real NY pattern)', () => {
+    // Real D2 leaders: Sat 2017, Sun 2018, Sat 2019, Tue 2020, Fri 2021–22, Sat since 2023.
+    const periods: Record<string, string> = {
+      '2017-sat': '2017-06-03T23:00:00Z',
+      '2018-sun': '2018-06-03T23:00:00Z',
+      '2019-sat': '2019-06-01T23:00:00Z',
+      '2020-tue': '2020-06-02T23:00:00Z',
+      '2021-fri': '2021-06-04T23:00:00Z',
+      '2022-fri': '2022-06-03T23:00:00Z',
+      '2023-sat': '2023-06-03T23:00:00Z',
+      '2024-sat': '2024-06-08T23:00:00Z',
+    };
+    const activities: TyraStoryActivity[] = [];
+    const d2Rosters: TyraStoryGameRoster[] = [];
+    let n = 0;
+    const add = (key: string, count: number) => {
+      const period = periods[key];
+      for (let i = 0; i < count; i++) {
+        const iid = `rn-${n++}`;
+        activities.push(
+          act({
+            instanceId: iid,
+            period,
+            game: 'D2',
+            seconds: 3600,
+            activityName: 'Last Wish',
+          })
+        );
+        d2Rosters.push(
+          roster({ instanceId: iid, period, partnerNames: ['KaiserHughes'] })
+        );
+      }
+    };
+    add('2017-sat', 20);
+    add('2018-sun', 20);
+    add('2019-sat', 20);
+    add('2020-tue', 20);
+    add('2021-fri', 40);
+    add('2022-fri', 40);
+    add('2023-sat', 40);
+    add('2024-sat', 40);
+    const line = buildStoryOverTime({
+      activities,
+      d2Rosters,
+      partners,
+      timeZone: 'America/New_York',
+      asOfYear: 2026,
+    });
+    expect(line!.text).toContain(
+      'Friday was your main raid night in 2021 and 2022, and Saturday has led since 2023.'
     );
   });
 
