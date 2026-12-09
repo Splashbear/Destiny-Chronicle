@@ -129,31 +129,54 @@ export function collectTyraStories(sources: TyraStorySources | null | undefined)
   return out;
 }
 
+export interface TyraStoryBuildControl {
+  /** Return true to abort remaining builders (panel closed / lookup changed). */
+  cancelled?: () => boolean;
+  yieldFn?: () => Promise<void>;
+}
+
 /**
- * Same as collectTyraStories but yields between builders so the panel can paint.
- * `yieldFn` defaults to a 0ms timeout (idle-friendly when the caller wraps it).
+ * Same as collectTyraStories but yields between (and inside heavy) builders so the
+ * panel can paint. Stops early when `cancelled()` is true — does not finish the work.
  */
 export async function collectTyraStoriesAsync(
   sources: TyraStorySources | null | undefined,
-  yieldFn: () => Promise<void> = () => new Promise(r => setTimeout(r, 0))
+  control:
+    | TyraStoryBuildControl
+    | (() => Promise<void>) = () => new Promise(r => setTimeout(r, 0))
 ): Promise<TyraStoryLine[]> {
   if (!sources || sources.pending) return [];
+  const yieldFn =
+    typeof control === 'function'
+      ? control
+      : control.yieldFn || (() => new Promise<void>(r => setTimeout(r, 0)));
+  const cancelled =
+    typeof control === 'function' ? () => false : control.cancelled || (() => false);
   const out: TyraStoryLine[] = [];
   for (const id of STORY_ORDER) {
+    if (cancelled()) return out;
     await yieldFn();
-    const line = buildTyraStory(id, sources);
+    if (cancelled()) return out;
+    let line: TyraStoryLine | null = null;
+    if (id === 'hours-went') {
+      line = await buildHoursWentAsync(sources, 'D2', yieldFn, cancelled);
+      if (!line && !cancelled()) {
+        line = await buildHoursWentAsync(sources, 'D1', yieldFn, cancelled);
+      }
+    } else {
+      line = buildTyraStory(id, sources);
+    }
     if (line) out.push(line);
   }
   return out;
 }
 
-/** Roster is solo only when explicitly marked solo (not empty names on a "with" row). */
+/** Roster is solo only when explicitly marked solo. */
 export function rosterIsSolo(roster: TyraStoryGameRoster | null | undefined): boolean {
   if (!roster) return false;
   if (roster.state === 'solo') return true;
-  if (roster.state === 'with' || roster.state === 'unknown') return false;
-  // Legacy fixtures without state: empty names meant solo.
-  return !roster.partnerNames?.length;
+  // Missing state + empty names → unknown (not solo). Explicit with/unknown → not solo.
+  return false;
 }
 
 /** Shared (non-solo) roster usable for raid-regulars time. */
@@ -161,6 +184,7 @@ export function rosterIsShared(roster: TyraStoryGameRoster | null | undefined): 
   if (!roster) return false;
   if (roster.state === 'solo' || roster.state === 'unknown') return false;
   if (roster.state === 'with') return true;
+  // Legacy missing state: only treat as shared when names are present.
   return !!roster.partnerNames?.length;
 }
 
@@ -353,9 +377,12 @@ export function buildHoursWent(
   if (!acts.length) return null;
 
   const byYear = new Map<number, Map<TimeStoryGroupId, number>>();
+  /** Earliest/latest month seen per year — filled in the same pass as group seconds. */
+  const yearMonthSpan = new Map<number, { min: number; max: number }>();
   for (const a of acts) {
-    const y = ymdInTimeZone(a.period, tz)?.year;
-    if (y == null) continue;
+    const ymd = ymdInTimeZone(a.period, tz);
+    if (!ymd) continue;
+    const y = ymd.year;
     const g = activityGroup(a);
     if (g === 'unknown') continue;
     let m = byYear.get(y);
@@ -364,15 +391,20 @@ export function buildHoursWent(
       byYear.set(y, m);
     }
     m.set(g, (m.get(g) || 0) + a.seconds);
+    let span = yearMonthSpan.get(y);
+    if (!span) {
+      yearMonthSpan.set(y, { min: ymd.month, max: ymd.month });
+    } else {
+      span.min = Math.min(span.min, ymd.month);
+      span.max = Math.max(span.max, ymd.month);
+    }
   }
 
   const fullYears = [...byYear.keys()]
     .filter(y => y < asOfYear)
     .sort((a, b) => a - b);
-  // Drop a partial first year if it has far less play than later years — treat only
-  // years that look complete: at least one activity in Jan and one in Nov/Dec, or
-  // simply every year except asOfYear when history starts mid-year with few days.
-  const complete = fullYears.filter(y => yearLooksFull(byYear.get(y)!, acts, y, tz));
+  // Same full-year rule as before (10+ month span), without re-scanning activities.
+  const complete = fullYears.filter(y => yearSpanLooksFull(yearMonthSpan.get(y)));
   if (complete.length < 2) return null;
 
   const yearLeaders: Array<{ year: number; group: TimeStoryGroupId }> = [];
@@ -415,23 +447,99 @@ export function buildHoursWent(
   };
 }
 
-function yearLooksFull(
-  _groupSecs: Map<TimeStoryGroupId, number>,
-  acts: TyraStoryActivity[],
-  year: number,
-  tz?: string
-): boolean {
-  let minMonth = 13;
-  let maxMonth = 0;
-  for (const a of acts) {
-    const ymd = ymdInTimeZone(a.period, tz);
-    if (!ymd || ymd.year !== year) continue;
-    minMonth = Math.min(minMonth, ymd.month);
-    maxMonth = Math.max(maxMonth, ymd.month);
-  }
+function yearSpanLooksFull(span: { min: number; max: number } | undefined): boolean {
+  if (!span) return false;
   // Full year: play spans at least Jan–Oct or Feb–Dec (10+ month span).
-  if (minMonth > 12) return false;
-  return maxMonth - minMonth >= 9;
+  return span.max - span.min >= 9;
+}
+
+/**
+ * Async hours-went: same output as buildHoursWent, yields every CHUNK activities
+ * so a 60k history cannot block the main thread for ~1.5 s.
+ */
+async function buildHoursWentAsync(
+  sources: TyraStorySources,
+  game: 'D1' | 'D2',
+  yieldFn: () => Promise<void>,
+  cancelled: () => boolean
+): Promise<TyraStoryLine | null> {
+  const tz = sources.timeZone || undefined;
+  const asOfYear = sources.asOfYear ?? new Date().getFullYear();
+  const all = sources.activities || [];
+  const byYear = new Map<number, Map<TimeStoryGroupId, number>>();
+  const yearMonthSpan = new Map<number, { min: number; max: number }>();
+  const CHUNK = 2500;
+  let sawAny = false;
+  for (let i = 0; i < all.length; i++) {
+    if (cancelled()) return null;
+    if (i > 0 && i % CHUNK === 0) await yieldFn();
+    const a = all[i];
+    if (a.game !== game || isSocialRow(a) || !a.period || !(a.seconds > 0)) continue;
+    const ymd = ymdInTimeZone(a.period, tz);
+    if (!ymd) continue;
+    const g = activityGroup(a);
+    if (g === 'unknown') continue;
+    sawAny = true;
+    let m = byYear.get(ymd.year);
+    if (!m) {
+      m = new Map();
+      byYear.set(ymd.year, m);
+    }
+    m.set(g, (m.get(g) || 0) + a.seconds);
+    let span = yearMonthSpan.get(ymd.year);
+    if (!span) {
+      yearMonthSpan.set(ymd.year, { min: ymd.month, max: ymd.month });
+    } else {
+      span.min = Math.min(span.min, ymd.month);
+      span.max = Math.max(span.max, ymd.month);
+    }
+  }
+  if (!sawAny) return null;
+  if (cancelled()) return null;
+
+  const fullYears = [...byYear.keys()]
+    .filter(y => y < asOfYear)
+    .sort((a, b) => a - b);
+  const complete = fullYears.filter(y => yearSpanLooksFull(yearMonthSpan.get(y)));
+  if (complete.length < 2) return null;
+
+  const yearLeaders: Array<{ year: number; group: TimeStoryGroupId }> = [];
+  for (const y of complete) {
+    const counts = [...(byYear.get(y) || new Map()).entries()].map(([name, n]) => ({
+      name,
+      n,
+    }));
+    const lead = clearLeader(counts, 1);
+    if (!lead) return null;
+    yearLeaders.push({ year: y, group: lead.name as TimeStoryGroupId });
+  }
+
+  const byGroup = new Map<TimeStoryGroupId, number[]>();
+  for (const yl of yearLeaders) {
+    const list = byGroup.get(yl.group) || [];
+    list.push(yl.year);
+    byGroup.set(yl.group, list);
+  }
+  if (byGroup.size !== 2) return null;
+
+  let odd: { year: number; group: TimeStoryGroupId } | null = null;
+  let usual: TimeStoryGroupId | null = null;
+  for (const [group, years] of byGroup) {
+    if (years.length === 1) {
+      if (odd) return null;
+      odd = { year: years[0], group };
+    } else {
+      usual = group;
+    }
+  }
+  if (!odd || !usual) return null;
+
+  const gameLabel = game === 'D1' ? 'Destiny 1' : 'Destiny 2';
+  return {
+    storyId: 'hours-went',
+    text: `In ${odd.year}, ${spokenGroup(odd.group)} were your biggest ${gameLabel} activity group. In every other full year, ${spokenGroup(usual)} led.`,
+    taps: [{ kind: 'time-story-year', year: odd.year, game }],
+  };
 }
 
 // ─── 3. Your rhythm ────────────────────────────────────────────────────────
@@ -667,7 +775,7 @@ export function buildSoloRaid(sources: TyraStorySources): TyraStoryLine | null {
     } else if (a.soloStatus === 'solo') {
       isSolo = true;
     } else {
-      continue; // unknown — do not guess
+      continue; // unknown / with / missing — do not guess
     }
     if (!isSolo) continue;
 

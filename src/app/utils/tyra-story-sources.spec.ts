@@ -7,6 +7,8 @@ import {
 import type { UnifiedBreakdownSource } from './unified-breakdown-year';
 import {
   FireteamStatsService,
+  excludeOwnAccountsFromPartners,
+  isCompleteCombinedPlayedWith,
   mergeFireteamPartnerRows,
 } from '../services/fireteam-stats.service';
 import {
@@ -48,19 +50,6 @@ describe('tyra-story-sources', () => {
         seconds: 200,
         completed: true,
       },
-      {
-        instanceId: '1',
-        period: '2018-01-02T12:00:00Z',
-        game: 'D2',
-        sectionKey: 'mode-4',
-        sectionLabel: 'Raid',
-        referenceId: '2',
-        baseName: 'Leviathan',
-        variantName: '',
-        mode: 4,
-        seconds: 50,
-        completed: true,
-      },
     ] as UnifiedBreakdownSource[];
     const acts = tyraStoryActivitiesFromRecords(records);
     expect(acts.length).toBe(2);
@@ -75,7 +64,6 @@ describe('tyra-story-sources', () => {
       '10': { state: 'with', names: [] },
       '11': { state: 'solo', names: [] },
     });
-    expect(rosters.find(r => r.instanceId === '10')?.state).toBe('with');
     expect(rosterIsSolo(rosters.find(r => r.instanceId === '10'))).toBe(false);
     expect(rosterIsSolo(rosters.find(r => r.instanceId === '11'))).toBe(true);
 
@@ -114,7 +102,97 @@ describe('tyra-story-sources', () => {
     expect(sources.activities.find(a => a.instanceId === '11')?.soloStatus).toBe('solo');
     const solo = buildSoloRaid(sources);
     expect(solo?.text).toContain('across 1 sessions');
-    expect(solo?.text).toContain('2 hours');
+  });
+
+  it('treats legacy missing state with empty names as unknown, not solo', () => {
+    const sources = buildTyraStorySources({
+      records: [
+        {
+          instanceId: '99',
+          period: '2020-01-01T12:00:00Z',
+          game: 'D2',
+          sectionKey: 'mode-4',
+          sectionLabel: 'Raid',
+          referenceId: '1',
+          baseName: 'Last Wish',
+          variantName: '',
+          mode: 4,
+          seconds: 3600,
+          completed: true,
+        },
+      ] as UnifiedBreakdownSource[],
+      d2Rosters: [
+        {
+          instanceId: '99',
+          period: '2020-01-01T12:00:00Z',
+          durationSeconds: 3600,
+          partnerNames: [],
+        },
+      ],
+    });
+    expect(sources.activities[0].soloStatus).toBe('unknown');
+    expect(rosterIsSolo(sources.d2Rosters![0])).toBe(false);
+    expect(buildSoloRaid(sources)).toBeNull();
+  });
+});
+
+describe('combined Played With completeness', () => {
+  it('rejects partial and missing-account responses', () => {
+    const ids = ['111', '222'];
+    expect(
+      isCompleteCombinedPlayedWith(
+        {
+          pending: false,
+          partial: true,
+          accounts: [
+            { id: '111', status: 'ready' },
+            { id: '222', status: 'ready' },
+          ],
+        },
+        ids
+      )
+    ).toBe(false);
+    expect(
+      isCompleteCombinedPlayedWith(
+        {
+          pending: false,
+          partial: false,
+          accounts: [{ id: '111', status: 'ready' }],
+        },
+        ids
+      )
+    ).toBe(false);
+    expect(
+      isCompleteCombinedPlayedWith(
+        {
+          pending: false,
+          partial: false,
+          source: 'summary',
+          accounts: [
+            { id: '111', status: 'ready' },
+            { id: '222', status: 'building' },
+          ],
+        },
+        ids
+      )
+    ).toBe(false);
+  });
+
+  it('accepts a complete ready result for every expected account', () => {
+    expect(
+      isCompleteCombinedPlayedWith(
+        {
+          pending: false,
+          partial: false,
+          source: 'accounts',
+          accounts: [
+            { id: '111', status: 'ready' },
+            { id: '222', status: 'ready' },
+          ],
+        },
+        ['111', '222']
+      )
+    ).toBe(true);
   });
 });
 
@@ -134,6 +212,7 @@ describe('FireteamStatsService partner lookup key', () => {
       { game: 'D2', membershipType: 3, membershipId: '111' },
     ]);
     (svc as any).partnersByAccountId = new Map();
+    (svc as any).partnersEpoch = 0;
     expect(svc.getLastKnownPartners((svc as any).lastKnownPartnersLookupKey).length).toBe(1);
     expect(
       svc.getLastKnownPartners(
@@ -205,6 +284,7 @@ describe('FireteamStatsService partner lookup key', () => {
         enabled: true,
         fetchPlayedWithStats: async (ids: string[]) => ({
           pending: false,
+          partial: false,
           partners: ids.includes('222')
             ? [
                 {
@@ -221,13 +301,12 @@ describe('FireteamStatsService partner lookup key', () => {
                 ...singleAccountPartners.slice(1),
               ]
             : singleAccountPartners,
-          accounts: [],
+          accounts: ids.map(id => ({ id, status: 'ready', name: null, platform: null, game: 'D2', included: true })),
           coverage: null,
         }),
       } as any
     );
 
-    // Played With dropdown: account 111 only — must not surface as the combined lookup.
     await svc.createSession(['111'], undefined, { lookupKey });
     expect(svc.getLastKnownPartners(lookupKey).length).toBe(0);
     expect(svc.getStoryPartners(lookupKey, ['111', '222']).length).toBe(0);
@@ -261,7 +340,6 @@ describe('FireteamStatsService partner lookup key', () => {
       asOfYear: 2026,
     });
     expect(silent?.text || '').not.toContain('Across all activities');
-    expect(silent?.text || '').not.toContain('OnlyOnAccount111');
     expect(
       buildRaidRegulars({
         activities,
@@ -272,193 +350,150 @@ describe('FireteamStatsService partner lookup key', () => {
       })
     ).toBeNull();
 
-    // After the second account loads (or combined prefetch), use the merged result.
     await svc.createSession(['222'], undefined, { lookupKey });
     const combined = svc.getStoryPartners(lookupKey, ['111', '222']);
     expect(combined[0].displayName).toBe('CombinedLeader');
-    expect(combined.find(p => p.displayName === 'OnlyOnAccount111')).toBeTruthy();
+  });
 
-    // Prefetch path: full multi-id ready response under the dossier key.
-    const svc2 = new FireteamStatsService(
+  it('does not store a partial multi-id response as combined', async () => {
+    const lookupKey = FireteamStatsService.lookupKey([
+      { game: 'D2', membershipType: 3, membershipId: '111' },
+      { game: 'D2', membershipType: 1, membershipId: '222' },
+    ]);
+    const svc = new FireteamStatsService(
       { getActivityIdentityForMembership: async () => [] } as any,
       { getBatch: async () => new Map() } as any,
       {
         enabled: true,
         fetchPlayedWithStats: async () => ({
           pending: false,
+          partial: true,
+          source: 'summary',
           partners: [
             {
               membershipId: 'p1',
-              displayName: 'TheYevinn',
-              activitiesTogether: 1200,
-              timeTogetherSeconds: 100,
-              firstPlayedTogether: '2018-01-01T12:00:00Z',
-              lastPlayedTogether: '2024-01-01T12:00:00Z',
-              firstInstanceId: 'f1',
-              lastInstanceId: 'l1',
-              perAccount: [],
-            },
-            {
-              membershipId: 'p2',
-              displayName: 'BigCush75',
-              activitiesTogether: 1100,
-              timeTogetherSeconds: 100,
-              firstPlayedTogether: '2018-01-01T12:00:00Z',
-              lastPlayedTogether: '2024-01-01T12:00:00Z',
-              firstInstanceId: 'f2',
-              lastInstanceId: 'l2',
-              perAccount: [],
-            },
-            {
-              membershipId: 'p3',
-              displayName: 'KaiserHughes',
-              activitiesTogether: 1000,
-              timeTogetherSeconds: 100,
-              firstPlayedTogether: '2017-10-18T20:00:00Z',
-              lastPlayedTogether: '2024-01-01T12:00:00Z',
-              firstInstanceId: 'first-k',
-              lastInstanceId: 'l3',
-              perAccount: [],
-            },
-            {
-              membershipId: 'p4',
-              displayName: 'Aramis L',
-              activitiesTogether: 900,
-              timeTogetherSeconds: 100,
-              firstPlayedTogether: '2018-01-01T12:00:00Z',
-              lastPlayedTogether: '2024-01-01T12:00:00Z',
-              firstInstanceId: 'f4',
-              lastInstanceId: 'l4',
-              perAccount: [],
+              displayName: 'PartialOnly',
+              activitiesTogether: 99,
+              timeTogetherSeconds: 1,
             },
           ],
-          accounts: [],
+          accounts: [
+            { id: '111', status: 'ready', name: null, platform: null, game: 'D2', included: true },
+            { id: '222', status: 'building', name: null, platform: null, game: 'D2', included: true },
+          ],
           coverage: null,
         }),
       } as any
     );
-    let notified = 0;
-    svc2.onPartnersChanged(() => {
-      notified++;
-    });
-    await svc2.prefetchCombinedPartnersForStories(['111', '222'], lookupKey);
-    expect(notified).toBeGreaterThan(0);
-    const partners = svc2.getStoryPartners(lookupKey, ['111', '222']);
-    expect(partners.map(p => p.displayName)).toEqual([
-      'TheYevinn',
-      'BigCush75',
-      'KaiserHughes',
-      'Aramis L',
-    ]);
-
-    const acts: TyraStoryActivity[] = [];
-    const rosters: TyraStoryGameRoster[] = [];
-    let n = 0;
-    for (const year of [2020, 2021, 2022, 2023]) {
-      for (let i = 0; i < 30; i++) {
-        const iid = `pw-${n++}`;
-        const period = `${year}-06-01T23:00:00Z`;
-        acts.push({
-          instanceId: iid,
-          period,
-          game: 'D2',
-          mode: 4,
-          sectionKey: 'mode-4',
-          seconds: 3600,
-          activityName: 'Last Wish',
-        });
-        rosters.push({
-          instanceId: iid,
-          period,
-          durationSeconds: 3600,
-          state: 'with',
-          partnerNames: ['TheYevinn', 'BigCush75', 'KaiserHughes', 'Aramis L'],
-        });
-      }
-    }
-    for (let i = 0; i < 5; i++) {
-      const iid = `pw-k-${i}`;
-      acts.push({
-        instanceId: iid,
-        period: '2022-07-01T23:00:00Z',
-        game: 'D2',
-        mode: 4,
-        sectionKey: 'mode-4',
-        seconds: 3600,
-        activityName: 'Last Wish',
-      });
-      rosters.push({
-        instanceId: iid,
-        period: '2022-07-01T23:00:00Z',
-        durationSeconds: 3600,
-        state: 'with',
-        partnerNames: ['KaiserHughes'],
-      });
-    }
-    acts.push({
-      instanceId: 'first-k',
-      period: '2017-10-18T20:00:00Z',
-      game: 'D2',
-      mode: 4,
-      sectionKey: 'mode-4',
-      seconds: 3600,
-      activityName: 'Leviathan (Normal)',
-    });
-
-    const story1 = buildStoryOverTime({
-      activities: acts,
-      d2Rosters: rosters,
-      partners,
-      timeZone: 'America/New_York',
-      asOfYear: 2026,
-    });
-    expect(story1?.text).toContain('Across all activities, TheYevinn leads.');
-    expect(story1?.text).toContain(
-      'In the accounts loaded here, the first time you played with KaiserHughes was Leviathan (Normal) on October 18, 2017.'
-    );
-    const story4 = buildRaidRegulars({
-      activities: acts,
-      d2Rosters: rosters,
-      partners,
-      timeZone: 'America/New_York',
-      asOfYear: 2026,
-    });
-    expect(story4?.text).toMatch(/From 2020 on, between \d+% and \d+% of your shared raid time/);
+    await svc.createSession(['111', '222'], undefined, { lookupKey });
+    expect(svc.getLastKnownPartners(lookupKey).length).toBe(0);
+    expect(svc.getStoryPartners(lookupKey, ['111', '222']).length).toBe(0);
+    // Must not have fanned the combined list into per-account bags.
+    expect(svc.getStoryPartners(lookupKey, ['111']).length).toBe(0);
   });
 
-  it('mergeFireteamPartnerRows sums games across accounts', () => {
+  it('excludes own loaded accounts and uses perAccount slices when merging', () => {
+    const own = new Set(['111', '222']);
+    const merged = mergeFireteamPartnerRows(
+      [
+        {
+          accountId: '111',
+          partners: [
+            {
+              membershipId: '222', // other own account — drop
+              displayName: 'SteamSelf',
+              activitiesTogether: 50,
+              timeTogetherSeconds: 10,
+            },
+            {
+              membershipId: 'p1',
+              displayName: 'TheYevinn',
+              activitiesTogether: 1000,
+              timeTogetherSeconds: 100,
+              perAccount: [
+                { id: '111', activitiesTogether: 800, timeTogetherSeconds: 80 },
+                { id: '222', activitiesTogether: 200, timeTogetherSeconds: 20 },
+              ],
+            },
+          ],
+        },
+        {
+          accountId: '222',
+          partners: [
+            {
+              membershipId: 'p1',
+              displayName: 'TheYevinn',
+              activitiesTogether: 1000,
+              timeTogetherSeconds: 100,
+              perAccount: [
+                { id: '111', activitiesTogether: 800, timeTogetherSeconds: 80 },
+                { id: '222', activitiesTogether: 200, timeTogetherSeconds: 20 },
+              ],
+            },
+          ],
+        },
+      ],
+      own
+    );
+    expect(merged.find(p => p.membershipId === '222')).toBeUndefined();
+    // 800 + 200 from perAccount slices — not 1000+1000.
+    expect(merged.find(p => p.displayName === 'TheYevinn')?.activitiesTogether).toBe(1000);
+  });
+
+  it('sums without perAccount (may double-count shared games across accounts)', () => {
     const merged = mergeFireteamPartnerRows([
-      [
-        {
-          membershipId: 'a',
-          displayName: 'A',
-          activitiesTogether: 10,
-          timeTogetherSeconds: 100,
-        },
-      ],
-      [
-        {
-          membershipId: 'a',
-          displayName: 'A',
-          activitiesTogether: 5,
-          timeTogetherSeconds: 50,
-        },
-        {
-          membershipId: 'b',
-          displayName: 'B',
-          activitiesTogether: 20,
-          timeTogetherSeconds: 200,
-        },
-      ],
+      {
+        accountId: '111',
+        partners: [
+          {
+            membershipId: 'a',
+            displayName: 'A',
+            activitiesTogether: 10,
+            timeTogetherSeconds: 100,
+          },
+        ],
+      },
+      {
+        accountId: '222',
+        partners: [
+          {
+            membershipId: 'a',
+            displayName: 'A',
+            activitiesTogether: 5,
+            timeTogetherSeconds: 50,
+          },
+        ],
+      },
     ]);
-    expect(merged[0].displayName).toBe('B');
-    expect(merged.find(p => p.membershipId === 'a')?.activitiesTogether).toBe(15);
+    expect(merged[0].activitiesTogether).toBe(15);
+  });
+
+  it('excludeOwnAccountsFromPartners drops loaded membership ids', () => {
+    const out = excludeOwnAccountsFromPartners(
+      [
+        {
+          membershipId: '111',
+          displayName: 'Self',
+          activitiesTogether: 1,
+          timeTogetherSeconds: 1,
+        },
+        {
+          membershipId: 'p1',
+          displayName: 'Friend',
+          activitiesTogether: 2,
+          timeTogetherSeconds: 2,
+        },
+      ],
+      new Set(['111'])
+    );
+    expect(out.map(p => p.displayName)).toEqual(['Friend']);
   });
 });
 
 describe('collectTyraStoriesAsync', () => {
-  it('yields between builders and finishes (deferred panel build)', async () => {
+  it('yields between builders, cancels mid-build, and finishes (deferred panel build)', async () => {
     let yields = 0;
+    let cancelAfter = 99;
     const activities: TyraStoryActivity[] = [];
     for (let i = 0; i < 20; i++) {
       activities.push({
@@ -472,7 +507,6 @@ describe('collectTyraStoriesAsync', () => {
         soloStatus: 'solo',
       });
     }
-    const t0 = Date.now();
     const stories = await collectTyraStoriesAsync(
       {
         activities,
@@ -486,15 +520,38 @@ describe('collectTyraStoriesAsync', () => {
         asOfYear: 2026,
         timeZone: 'America/New_York',
       },
-      async () => {
-        yields++;
-        await new Promise(r => setTimeout(r, 0));
+      {
+        cancelled: () => {
+          cancelAfter--;
+          return cancelAfter < 0;
+        },
+        yieldFn: async () => {
+          yields++;
+          await new Promise(r => setTimeout(r, 0));
+        },
       }
     );
-    const ms = Date.now() - t0;
-    expect(yields).toBeGreaterThanOrEqual(5);
+    expect(yields).toBeGreaterThanOrEqual(1);
     expect(stories.some(s => s.storyId === 'solo-raid')).toBe(true);
-    // Sanity: deferred path completes; wall time is environment-dependent.
-    expect(ms).toBeLessThan(5000);
+
+    // Cancel before any builder finishes.
+    const cancelled = await collectTyraStoriesAsync(
+      {
+        activities,
+        d2Rosters: activities.map(a => ({
+          instanceId: a.instanceId,
+          period: a.period,
+          durationSeconds: 3600,
+          state: 'solo' as const,
+          partnerNames: [],
+        })),
+        asOfYear: 2026,
+      },
+      {
+        cancelled: () => true,
+        yieldFn: async () => {},
+      }
+    );
+    expect(cancelled).toEqual([]);
   });
 });

@@ -316,10 +316,11 @@ export class TyraNarratorService {
     const gen = ++this.storyRebuildGeneration;
     this.storiesBuilding.set(true);
     try {
-      const stories = await collectTyraStoriesAsync(ctx.stories || null, () =>
-        idleYield()
-      );
-      if (gen !== this.storyRebuildGeneration) return; // stale
+      const stories = await collectTyraStoriesAsync(ctx.stories || null, {
+        cancelled: () => gen !== this.storyRebuildGeneration,
+        yieldFn: () => idleYield(),
+      });
+      if (gen !== this.storyRebuildGeneration) return; // stale — stop, do not apply
       if (!this.panelOpen() || !this.enabled()) return;
       this.storiesContextKey = key;
       this.storiesBuiltForKey = true;

@@ -109,7 +109,8 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
   @Output() partnersReady = new EventEmitter<void>();
   selectedId = '';
   private accountKeysKey = '';
-  private partnersReadyEmittedFor = '';
+  /** Last FireteamStats partnersEpoch we emitted for — skip polls with unchanged data. */
+  private lastEmittedPartnersEpoch = -1;
 
   session: FireteamStatsSession | null = null;
   coverage: FireteamCoverage | null = null;
@@ -371,9 +372,9 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
       return;
     }
 
-    // Per-account session finished — refresh Tyra notes + prefetch combined partners (no wait on pending).
+    // Per-account session finished — refresh Tyra notes only when partner data changed.
     if (token === this.reloadToken) {
-      void this.afterPartnersSaved(token);
+      this.emitPartnersReadyIfChanged();
     }
 
     if (session.fromApi) {
@@ -414,23 +415,13 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * Emit partnersReady once per account load, then optionally prefetch the combined
-   * multi-account list for Tyra (read-only; ignore pending builds).
+   * Emit partnersReady only when stored partner data for stories actually changed.
+   * Does not call /played-with/stats for other accounts (that can queue server builds).
    */
-  private async afterPartnersSaved(token: number): Promise<void> {
-    const emitKey = `${this.partnerLookupKey}|${this.selectedId}`;
-    if (this.partnersReadyEmittedFor !== emitKey) {
-      this.partnersReadyEmittedFor = emitKey;
-      this.partnersReady.emit();
-    }
-    const allIds = (this.accounts || []).map(a => a.id).filter(Boolean);
-    if (allIds.length < 2 || !this.partnerLookupKey) return;
-    await this.fireteamStats.prefetchCombinedPartnersForStories(
-      allIds,
-      this.partnerLookupKey
-    );
-    if (token !== this.reloadToken) return;
-    // Combined list may now be ready — one more notes refresh (idempotent for Tyra).
+  private emitPartnersReadyIfChanged(): void {
+    const epoch = this.fireteamStats.getPartnersEpoch();
+    if (epoch === this.lastEmittedPartnersEpoch) return;
+    this.lastEmittedPartnersEpoch = epoch;
     this.partnersReady.emit();
   }
 

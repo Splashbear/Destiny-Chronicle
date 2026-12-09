@@ -107,7 +107,8 @@ export function buildTyraStorySources(input: {
     if (r.state === 'solo') a.soloStatus = 'solo';
     else if (r.state === 'with') a.soloStatus = 'with';
     else if (r.state === 'unknown') a.soloStatus = 'unknown';
-    else a.soloStatus = r.partnerNames.length === 0 ? 'solo' : 'with';
+    // Missing state + empty names → unknown (never solo). Names present → with.
+    else a.soloStatus = r.partnerNames.length === 0 ? 'unknown' : 'with';
   }
   return {
     pending: !!input.pending,

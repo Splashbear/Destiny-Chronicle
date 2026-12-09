@@ -330,6 +330,7 @@ describe('selectTyraPanelNotes — insights batch 1', () => {
             durationSeconds: 7200,
             period: '2020-01-01T12:00:00Z',
             partnerNames: [],
+            state: 'solo',
           },
         ],
       },
