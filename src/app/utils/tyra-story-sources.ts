@@ -1,0 +1,94 @@
+/**
+ * Build lean Tyra story inputs from already-loaded Time Story / Played With data.
+ * No Bungie calls. No archive gap-fill. No game-report rescan beyond using cached rows.
+ */
+
+import type { UnifiedBreakdownSource } from './unified-breakdown-year';
+import type { PlayedWithInstanceRoster } from '../core/data/archive-api.service';
+import {
+  isRaidActivity,
+  type TyraStoryActivity,
+  type TyraStoryGameRoster,
+  type TyraStoryPartner,
+  type TyraStorySources,
+} from './tyra-stories';
+
+/** Map Time Story unified records to story activities (instance already unique per walk). */
+export function tyraStoryActivitiesFromRecords(
+  records: UnifiedBreakdownSource[] | null | undefined
+): TyraStoryActivity[] {
+  const out: TyraStoryActivity[] = [];
+  const seen = new Set<string>();
+  for (const row of records || []) {
+    const instanceId = row.instanceId != null ? String(row.instanceId) : '';
+    if (!instanceId || seen.has(instanceId)) continue;
+    if (!row.period || (row.game !== 'D1' && row.game !== 'D2')) continue;
+    seen.add(instanceId);
+    out.push({
+      instanceId,
+      period: row.period,
+      game: row.game,
+      mode: row.mode,
+      referenceId: row.referenceId,
+      sectionKey: row.sectionKey,
+      seconds: Number(row.seconds) || 0,
+      activityName: row.baseName || row.variantName || null,
+    });
+  }
+  return out;
+}
+
+/** D2 raid instance ids from story activities (Shattered Throne excluded by isRaidActivity). */
+export function tyraStoryRaidInstanceIds(activities: TyraStoryActivity[]): string[] {
+  return activities.filter(a => a.game === 'D2' && isRaidActivity(a)).map(a => a.instanceId);
+}
+
+/** Map /played-with/rosters payload into story roster rows. */
+export function tyraStoryRostersFromApi(
+  rosters: Record<string, PlayedWithInstanceRoster> | null | undefined
+): TyraStoryGameRoster[] {
+  const out: TyraStoryGameRoster[] = [];
+  for (const [instanceId, row] of Object.entries(rosters || {})) {
+    if (!row || row.state === 'unknown') continue;
+    out.push({
+      instanceId: String(instanceId),
+      durationSeconds: 0, // roster API has no duration; story uses activity seconds
+      period: '',
+      partnerNames:
+        row.state === 'solo'
+          ? []
+          : (row.names || []).map(n => String(n.displayName || '').trim()).filter(Boolean),
+    });
+  }
+  return out;
+}
+
+export function buildTyraStorySources(input: {
+  pending?: boolean;
+  timeZone?: string | null;
+  asOfYear?: number;
+  records?: UnifiedBreakdownSource[] | null;
+  partners?: TyraStoryPartner[] | null;
+  d2Rosters?: TyraStoryGameRoster[] | null;
+}): TyraStorySources {
+  const activities = tyraStoryActivitiesFromRecords(input.records);
+  // Fill roster periods/durations from matching activities when the roster API omits them.
+  const byIid = new Map(activities.map(a => [a.instanceId, a]));
+  const d2Rosters = (input.d2Rosters || []).map(r => {
+    const a = byIid.get(r.instanceId);
+    return {
+      ...r,
+      period: r.period || a?.period || '',
+      durationSeconds:
+        r.durationSeconds > 0 ? r.durationSeconds : a?.seconds || 0,
+    };
+  });
+  return {
+    pending: !!input.pending,
+    timeZone: input.timeZone || null,
+    asOfYear: input.asOfYear,
+    activities,
+    partners: input.partners || null,
+    d2Rosters,
+  };
+}

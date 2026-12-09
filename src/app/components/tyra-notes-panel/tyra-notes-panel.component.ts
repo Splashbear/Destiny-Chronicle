@@ -65,7 +65,20 @@ import { TyraLineComponent } from '../tyra-line/tyra-line.component';
                           (activated)="tyra.activateInsightTap(note.tap)"
                           size="body"></dc-tyra-line>
           </li>
+          <li *ngIf="tyra.panelStory() as story" class="dc-tyra-notes__story">
+            <dc-tyra-line [text]="story.text"
+                          [iconUrl]="tyra.iconUrl()"
+                          [tappable]="!!story.taps?.length"
+                          (activated)="tyra.activateInsightTap(story.taps?.[0])"
+                          size="body"></dc-tyra-line>
+          </li>
         </ul>
+        <button type="button"
+                class="dc-tyra-notes__tell"
+                *ngIf="tyra.enabled()"
+                (click)="onTellMeSomething()">
+          {{ tyra.tellMeSomethingLabel() }}
+        </button>
         <button type="button"
                 class="dc-tyra-notes__yir-teaser"
                 *ngIf="tyra.yearInReviewTeaser() as yir"
@@ -182,6 +195,33 @@ import { TyraLineComponent } from '../tyra-line/tyra-line.component';
     .dc-tyra-notes__list li {
       margin: 0;
     }
+    .dc-tyra-notes__story {
+      margin-top: 0.25rem;
+    }
+    .dc-tyra-notes__story .dc-tyra-line__text,
+    .dc-tyra-notes__list .dc-tyra-line__text {
+      font-size: 16px;
+      text-align: left;
+    }
+    .dc-tyra-notes__tell {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 0.85rem;
+      padding: 0.65rem 0.75rem;
+      min-height: 44px;
+      width: 100%;
+      border: 1px solid rgba(201, 162, 39, 0.45);
+      border-radius: 8px;
+      background: transparent;
+      color: #e4c04a;
+      font: 600 0.92rem/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      cursor: pointer;
+    }
+    .dc-tyra-notes__tell:hover {
+      border-color: rgba(201, 162, 39, 0.7);
+      background: rgba(201, 162, 39, 0.08);
+    }
     .dc-tyra-notes__yir-teaser {
       display: flex;
       align-items: center;
@@ -286,6 +326,15 @@ export class TyraNotesPanelComponent implements AfterViewInit, OnDestroy {
     this.statusTimer = setTimeout(() => {
       this.statusText = '';
     }, 1600);
+  }
+
+  onTellMeSomething(): void {
+    const line = this.tyra.tellMeSomething();
+    this.statusText = line?.text ? 'Noted.' : '';
+    if (this.statusTimer) clearTimeout(this.statusTimer);
+    this.statusTimer = setTimeout(() => {
+      this.statusText = '';
+    }, 1200);
   }
 
   openYearInReview(year: number): void {

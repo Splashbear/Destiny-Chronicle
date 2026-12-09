@@ -1,6 +1,7 @@
 import {
   selectTodayGreetingId,
   selectTellMeSomething,
+  selectTyraPanelStory,
   selectTyraInlineLine,
   selectTyraPanelNotes,
   TyraDossierNotesContext,
@@ -301,6 +302,50 @@ describe('selectTyraPanelNotes — insights batch 1', () => {
       })
     );
     expect(line.id).toBe(33);
+  });
+
+  it('panel story stays below the short line and Tell me something advances stories after insights', () => {
+    const storiesCtx = base({
+      tab: 'titles',
+      titles: { owned: 3 },
+      insights: { pending: false },
+      stories: {
+        pending: false,
+        asOfYear: 2026,
+        activities: [
+          {
+            instanceId: 'solo-1',
+            period: '2020-01-01T12:00:00Z',
+            game: 'D2',
+            mode: 4,
+            sectionKey: 'mode-4',
+            seconds: 7200,
+            activityName: 'Last Wish',
+          },
+        ],
+        d2Rosters: [
+          {
+            instanceId: 'solo-1',
+            durationSeconds: 7200,
+            period: '2020-01-01T12:00:00Z',
+            partnerNames: [],
+          },
+        ],
+      },
+    });
+    const first = selectTyraPanelStory(storiesCtx, 0);
+    expect(first?.storyId).toBe('story-over-time');
+    expect(first?.text).toContain('weeks of Destiny 2');
+    try {
+      localStorage.setItem('dc-tyra-seen-facts', JSON.stringify(['x']));
+    } catch {
+      /* ignore */
+    }
+    // With an empty insight pool, Tell me something moves to the next story.
+    const told = selectTellMeSomething(storiesCtx, { storyIndex: 0 });
+    expect(told.story?.storyId).toBe('solo-raid');
+    expect(told.story?.text).toContain('solo in Last Wish');
+    expect(told.nextStoryIndex).toBe(1);
   });
 
   it('is deterministic for the same seed when seen-facts are cleared', () => {

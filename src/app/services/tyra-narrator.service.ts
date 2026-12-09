@@ -1,14 +1,18 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { DestinyManifestService } from './destiny-manifest.service';
 import {
+  selectTellMeSomething,
   selectTyraInlineLine,
   selectTyraPanelNotes,
+  selectTyraPanelStory,
   selectYearInReviewForPanel,
   TyraDossierNotesContext,
   TyraNoteLine,
 } from '../utils/tyra-dossier-notes';
 import type { TyraInsightTap } from '../utils/tyra-insights';
+import type { TyraStoryLine } from '../utils/tyra-stories';
 import type { TyraYearInReviewTeaser } from '../utils/tyra-year-review';
+import { fillTyraTemplate, tyraLineById } from '../data/tyra-lines';
 
 
 const STORAGE_KEY = 'dc-tyra-narrator';
@@ -36,6 +40,8 @@ export class TyraNarratorService {
   readonly iconUrl = signal<string | null>(null);
   /** Latest dossier snapshot for note selection (no identifiers for analytics). */
   readonly notesContext = signal<TyraDossierNotesContext | null>(null);
+  /** Which qualifying longer story the panel is showing (advances via Tell me something). */
+  readonly storyIndex = signal(0);
 
   private readonly manifest = inject(DestinyManifestService);
   /** True after a definitive lookup (icon found or confirmed missing). */
@@ -117,6 +123,37 @@ export class TyraNarratorService {
       ];
     }
     return selectTyraPanelNotes(this.notesContext());
+  }
+
+  /** Longer story below the short insight line; null when hidden or silent. */
+  panelStory(): TyraStoryLine | null {
+    if (!this.enabled()) return null;
+    return selectTyraPanelStory(this.notesContext(), this.storyIndex());
+  }
+
+  tellMeSomethingLabel(): string {
+    const def = tyraLineById(26);
+    return def ? fillTyraTemplate(def.template, {}) : 'Tell me something';
+  }
+
+  /**
+   * Advance unused short insights, then the next qualifying longer story.
+   * Returns the spoken line (also bumps storyIndex when a story is chosen).
+   */
+  tellMeSomething(): TyraNoteLine {
+    if (!this.enabled()) {
+      return {
+        id: 34,
+        text: 'Notes are hidden. Flip the switch when you want me to speak.',
+      };
+    }
+    const result = selectTellMeSomething(this.notesContext(), {
+      storyIndex: this.storyIndex(),
+    });
+    if (result.nextStoryIndex != null) {
+      this.storyIndex.set(result.nextStoryIndex);
+    }
+    return result;
   }
 
   /** Short Year in Review teaser for the notes panel (opens the dossier page). */

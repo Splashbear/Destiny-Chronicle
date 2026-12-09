@@ -49,6 +49,8 @@ export function resetSessionForPrimarySelect(c: any): void {
   c.tyraMedalsLean = null;
   c.tyraInsightDayRollup = null;
   c.tyraInsightPending = false;
+  c.tyraStoryRecords = null;
+  c.tyraStoryRosters = null;
   c.breakdownActiveDurationIncomplete = false;
   c.syncActivityStore();
   c.guardianFirsts = [];

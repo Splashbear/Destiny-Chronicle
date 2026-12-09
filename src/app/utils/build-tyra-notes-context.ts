@@ -12,6 +12,8 @@ import type { TimeStoryEraItem } from './time-story-eras';
 import type { TimeStoryYearBar } from './time-story-by-year';
 import type { TyraDayRollup } from './tyra-day-rollup';
 import { isTyraInsightSnapshotReady } from './tyra-insight-snapshot';
+import { buildTyraStorySources } from './tyra-story-sources';
+import type { UnifiedBreakdownSource } from './unified-breakdown-year';
 
 /** Minimal host surface for building Tyra dossier notes (pure; no Angular). */
 export interface TyraNotesContextHost {
@@ -73,8 +75,19 @@ export interface TyraNotesContextHost {
     displayName: string;
     activitiesTogether: number;
     firstPlayedTogether?: string | null;
+    firstInstanceId?: string | null;
+    firstActivityName?: string | null;
     timeTogetherSeconds?: number;
   }>;
+  /** Unified Time Story records for longer stories. */
+  tyraStoryRecords?: UnifiedBreakdownSource[] | null;
+  /** D2 raid rosters already fetched for stories. */
+  tyraStoryRosters?: Array<{
+    instanceId: string;
+    durationSeconds: number;
+    period: string;
+    partnerNames: string[];
+  }> | null;
   /** Lean Firsts snapshot (already-loaded raids/dungeons only). */
   getTyraFirstsLean?: () => TyraFirstsLeanRow[] | null;
   /** Heatmap season columns when settled. */
@@ -190,6 +203,40 @@ export function buildTyraNotesContext(
       host.tyraMedalsLean && host.tyraMedalsLean.length ? host.tyraMedalsLean : null,
   };
 
+  const timeZone =
+    typeof Intl !== 'undefined'
+      ? Intl.DateTimeFormat().resolvedOptions().timeZone
+      : undefined;
+  const asOfYear = new Date().getFullYear();
+  const storyPartners = (partners || []).map(p => ({
+    displayName: p.displayName,
+    activitiesTogether: p.activitiesTogether,
+    firstPlayedTogether: p.firstPlayedTogether,
+    firstInstanceId: (p as any).firstInstanceId || null,
+    firstActivityName: (p as any).firstActivityName || null,
+  }));
+  // Fill first activity name from story records when we have firstInstanceId.
+  if (host.tyraStoryRecords?.length) {
+    const byIid = new Map(
+      host.tyraStoryRecords
+        .filter(r => r.instanceId)
+        .map(r => [String(r.instanceId), r.baseName || r.variantName || ''])
+    );
+    for (const p of storyPartners) {
+      if (!p.firstActivityName && p.firstInstanceId) {
+        p.firstActivityName = byIid.get(String(p.firstInstanceId)) || null;
+      }
+    }
+  }
+  const stories = buildTyraStorySources({
+    pending: !!host.tyraInsightPending || (careerPending && !hasInsightSnapshot),
+    timeZone,
+    asOfYear,
+    records: host.tyraStoryRecords || null,
+    partners: storyPartners,
+    d2Rosters: host.tyraStoryRosters || null,
+  });
+
   const ctx: TyraDossierNotesContext = {
     tab: notesTab,
     name,
@@ -199,6 +246,7 @@ export function buildTyraNotesContext(
     statsPending: careerPending,
     localHour,
     insights,
+    stories,
   };
 
   if (notesTab === 'activities') {

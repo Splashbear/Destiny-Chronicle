@@ -3,6 +3,14 @@
 > **Grokbot / handoff read this section first.**
 > Bot owns `~/agent-tools/cursor-handoff/BOT_DECISIONS.md` (Cursor does not overwrite it).
 
+## Progress (2026-12-09) — Tyra longer stories (review only)
+
+### Website
+- **Open:** PR for five longer Tyra stories in the notes panel (TYRA_STORIES_BUILD_SPEC). Extends the existing insight engine; no AI. One short line per tab and the Today caption are unchanged. Stories appear below that line, one at a time, in spec order. "Tell me something" walks short insights first, then advances stories. Honors `dc-tyra-narrator`.
+- **Data:** same Time Story unified records the dossier already loads, plus archive `/played-with/rosters` for D2 raid instances and in-memory Played With partners. No Bungie calls, gap-fill, or PGCR rescans on panel open. Prefetch runs during the existing Active-time / unified-view settle. Viewer time zone, Monday-start weeks, D1/D2 separate, social excluded, instance once, Shattered Throne = dungeon.
+- **Stories:** (1) story over time — raids together not clears; (2) hours by calendar year only; (3) rhythm with "by time played"; (4) top four all-activity partners' share of shared raid time; (5) solo raid hours/sessions only. Silent under LEADER_RATIO 1.25. No solo dungeon attempt lines. No per-raid partner breakdown.
+- **Do not merge / deploy** until Splashbear reviews.
+
 ## Progress (2026-12-07) — Anniversary "cleared alone" + chip DOM stability (review only)
 
 ### Website

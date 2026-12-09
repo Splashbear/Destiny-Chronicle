@@ -12,6 +12,11 @@ import {
   selectYearInReviewTeaser,
   type TyraYearInReviewTeaser,
 } from './tyra-year-review';
+import {
+  collectTyraStories,
+  type TyraStoryLine,
+  type TyraStorySources,
+} from './tyra-stories';
 
 export type TyraNotesTab =
   | 'activities'
@@ -73,6 +78,8 @@ export interface TyraDossierNotesContext {
   };
   /** Cached Time Story / day-rollup insight sources (no network). */
   insights?: TyraInsightSources | null;
+  /** Longer stories for the notes panel (below the one short line). */
+  stories?: TyraStorySources | null;
   /** Year in Review card for the open notes panel (not inline). */
   yearInReview?: TyraYearInReviewTeaser | null;
 }
@@ -155,10 +162,13 @@ export function selectTodayGreetingId(localHour: number): 5 | 36 | 6 {
 }
 
 /**
- * “Tell me something” — walk unused pool rare→uncommon→common.
- * Empty pool → line 33. Never refills with a restatement.
+ * “Tell me something” — walk unused short insights rare→uncommon→common,
+ * then qualifying longer stories in spec order. Empty pool → line 33.
  */
-export function selectTellMeSomething(ctx: TyraDossierNotesContext | null | undefined): TyraNoteLine {
+export function selectTellMeSomething(
+  ctx: TyraDossierNotesContext | null | undefined,
+  opts?: { storyIndex?: number }
+): TyraNoteLine & { story?: TyraStoryLine | null; nextStoryIndex?: number } {
   if (!ctx || ctx.statsPending) {
     return filled(ASSEMBLING, {}) || filled(NO_VIEW, {})!;
   }
@@ -171,16 +181,43 @@ export function selectTellMeSomething(ctx: TyraDossierNotesContext | null | unde
     max: 1,
     preferDateTied: ctx.tab === 'activities',
   });
-  if (!picked.length) {
+  if (picked.length) {
+    rememberTyraSeenFactIds(picked.map(p => p.factId));
+    return {
+      id: picked[0].lineId,
+      text: picked[0].text,
+      factId: picked[0].factId,
+      tap: picked[0].tap || null,
+    };
+  }
+  // Short insights exhausted — move to the next qualifying story.
+  const stories = collectTyraStories(ctx.stories || null);
+  if (!stories.length) {
     return filled(NO_VIEW, {})!;
   }
-  rememberTyraSeenFactIds(picked.map(p => p.factId));
+  const cur = opts?.storyIndex ?? 0;
+  const next = (((cur + 1) % stories.length) + stories.length) % stories.length;
+  const story = stories[next];
   return {
-    id: picked[0].lineId,
-    text: picked[0].text,
-    factId: picked[0].factId,
-    tap: picked[0].tap || null,
+    id: 26,
+    text: story.text,
+    factId: `story:${story.storyId}`,
+    tap: story.taps?.[0] || null,
+    story,
+    nextStoryIndex: next,
   };
+}
+
+/** One longer story for the notes panel (below the short insight line). */
+export function selectTyraPanelStory(
+  ctx: TyraDossierNotesContext | null | undefined,
+  storyIndex = 0
+): TyraStoryLine | null {
+  if (!ctx || ctx.statsPending) return null;
+  const stories = collectTyraStories(ctx.stories || null);
+  if (!stories.length) return null;
+  const idx = ((storyIndex % stories.length) + stories.length) % stories.length;
+  return stories[idx] || null;
 }
 
 function selectTodayPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {
