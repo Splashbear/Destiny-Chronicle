@@ -138,3 +138,98 @@ describe('queue + route', () => {
     } finally { srv.close(); }
   });
 });
+
+describe('POST /played-with/peek', () => {
+  test('never queues builds; complete only when every account is ready', async () => {
+    const dir = tmp();
+    const s = new SummaryStore(dir);
+    s.ensure();
+    writeAccountSummary(dir, {
+      ...acct('11', [['1', 60, '2026-10-11T00:00:00Z', ['11', '99']]], { 99: 'Kaiser#4896' }),
+      name: 'Splash#1',
+      membershipType: 2,
+    });
+    const app = express();
+    app.use(express.json());
+    app.use('/played-with', createPlayedWithRouter({} as any, {} as any, s));
+    const srv = app.listen(0);
+    const port = (srv.address() as AddressInfo).port;
+    const requestsBefore = fs.existsSync(s.requestsPath)
+      ? fs.readFileSync(s.requestsPath, 'utf8')
+      : '';
+    try {
+      const incomplete = await fetch(`http://127.0.0.1:${port}/played-with/peek`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ membershipIds: ['11', '12'] }),
+      });
+      expect(incomplete.status).toBe(200);
+      const inc: any = await incomplete.json();
+      expect(inc.complete).toBe(false);
+      expect(inc.partners).toEqual([]);
+      const requestsAfterInc = fs.existsSync(s.requestsPath)
+        ? fs.readFileSync(s.requestsPath, 'utf8')
+        : '';
+      expect(requestsAfterInc).toBe(requestsBefore);
+
+      writeAccountSummary(dir, {
+        ...acct('12', [['2', 60, '2026-10-12T00:00:00Z', ['12', '99']]], { 99: 'Kaiser#4896' }),
+        name: 'Splash#2',
+        membershipType: 3,
+      });
+      const complete = await fetch(`http://127.0.0.1:${port}/played-with/peek`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ membershipIds: ['11', '12'] }),
+      });
+      expect(complete.status).toBe(200);
+      const ok: any = await complete.json();
+      expect(ok.complete).toBe(true);
+      expect(ok.partners[0]).toMatchObject({ membershipId: '99', displayName: 'Kaiser#4896' });
+      const requestsAfterOk = fs.existsSync(s.requestsPath)
+        ? fs.readFileSync(s.requestsPath, 'utf8')
+        : '';
+      expect(requestsAfterOk).toBe(requestsBefore);
+    } finally {
+      srv.close();
+    }
+  });
+
+  test('same membershipId validation and 10-account cap as /stats', async () => {
+    const dir = tmp();
+    const s = new SummaryStore(dir);
+    s.ensure();
+    const app = express();
+    app.use(express.json());
+    app.use('/played-with', createPlayedWithRouter({} as any, {} as any, s));
+    const srv = app.listen(0);
+    const port = (srv.address() as AddressInfo).port;
+    try {
+      const bad = await fetch(`http://127.0.0.1:${port}/played-with/peek`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ membershipIds: [] }),
+      });
+      expect(bad.status).toBe(400);
+      const ids = Array.from({ length: 12 }, (_, i) => String(1000000000000000000n + BigInt(i)));
+      for (const id of ids.slice(0, 10)) {
+        writeAccountSummary(dir, {
+          ...acct(id, [[id, 10, '2026-01-01T00:00:00Z', [id, '99']]], { 99: 'P' }),
+          name: id,
+          membershipType: 3,
+        });
+      }
+      const capped = await fetch(`http://127.0.0.1:${port}/played-with/peek`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ membershipIds: ids }),
+      });
+      expect(capped.status).toBe(200);
+      const j: any = await capped.json();
+      expect(j.accounts.length).toBe(10);
+      expect(j.complete).toBe(true);
+    } finally {
+      srv.close();
+    }
+  });
+});

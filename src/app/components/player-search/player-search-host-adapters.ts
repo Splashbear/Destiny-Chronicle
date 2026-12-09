@@ -84,6 +84,9 @@ export function build_asFavoritesLoadHost(c: any) {
         c.fireteamStats?.clearLastKnownPartners?.();
         c.tyraStoryRosters = null;
         c.tyraStoryFetchKey = '';
+        c.tyraPanelWorkToken = (c.tyraPanelWorkToken || 0) + 1;
+        c.tyraPeekInflight = null;
+        c.tyraPgcrFillInflight = null;
       } catch {
         /* ignore */
       }
@@ -130,6 +133,9 @@ export function build_asPlayerSelectLoadHost(c: any) {
         c.fireteamStats?.clearLastKnownPartners?.();
         c.tyraStoryRosters = null;
         c.tyraStoryFetchKey = '';
+        c.tyraPanelWorkToken = (c.tyraPanelWorkToken || 0) + 1;
+        c.tyraPeekInflight = null;
+        c.tyraPgcrFillInflight = null;
       } catch {
         /* ignore */
       }

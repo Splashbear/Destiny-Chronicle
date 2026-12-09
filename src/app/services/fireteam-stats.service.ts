@@ -311,11 +311,13 @@ export class FireteamStatsService {
   private lastKnownPartnersLookupKey = '';
   /** Per-account partner lists from single-account Played With sessions this visit. */
   private partnersByAccountId = new Map<string, FireteamPartnerRow[]>();
-  /** Combined partners only from a complete multi-id session (never from prefetch). */
+  /** Combined partners only from a complete multi-id session or /peek. */
   private combinedPartners: FireteamPartnerRow[] = [];
   private partnersChangedHandlers = new Set<() => void>();
   /** Bumps when stored partner data for stories actually changes (notes refresh gate). */
   private partnersEpoch = 0;
+  /** Lookups for which /played-with/peek already ran (including incomplete/404). */
+  private peekAttemptedKeys = new Set<string>();
   /**
    * In-memory Played With row focus after tapping a fireteam name on Activities.
    * Never written to analytics or DOM data- attributes.
@@ -419,11 +421,48 @@ export class FireteamStatsService {
     this.notifyPartnersChanged();
   }
 
+  /** True when /peek already ran for this lookup (complete or not) — do not refetch. */
+  hasPeekAttempted(lookupKey: string): boolean {
+    return !!lookupKey && this.peekAttemptedKeys.has(lookupKey);
+  }
+
+  markPeekAttempted(lookupKey: string): void {
+    if (lookupKey) this.peekAttemptedKeys.add(lookupKey);
+  }
+
+  /**
+   * Store a complete /peek result as the combined partners for this lookup.
+   * Drops the visitor's own membership ids. No-op when partners empty.
+   */
+  applyPeekPartners(
+    lookupKey: string,
+    partners: FireteamPartnerRow[],
+    ownMembershipIds: string[]
+  ): void {
+    const key = String(lookupKey || '').trim();
+    if (!key) return;
+    this.markPeekAttempted(key);
+    const own = new Set((ownMembershipIds || []).map(String).filter(Boolean));
+    const cleaned = excludeOwnAccountsFromPartners(partners || [], own);
+    if (!cleaned.length) return;
+    const prevSig = `${this.lastKnownPartnersLookupKey}|${this.combinedPartners
+      .map(p => `${p.membershipId}:${p.activitiesTogether}`)
+      .join(',')}`;
+    this.lastKnownPartnersLookupKey = key;
+    this.combinedPartners = cleaned;
+    this.lastKnownPartners = cleaned.map(p => ({ ...p }));
+    const nextSig = `${key}|${cleaned
+      .map(p => `${p.membershipId}:${p.activitiesTogether}`)
+      .join(',')}`;
+    if (prevSig !== nextSig) this.notifyPartnersChanged();
+  }
+
   clearLastKnownPartners(): void {
     this.lastKnownPartners = [];
     this.lastKnownPartnersLookupKey = '';
     this.combinedPartners = [];
-    this.partnersByAccountId.clear();
+    this.partnersByAccountId?.clear?.();
+    this.peekAttemptedKeys?.clear?.();
   }
 
   /** Ask Played With to highlight this partner once the list is ready. */

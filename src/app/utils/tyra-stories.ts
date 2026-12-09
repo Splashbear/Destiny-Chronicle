@@ -365,41 +365,19 @@ function firstTogetherSentence(
 
 // ─── 2. Where the hours went ───────────────────────────────────────────────
 
-export function buildHoursWent(
-  sources: TyraStorySources,
+function yearSpanLooksFull(span: { min: number; max: number } | undefined): boolean {
+  if (!span) return false;
+  // Full year: play spans at least Jan–Oct or Feb–Dec (10+ month span).
+  return span.max - span.min >= 9;
+}
+
+/** Shared hours-went finish: maps from the sync or async accumulate pass. */
+function hoursWentFromMaps(
+  byYear: Map<number, Map<TimeStoryGroupId, number>>,
+  yearMonthSpan: Map<number, { min: number; max: number }>,
+  asOfYear: number,
   game: 'D1' | 'D2'
 ): TyraStoryLine | null {
-  const tz = sources.timeZone || undefined;
-  const asOfYear = sources.asOfYear ?? new Date().getFullYear();
-  const acts = (sources.activities || []).filter(
-    a => a.game === game && !isSocialRow(a) && a.period && a.seconds > 0
-  );
-  if (!acts.length) return null;
-
-  const byYear = new Map<number, Map<TimeStoryGroupId, number>>();
-  /** Earliest/latest month seen per year — filled in the same pass as group seconds. */
-  const yearMonthSpan = new Map<number, { min: number; max: number }>();
-  for (const a of acts) {
-    const ymd = ymdInTimeZone(a.period, tz);
-    if (!ymd) continue;
-    const y = ymd.year;
-    const g = activityGroup(a);
-    if (g === 'unknown') continue;
-    let m = byYear.get(y);
-    if (!m) {
-      m = new Map();
-      byYear.set(y, m);
-    }
-    m.set(g, (m.get(g) || 0) + a.seconds);
-    let span = yearMonthSpan.get(y);
-    if (!span) {
-      yearMonthSpan.set(y, { min: ymd.month, max: ymd.month });
-    } else {
-      span.min = Math.min(span.min, ymd.month);
-      span.max = Math.max(span.max, ymd.month);
-    }
-  }
-
   const fullYears = [...byYear.keys()]
     .filter(y => y < asOfYear)
     .sort((a, b) => a - b);
@@ -439,18 +417,55 @@ export function buildHoursWent(
   if (!odd || !usual) return null;
 
   const gameLabel = game === 'D1' ? 'Destiny 1' : 'Destiny 2';
-  const text = `In ${odd.year}, ${spokenGroup(odd.group)} were your biggest ${gameLabel} activity group. In every other full year, ${spokenGroup(usual)} led.`;
   return {
     storyId: 'hours-went',
-    text,
+    text: `In ${odd.year}, ${spokenGroup(odd.group)} were your biggest ${gameLabel} activity group. In every other full year, ${spokenGroup(usual)} led.`,
     taps: [{ kind: 'time-story-year', year: odd.year, game }],
   };
 }
 
-function yearSpanLooksFull(span: { min: number; max: number } | undefined): boolean {
-  if (!span) return false;
-  // Full year: play spans at least Jan–Oct or Feb–Dec (10+ month span).
-  return span.max - span.min >= 9;
+function accumulateHoursWentRow(
+  a: TyraStoryActivity,
+  game: 'D1' | 'D2',
+  tz: string | undefined,
+  byYear: Map<number, Map<TimeStoryGroupId, number>>,
+  yearMonthSpan: Map<number, { min: number; max: number }>
+): boolean {
+  if (a.game !== game || isSocialRow(a) || !a.period || !(a.seconds > 0)) return false;
+  const ymd = ymdInTimeZone(a.period, tz);
+  if (!ymd) return false;
+  const g = activityGroup(a);
+  if (g === 'unknown') return false;
+  let m = byYear.get(ymd.year);
+  if (!m) {
+    m = new Map();
+    byYear.set(ymd.year, m);
+  }
+  m.set(g, (m.get(g) || 0) + a.seconds);
+  let span = yearMonthSpan.get(ymd.year);
+  if (!span) {
+    yearMonthSpan.set(ymd.year, { min: ymd.month, max: ymd.month });
+  } else {
+    span.min = Math.min(span.min, ymd.month);
+    span.max = Math.max(span.max, ymd.month);
+  }
+  return true;
+}
+
+export function buildHoursWent(
+  sources: TyraStorySources,
+  game: 'D1' | 'D2'
+): TyraStoryLine | null {
+  const tz = sources.timeZone || undefined;
+  const asOfYear = sources.asOfYear ?? new Date().getFullYear();
+  const byYear = new Map<number, Map<TimeStoryGroupId, number>>();
+  const yearMonthSpan = new Map<number, { min: number; max: number }>();
+  let sawAny = false;
+  for (const a of sources.activities || []) {
+    if (accumulateHoursWentRow(a, game, tz, byYear, yearMonthSpan)) sawAny = true;
+  }
+  if (!sawAny) return null;
+  return hoursWentFromMaps(byYear, yearMonthSpan, asOfYear, game);
 }
 
 /**
@@ -473,73 +488,10 @@ async function buildHoursWentAsync(
   for (let i = 0; i < all.length; i++) {
     if (cancelled()) return null;
     if (i > 0 && i % CHUNK === 0) await yieldFn();
-    const a = all[i];
-    if (a.game !== game || isSocialRow(a) || !a.period || !(a.seconds > 0)) continue;
-    const ymd = ymdInTimeZone(a.period, tz);
-    if (!ymd) continue;
-    const g = activityGroup(a);
-    if (g === 'unknown') continue;
-    sawAny = true;
-    let m = byYear.get(ymd.year);
-    if (!m) {
-      m = new Map();
-      byYear.set(ymd.year, m);
-    }
-    m.set(g, (m.get(g) || 0) + a.seconds);
-    let span = yearMonthSpan.get(ymd.year);
-    if (!span) {
-      yearMonthSpan.set(ymd.year, { min: ymd.month, max: ymd.month });
-    } else {
-      span.min = Math.min(span.min, ymd.month);
-      span.max = Math.max(span.max, ymd.month);
-    }
+    if (accumulateHoursWentRow(all[i], game, tz, byYear, yearMonthSpan)) sawAny = true;
   }
-  if (!sawAny) return null;
-  if (cancelled()) return null;
-
-  const fullYears = [...byYear.keys()]
-    .filter(y => y < asOfYear)
-    .sort((a, b) => a - b);
-  const complete = fullYears.filter(y => yearSpanLooksFull(yearMonthSpan.get(y)));
-  if (complete.length < 2) return null;
-
-  const yearLeaders: Array<{ year: number; group: TimeStoryGroupId }> = [];
-  for (const y of complete) {
-    const counts = [...(byYear.get(y) || new Map()).entries()].map(([name, n]) => ({
-      name,
-      n,
-    }));
-    const lead = clearLeader(counts, 1);
-    if (!lead) return null;
-    yearLeaders.push({ year: y, group: lead.name as TimeStoryGroupId });
-  }
-
-  const byGroup = new Map<TimeStoryGroupId, number[]>();
-  for (const yl of yearLeaders) {
-    const list = byGroup.get(yl.group) || [];
-    list.push(yl.year);
-    byGroup.set(yl.group, list);
-  }
-  if (byGroup.size !== 2) return null;
-
-  let odd: { year: number; group: TimeStoryGroupId } | null = null;
-  let usual: TimeStoryGroupId | null = null;
-  for (const [group, years] of byGroup) {
-    if (years.length === 1) {
-      if (odd) return null;
-      odd = { year: years[0], group };
-    } else {
-      usual = group;
-    }
-  }
-  if (!odd || !usual) return null;
-
-  const gameLabel = game === 'D1' ? 'Destiny 1' : 'Destiny 2';
-  return {
-    storyId: 'hours-went',
-    text: `In ${odd.year}, ${spokenGroup(odd.group)} were your biggest ${gameLabel} activity group. In every other full year, ${spokenGroup(usual)} led.`,
-    taps: [{ kind: 'time-story-year', year: odd.year, game }],
-  };
+  if (!sawAny || cancelled()) return null;
+  return hoursWentFromMaps(byYear, yearMonthSpan, asOfYear, game);
 }
 
 // ─── 3. Your rhythm ────────────────────────────────────────────────────────

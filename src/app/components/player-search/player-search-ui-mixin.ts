@@ -31,6 +31,8 @@ import {
 } from '../../utils/tyra-story-sources';
 import { FireteamStatsService } from '../../services/fireteam-stats.service';
 import { classifyRaidRosterFromPgcr } from '../../utils/played-with-roster-filters';
+import { isPostWatermarkInstance } from '../../utils/activities-fireteam-line';
+import { firstValueFrom } from 'rxjs';
 import {
   getCachedPlayedWithAccounts,
   getCachedHeatmapMembershipIds,
@@ -771,6 +773,10 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
   publishTyraNotesContext(): void {
     if (!this.tyra) return;
     this.tyra.setInsightTapHandler?.((tap: any) => this.handleTyraInsightTap(tap));
+    this.tyra.setPanelDataHandler?.(
+      () => this.onTyraPanelOpen(),
+      () => this.onTyraPanelClose()
+    );
     const players = this.selectedPlayers || [];
     this.tyra.setDossierActive(players.length > 0);
     if (!players.length) {
@@ -778,6 +784,191 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       return;
     }
     this.tyra.publishNotesContext(buildTyraNotesContext(this));
+  }
+
+  /** Panel open: peek partners + fill unknown post-archive raid PGCRs (never during lookup). */
+  protected onTyraPanelOpen(): void {
+    if (this.timeStorySyncInProgress) return;
+    void this.ensureTyraStoryPartnersPeek();
+    void this.fillTyraUnknownPostArchiveRaids();
+  }
+
+  /** Panel close: cancel in-flight peek / Bungie PGCR fill. */
+  protected onTyraPanelClose(): void {
+    this.tyraPanelWorkToken++;
+  }
+
+  /**
+   * Read-only /played-with/peek once per lookup. 404 / incomplete → silent.
+   * Never calls /played-with/stats.
+   */
+  protected async ensureTyraStoryPartnersPeek(): Promise<void> {
+    const lookupKey = this.tyraPartnerLookupKey;
+    const d2Ids = (this.selectedPlayers || [])
+      .filter((p: any) => (p.game || 'D2') !== 'D1' && p.membershipId)
+      .map((p: any) => String(p.membershipId));
+    if (!lookupKey || d2Ids.length < 1) return;
+    if (this.fireteamStats?.hasPeekAttempted?.(lookupKey)) return;
+    if (this.tyraPeekInflight) return;
+    if (!this.pgcrApiService?.fetchPlayedWithPeek) return;
+    const token = this.tyraPanelWorkToken;
+    const run = (async () => {
+      try {
+        const resp = await this.pgcrApiService.fetchPlayedWithPeek(d2Ids);
+        if (token !== this.tyraPanelWorkToken) return;
+        if (
+          FireteamStatsService.lookupKey(this.selectedPlayers || []) !== lookupKey
+        ) {
+          return;
+        }
+        this.fireteamStats?.markPeekAttempted?.(lookupKey);
+        if (!resp || resp.complete !== true || !resp.partners?.length) return;
+        this.fireteamStats?.applyPeekPartners?.(
+          lookupKey,
+          resp.partners.map((p: any) => ({
+            membershipId: p.membershipId,
+            displayName: p.displayName,
+            activitiesTogether: p.activitiesTogether,
+            timeTogetherSeconds: p.timeTogetherSeconds,
+            firstPlayedTogether: p.firstPlayedTogether,
+            lastPlayedTogether: p.lastPlayedTogether,
+            firstInstanceId: p.firstInstanceId,
+            lastInstanceId: p.lastInstanceId,
+            perAccount: p.perAccount,
+          })),
+          d2Ids
+        );
+        this.publishTyraNotesContext();
+        this.cdr.markForCheck();
+      } catch {
+        this.fireteamStats?.markPeekAttempted?.(lookupKey);
+      }
+    })();
+    this.tyraPeekInflight = run.finally(() => {
+      if (this.tyraPeekInflight === run) this.tyraPeekInflight = null;
+    });
+    await this.tyraPeekInflight;
+  }
+
+  /**
+   * After archive + cache, fetch still-unknown post-archive raid PGCRs from Bungie
+   * (concurrency 4), cache them, refresh stories once. Cancelled on panel close / lookup change.
+   */
+  protected async fillTyraUnknownPostArchiveRaids(): Promise<void> {
+    const lookupKey = FireteamStatsService.lookupKey(this.selectedPlayers || []);
+    if (!lookupKey || !this.tyraStoryRecords?.length) return;
+    if (this.tyraPgcrFillInflight) return;
+    if (!this.bungieService?.getPGCR || !this.pgcrCacheService) return;
+    const token = this.tyraPanelWorkToken;
+    // Wait for archive roster + cache pass so we only Bungie-fill the remainder.
+    if (this.tyraStoryFetchInflight) {
+      try {
+        await this.tyraStoryFetchInflight;
+      } catch {
+        /* ignore */
+      }
+    }
+    if (token !== this.tyraPanelWorkToken) return;
+    if (FireteamStatsService.lookupKey(this.selectedPlayers || []) !== lookupKey) return;
+    // Archive path hasn't published yet — skip; it will re-invoke when ready + panel open.
+    if (!this.tyraStoryRosters) return;
+
+    const maxIid = this.archiveCoverage?.instanceId || null;
+    const d2Ids = (this.selectedPlayers || [])
+      .filter((p: any) => (p.game || 'D2') !== 'D1' && p.membershipId)
+      .map((p: any) => String(p.membershipId));
+    const own = new Set(d2Ids);
+    const activities = tyraStoryActivitiesFromRecords(this.tyraStoryRecords || []);
+    // tyraStoryRostersFromApi already drops unknown — presence means known solo/with.
+    const known = new Set((this.tyraStoryRosters || []).map((r: any) => String(r.instanceId)));
+    const periodByIid = new Map(
+      activities.filter(a => a.game === 'D2').map(a => [a.instanceId, a.period])
+    );
+    const unknownPost = tyraStoryRaidInstanceIds(activities).filter(
+      id => !known.has(id) && isPostWatermarkInstance(id, maxIid)
+    );
+    if (!unknownPost.length) return;
+
+    const run = (async () => {
+      const merged: Record<string, any> = {};
+      for (const r of this.tyraStoryRosters || []) {
+        const state =
+          (r as any).state === 'solo' || (r as any).state === 'with'
+            ? (r as any).state
+            : r.partnerNames?.length
+              ? 'with'
+              : 'solo';
+        merged[r.instanceId] = {
+          state,
+          names: (r.partnerNames || []).map((displayName: string) => ({
+            displayName,
+            membershipId: '',
+          })),
+        };
+      }
+      let bungieCalls = 0;
+      let filled = false;
+      const CONCURRENCY = 4;
+      let next = 0;
+      const workOne = async (id: string) => {
+        if (token !== this.tyraPanelWorkToken) return;
+        if (FireteamStatsService.lookupKey(this.selectedPlayers || []) !== lookupKey) return;
+        try {
+          const batch = await this.pgcrCacheService.getBatch([id]);
+          let pgcr = batch.get(id);
+          if (!pgcr) {
+            bungieCalls++;
+            const raw = await firstValueFrom(this.bungieService.getPGCR(id, false));
+            if (token !== this.tyraPanelWorkToken) return;
+            await this.pgcrCacheService.cacheD2PGCR(id, raw);
+            pgcr = await this.pgcrCacheService.get(id);
+          }
+          if (!pgcr || token !== this.tyraPanelWorkToken) return;
+          const classified = classifyRaidRosterFromPgcr(
+            pgcr as any,
+            own,
+            periodByIid.get(id) || null
+          );
+          // Unknown never becomes solo — leave out of story rosters.
+          if (classified.state === 'unknown') return;
+          if (classified.state === 'solo') {
+            merged[id] = { state: 'solo', names: [] };
+          } else {
+            merged[id] = {
+              state: 'with',
+              names: classified.names.map((displayName: string) => ({
+                displayName,
+                membershipId: '',
+              })),
+            };
+          }
+          filled = true;
+        } catch {
+          /* leave unknown */
+        }
+      };
+      const pump = async () => {
+        while (next < unknownPost.length) {
+          if (token !== this.tyraPanelWorkToken) return;
+          const id = unknownPost[next++];
+          await workOne(id);
+        }
+      };
+      await Promise.all(
+        Array.from({ length: Math.min(CONCURRENCY, unknownPost.length) }, () => pump())
+      );
+      if (token !== this.tyraPanelWorkToken) return;
+      if (FireteamStatsService.lookupKey(this.selectedPlayers || []) !== lookupKey) return;
+      if (!filled) return;
+      this.tyraPanelLastBungiePgcrCalls = bungieCalls;
+      this.tyraStoryRosters = tyraStoryRostersFromApi(merged);
+      this.publishTyraNotesContext();
+      this.cdr.markForCheck();
+    })();
+    this.tyraPgcrFillInflight = run.finally(() => {
+      if (this.tyraPgcrFillInflight === run) this.tyraPgcrFillInflight = null;
+    });
+    await this.tyraPgcrFillInflight;
   }
 
   /** Fire account_lookup (+ per-error lookup_error) once when a load batch finishes. */
@@ -1954,6 +2145,14 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
           this.publishTyraNotesContext();
           this.cdr.markForCheck();
         }
+      }
+      // Panel open after archive+cache: Bungie-fill remaining post-archive unknowns.
+      if (
+        this.tyraStoryFetchKey === lookupKey &&
+        this.tyra?.panelOpen?.() &&
+        !this.timeStorySyncInProgress
+      ) {
+        void this.fillTyraUnknownPostArchiveRaids();
       }
     } catch {
       /* stories stay silent on partner sentences */
