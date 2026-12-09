@@ -285,6 +285,10 @@ export abstract class PlayerSearchState {
     period: string;
     partnerNames: string[];
   }> | null = null;
+  /** Lookup key the story roster/partner prefetch belongs to. */
+  tyraStoryFetchKey = '';
+  /** In-flight story prefetch promise (one per lookup). */
+  tyraStoryFetchInflight: Promise<void> | null = null;
   /** Scoped Active is a lower bound (some D1 durations still missing after cache backfill). */
   breakdownActiveDurationIncomplete = false;
   /** Selected activity card labels for filtering; empty = show all */

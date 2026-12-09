@@ -191,6 +191,8 @@ export class FireteamStatsSession {
 export class FireteamStatsService {
   /** Last Played With partner list from a finished session (for local username search). */
   private lastKnownPartners: FireteamPartnerRow[] = [];
+  /** Lookup key (game|platform|membershipId…) the partners belong to. */
+  private lastKnownPartnersLookupKey = '';
   /**
    * In-memory Played With row focus after tapping a fireteam name on Activities.
    * Never written to analytics or DOM data- attributes.
@@ -203,9 +205,43 @@ export class FireteamStatsService {
     private pgcrApi: PgcrApiService
   ) {}
 
-  /** Partners from the most recent Played With session (empty if never loaded). */
-  getLastKnownPartners(): FireteamPartnerRow[] {
+  /** Stable key for the loaded accounts so partners cannot leak across lookups. */
+  static lookupKey(
+    players: Array<{ game?: string; membershipType?: number | string; membershipId?: string }>
+  ): string {
+    return (players || [])
+      .map(
+        p =>
+          `${p.game || ''}|${p.membershipType ?? ''}|${p.membershipId || ''}`
+      )
+      .sort()
+      .join(',');
+  }
+
+  /**
+   * Partners from the most recent Played With session (empty if never loaded).
+   * When `lookupKey` is passed, returns [] if the cache belongs to a different lookup.
+   */
+  getLastKnownPartners(lookupKey?: string): FireteamPartnerRow[] {
+    if (
+      lookupKey != null &&
+      lookupKey !== '' &&
+      lookupKey !== this.lastKnownPartnersLookupKey
+    ) {
+      return [];
+    }
     return this.lastKnownPartners.map(p => ({ ...p }));
+  }
+
+  /** Replace the cached partners for a lookup (or clear when empty). */
+  setLastKnownPartners(lookupKey: string, partners: FireteamPartnerRow[]): void {
+    this.lastKnownPartnersLookupKey = lookupKey || '';
+    this.lastKnownPartners = (partners || []).map(p => ({ ...p }));
+  }
+
+  clearLastKnownPartners(): void {
+    this.lastKnownPartners = [];
+    this.lastKnownPartnersLookupKey = '';
   }
 
   /** Ask Played With to highlight this partner once the list is ready. */
@@ -225,9 +261,10 @@ export class FireteamStatsService {
     return this.focusPartnerMembershipId;
   }
 
-  private rememberPartners(session: FireteamStatsSession): void {
+  private rememberPartners(session: FireteamStatsSession, lookupKey?: string): void {
     const partners = session.getPartners();
     if (partners.length) {
+      if (lookupKey) this.lastKnownPartnersLookupKey = lookupKey;
       this.lastKnownPartners = partners.map(p => ({ ...p }));
     }
   }
@@ -235,8 +272,10 @@ export class FireteamStatsService {
   async createSession(
     membershipIds: string[],
     onChunk?: (session: FireteamStatsSession) => void,
-    opts: { include?: string[]; sortBy?: string } = {}
+    opts: { include?: string[]; sortBy?: string; lookupKey?: string } = {}
   ): Promise<FireteamStatsSession> {
+    const partnerKey =
+      opts.lookupKey || [...membershipIds].map(String).sort().join(',');
     const allIds = await this.collectInstanceIds(membershipIds);
     const session = new FireteamStatsSession(membershipIds, allIds.length);
 
@@ -272,7 +311,7 @@ export class FireteamStatsService {
             perAccount: p.perAccount
           }))
         );
-        this.rememberPartners(session);
+        this.rememberPartners(session, partnerKey);
         onChunk?.(session);
         return session;
       }
@@ -302,7 +341,7 @@ export class FireteamStatsService {
       await yieldToUi();
     }
 
-    this.rememberPartners(session);
+    this.rememberPartners(session, partnerKey);
     return session;
   }
 

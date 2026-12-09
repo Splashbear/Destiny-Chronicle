@@ -44,6 +44,18 @@ function roster(
 }
 
 describe('tyra-stories helpers', () => {
+  it('viewer-zone weekday: same UTC instant is Friday in New York and Saturday in UTC+14', () => {
+    // 2024-01-05 12:00 UTC → Friday morning in America/New_York, Saturday 02:00 in Pacific/Kiritimati.
+    const period = '2024-01-05T12:00:00Z';
+    const { ymdInTimeZone } = require('./time-story-eras');
+    const nyYmd = ymdInTimeZone(period, 'America/New_York');
+    const utcYmd = ymdInTimeZone(period, 'UTC');
+    const kirYmd = ymdInTimeZone(period, 'Pacific/Kiritimati');
+    expect(weekdayFromYmd(nyYmd)).toBe('Friday');
+    expect(weekdayFromYmd(utcYmd)).toBe('Friday');
+    expect(weekdayFromYmd(kirYmd)).toBe('Saturday');
+  });
+
   it('treats The Shattered Throne as a dungeon, not a raid', () => {
     for (const hash of SHATTERED_THRONE_HASHES) {
       const a = act({
@@ -172,6 +184,85 @@ describe('story over time', () => {
       'In the accounts loaded here, the first time you played with KaiserHughes was Leviathan (Normal) on October 18, 2017.'
     );
     expect(line!.text).not.toContain('cleared together');
+  });
+
+  it('names the top raid partner at real close counts (860 vs 820) without a 1.25 gate', () => {
+    const activities: TyraStoryActivity[] = [
+      act({
+        instanceId: 'seed-p',
+        period: '2018-01-01T18:00:00Z',
+        game: 'D2',
+        mode: 6,
+        sectionKey: 'mode-6',
+        seconds: 600,
+      }),
+    ];
+    const d2Rosters: TyraStoryGameRoster[] = [];
+    let id = 0;
+    // Real Fridays/Saturdays in America/New_York (June dates shift by year).
+    const fri: Record<number, string> = {
+      2021: '2021-06-04T23:00:00Z',
+      2022: '2022-06-03T23:00:00Z',
+      2023: '2023-06-02T23:00:00Z',
+      2024: '2024-06-07T23:00:00Z',
+    };
+    const sat: Record<number, string> = {
+      2021: '2021-06-05T23:00:00Z',
+      2022: '2022-06-04T23:00:00Z',
+      2023: '2023-06-03T23:00:00Z',
+      2024: '2024-06-08T23:00:00Z',
+    };
+    const addGames = (
+      count: number,
+      partnerNames: string[],
+      year: number,
+      weekday: 'fri' | 'sat'
+    ) => {
+      for (let i = 0; i < count; i++) {
+        const period = weekday === 'fri' ? fri[year] : sat[year];
+        const iid = `g-${id++}`;
+        activities.push(
+          act({
+            instanceId: iid,
+            period,
+            game: 'D2',
+            seconds: 3600,
+            activityName: 'Last Wish',
+          })
+        );
+        d2Rosters.push(roster({ instanceId: iid, period, partnerNames }));
+      }
+    };
+    // Kaiser 860, BigCush 820, TheYevinn 709, Aramis 648 (ratio 860/820 ≈ 1.05).
+    addGames(300, ['KaiserHughes', 'BigCush75', 'TheYevinn', 'Aramis L'], 2021, 'fri');
+    addGames(348, ['KaiserHughes', 'BigCush75', 'TheYevinn', 'Aramis L'], 2022, 'fri');
+    addGames(61, ['KaiserHughes', 'BigCush75', 'TheYevinn'], 2022, 'fri');
+    addGames(61, ['KaiserHughes', 'BigCush75'], 2023, 'sat');
+    // 2023 Friday close behind Saturday (no 1.25 gate — Saturday still leads).
+    addGames(50, ['KaiserHughes', 'BigCush75'], 2023, 'fri');
+    addGames(40, ['KaiserHughes'], 2024, 'sat');
+
+    const line = buildStoryOverTime({
+      asOfYear: 2026,
+      timeZone: 'America/New_York',
+      activities,
+      partners,
+      d2Rosters,
+    });
+    expect(line).not.toBeNull();
+    expect(line!.text).toContain(
+      "In raids, KaiserHughes is the Guardian you've raided with most, with 860 raid games together"
+    );
+    expect(line!.text).toContain(
+      'and BigCush75, TheYevinn and Aramis L are close behind'
+    );
+    expect(line!.text).toContain('Across all activities, TheYevinn leads.');
+    expect(line!.text).toContain(
+      'In the accounts loaded here, the first time you played with KaiserHughes was Leviathan (Normal) on October 18, 2017.'
+    );
+    expect(line!.text).toMatch(
+      /Friday was your main raid night in 2021 and 2022, and Saturday has led since 2023/
+    );
   });
 
   it('stays silent when there are no D2 raids', () => {

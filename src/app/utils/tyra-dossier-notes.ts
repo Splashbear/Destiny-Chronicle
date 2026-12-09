@@ -14,6 +14,8 @@ import {
 } from './tyra-year-review';
 import {
   collectTyraStories,
+  TYRA_STORY_LINE_IDS,
+  type TyraStoryId,
   type TyraStoryLine,
   type TyraStorySources,
 } from './tyra-stories';
@@ -161,16 +163,31 @@ export function selectTodayGreetingId(localHour: number): 5 | 36 | 6 {
   return 6;
 }
 
+export type TellMeSomethingResult = TyraNoteLine & {
+  kind: 'insight' | 'story' | 'none';
+  story?: TyraStoryLine | null;
+  storyIndex?: number;
+  /** Fact ids to remember only after the line is actually shown. */
+  pendingSeenFactIds?: string[];
+};
+
 /**
  * “Tell me something” — walk unused short insights rare→uncommon→common,
- * then qualifying longer stories in spec order. Empty pool → line 33.
+ * then qualifying longer stories in order. Does not mark insights seen
+ * (caller remembers after display). Does not loop stories — stops at line 33.
  */
 export function selectTellMeSomething(
   ctx: TyraDossierNotesContext | null | undefined,
-  opts?: { storyIndex?: number }
-): TyraNoteLine & { story?: TyraStoryLine | null; nextStoryIndex?: number } {
+  opts?: {
+    /** Precomputed stories (required — never recompute in the panel getter). */
+    stories?: TyraStoryLine[] | null;
+    /** Story ids already shown in the panel (including the initial one). */
+    shownStoryIds?: ReadonlySet<string> | string[];
+  }
+): TellMeSomethingResult {
   if (!ctx || ctx.statsPending) {
-    return filled(ASSEMBLING, {}) || filled(NO_VIEW, {})!;
+    const line = filled(ASSEMBLING, {}) || filled(NO_VIEW, {})!;
+    return { ...line, kind: 'none' };
   }
   const sources = insightSourcesFor(ctx);
   const pool = collectTyraInsights(sources);
@@ -182,42 +199,59 @@ export function selectTellMeSomething(
     preferDateTied: ctx.tab === 'activities',
   });
   if (picked.length) {
-    rememberTyraSeenFactIds(picked.map(p => p.factId));
     return {
       id: picked[0].lineId,
       text: picked[0].text,
       factId: picked[0].factId,
       tap: picked[0].tap || null,
+      kind: 'insight',
+      pendingSeenFactIds: [picked[0].factId],
     };
   }
-  // Short insights exhausted — move to the next qualifying story.
-  const stories = collectTyraStories(ctx.stories || null);
+  const stories = opts?.stories || [];
   if (!stories.length) {
-    return filled(NO_VIEW, {})!;
+    const line = filled(NO_VIEW, {})!;
+    return { ...line, kind: 'none' };
   }
-  const cur = opts?.storyIndex ?? 0;
-  const next = (((cur + 1) % stories.length) + stories.length) % stories.length;
-  const story = stories[next];
+  const shown = new Set(
+    opts?.shownStoryIds
+      ? [...opts.shownStoryIds].map(String)
+      : []
+  );
+  const idx = stories.findIndex(s => !shown.has(s.storyId));
+  if (idx < 0) {
+    const line = filled(NO_VIEW, {})!;
+    return { ...line, kind: 'none' };
+  }
+  const story = stories[idx];
   return {
-    id: 26,
+    id: TYRA_STORY_LINE_IDS[story.storyId as TyraStoryId] || 701,
     text: story.text,
     factId: `story:${story.storyId}`,
     tap: story.taps?.[0] || null,
+    kind: 'story',
     story,
-    nextStoryIndex: next,
+    storyIndex: idx,
   };
 }
 
-/** One longer story for the notes panel (below the short insight line). */
+/** Pick one story from a precomputed list (no recompute). */
+export function selectTyraPanelStoryFromList(
+  stories: TyraStoryLine[] | null | undefined,
+  storyIndex = 0
+): TyraStoryLine | null {
+  if (!stories?.length) return null;
+  const idx = ((storyIndex % stories.length) + stories.length) % stories.length;
+  return stories[idx] || null;
+}
+
+/** @deprecated Prefer selectTyraPanelStoryFromList with a cached list. */
 export function selectTyraPanelStory(
   ctx: TyraDossierNotesContext | null | undefined,
   storyIndex = 0
 ): TyraStoryLine | null {
   if (!ctx || ctx.statsPending) return null;
-  const stories = collectTyraStories(ctx.stories || null);
-  if (!stories.length) return null;
-  const idx = ((storyIndex % stories.length) + stories.length) % stories.length;
-  return stories[idx] || null;
+  return selectTyraPanelStoryFromList(collectTyraStories(ctx.stories || null), storyIndex);
 }
 
 function selectTodayPanel(ctx: TyraDossierNotesContext): TyraNoteLine[] {

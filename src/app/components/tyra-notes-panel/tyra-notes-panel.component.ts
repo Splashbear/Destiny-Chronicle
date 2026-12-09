@@ -65,6 +65,13 @@ import { TyraLineComponent } from '../tyra-line/tyra-line.component';
                           (activated)="tyra.activateInsightTap(note.tap)"
                           size="body"></dc-tyra-line>
           </li>
+          <li *ngIf="tyra.panelTellMeLine() as told" class="dc-tyra-notes__tell-line">
+            <dc-tyra-line [text]="told.text"
+                          [iconUrl]="tyra.iconUrl()"
+                          [tappable]="!!told.tap"
+                          (activated)="tyra.activateInsightTap(told.tap)"
+                          size="body"></dc-tyra-line>
+          </li>
           <li *ngIf="tyra.panelStory() as story" class="dc-tyra-notes__story">
             <dc-tyra-line [text]="story.text"
                           [iconUrl]="tyra.iconUrl()"
@@ -329,12 +336,9 @@ export class TyraNotesPanelComponent implements AfterViewInit, OnDestroy {
   }
 
   onTellMeSomething(): void {
-    const line = this.tyra.tellMeSomething();
-    this.statusText = line?.text ? 'Noted.' : '';
-    if (this.statusTimer) clearTimeout(this.statusTimer);
-    this.statusTimer = setTimeout(() => {
-      this.statusText = '';
-    }, 1200);
+    // Picked insight/story is shown in the panel via tellMeLine / panelStory.
+    this.tyra.tellMeSomething();
+    this.statusText = '';
   }
 
   openYearInReview(year: number): void {

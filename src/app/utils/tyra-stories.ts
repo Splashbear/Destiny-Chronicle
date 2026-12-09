@@ -13,10 +13,12 @@ import {
 import { ymdInTimeZone } from './time-story-eras';
 import type { TyraInsightTap } from './tyra-insights';
 
-/** Same clear-leader gate the short insights use. */
+/** Same clear-leader gate the short insights use (hours/rhythm patterns). */
 export const TYRA_STORY_LEADER_RATIO = 1.25;
 /** Same partner floor as top-fireteammate insights. */
 export const TYRA_STORY_PARTNER_FLOOR = 20;
+/** Partners at or above this fraction of the leader count are "close behind". */
+export const TYRA_STORY_CLOSE_BEHIND_RATIO = 0.75;
 /** Bungie / archive duration uint16 cap — do not sum capped solo sessions. */
 export const TYRA_STORY_DURATION_CAP_SECONDS = 32_767;
 
@@ -40,6 +42,15 @@ export type TyraStoryId =
   | 'raid-regulars'
   | 'solo-raid';
 
+/** Stable line ids for longer stories (never reuse button id 26). */
+export const TYRA_STORY_LINE_IDS: Record<TyraStoryId, number> = {
+  'story-over-time': 701,
+  'hours-went': 702,
+  rhythm: 703,
+  'raid-regulars': 704,
+  'solo-raid': 705,
+};
+
 export interface TyraStoryLine {
   storyId: TyraStoryId;
   text: string;
@@ -59,6 +70,11 @@ export interface TyraStoryActivity {
   seconds: number;
   /** Display name when known (first-together sentence). */
   activityName?: string | null;
+  /**
+   * Solo status from a roster the browser already has (archive summary or local PGCR cache).
+   * `unknown` / omitted = do not count as solo.
+   */
+  soloStatus?: 'solo' | 'with' | 'unknown';
 }
 
 /** Partner aggregate already in memory (Played With / FireteamStats). */
@@ -168,35 +184,36 @@ export function buildStoryOverTime(sources: TyraStorySources): TyraStoryLine | n
     n: p.activitiesTogether,
   }));
 
-  const raidLead = clearLeader(raidPartnerCounts, TYRA_STORY_PARTNER_FLOOR);
-  const allLead = clearLeader(allPartnerCounts, TYRA_STORY_PARTNER_FLOOR);
+  // "Raided with most" is a ranking, not a 1.25× dominance claim.
+  const raidLead = topStrict(raidPartnerCounts, TYRA_STORY_PARTNER_FLOOR);
+  const allLead = topStrict(allPartnerCounts, TYRA_STORY_PARTNER_FLOOR);
 
   if (raidLead) {
-    const behind = raidPartnerCounts
+    const behindRows = raidPartnerCounts
       .filter(p => p.name !== raidLead.name && p.n >= TYRA_STORY_PARTNER_FLOOR)
-      .slice(0, 3)
-      .map(p => p.name);
+      .slice(0, 3);
+    const behind = behindRows.map(p => p.name);
+    const close =
+      behindRows.length > 0 &&
+      behindRows.every(p => p.n >= raidLead.n * TYRA_STORY_CLOSE_BEHIND_RATIO);
     let raidSent = `In raids, ${raidLead.name} is the Guardian you've raided with most, with ${raidLead.n} raid games together`;
-    if (behind.length) {
+    if (behind.length && close) {
       raidSent += `, and ${formatNameList(behind)} ${behind.length === 1 ? 'is' : 'are'} close behind`;
+    } else if (behind.length) {
+      raidSent += `, then ${formatNameList(behind)}`;
     }
     raidSent += '.';
     parts.push(raidSent);
 
     if (allLead) {
-      if (allLead.name === raidLead.name) {
-        parts.push(`Across all activities, ${allLead.name} leads.`);
-      } else {
-        parts.push(`Across all activities, ${allLead.name} leads.`);
-      }
+      parts.push(`Across all activities, ${allLead.name} leads.`);
     }
 
+    // First-played names the same top raid partner, not the all-modes leader.
     const first = firstTogetherSentence(raidLead.name, sources);
     if (first) parts.push(first);
   } else if (allLead) {
     parts.push(`Across all activities, ${allLead.name} leads.`);
-    const first = firstTogetherSentence(allLead.name, sources);
-    if (first) parts.push(first);
   }
 
   // Main fact is raid weeks — already present.
@@ -232,7 +249,8 @@ function raidNightShiftSentence(
       name: day,
       n,
     }));
-    const lead = clearLeader(counts, 1);
+    // A year's leading raid night is the day with the most raids — not a 1.25× gate.
+    const lead = topStrict(counts, 1);
     if (!lead) continue;
     leaders.push({ year: y, day: lead.name });
   }
@@ -600,8 +618,15 @@ export function buildSoloRaid(sources: TyraStorySources): TyraStoryLine | null {
 
   for (const a of raids) {
     const roster = rosterByIid.get(a.instanceId);
-    // Solo = one distinct membership: empty partner list from summary, or no roster with playerCount path.
-    const isSolo = roster ? roster.partnerNames.length === 0 : false;
+    // Solo = one distinct membership. Unknown / filtered-out rosters do not count.
+    let isSolo = false;
+    if (roster) {
+      isSolo = roster.partnerNames.length === 0;
+    } else if (a.soloStatus === 'solo') {
+      isSolo = true;
+    } else {
+      continue; // unknown — do not guess
+    }
     if (!isSolo) continue;
 
     const name = (a.activityName || '').trim() || raidFamilyName(a);
@@ -699,7 +724,11 @@ export function weekdayFromYmd(ymd: {
   return WEEKDAY_NAMES[d.getUTCDay()];
 }
 
-function clearLeader(
+/**
+ * Strict ranking leader (ahead of runner-up, above floor). No 1.25× dominance gate.
+ * Used for "raided with most" and per-year raid-night weekday.
+ */
+export function topStrict(
   counts: Array<{ name: string; n: number }>,
   floor: number
 ): { name: string; n: number } | null {
@@ -710,8 +739,23 @@ function clearLeader(
   const lead = sorted[0];
   if (lead.n < floor) return null;
   const runner = sorted[1];
-  if (!runner) return lead; // sole entry counts as clear when above floor
+  if (!runner) return lead;
   if (lead.n === runner.n) return null;
+  return lead;
+}
+
+/** Pattern clarity: leader must be ≥ LEADER_RATIO × runner-up (hours / rhythm). */
+function clearLeader(
+  counts: Array<{ name: string; n: number }>,
+  floor: number
+): { name: string; n: number } | null {
+  const lead = topStrict(counts, floor);
+  if (!lead) return null;
+  const sorted = counts
+    .filter(c => c.n > 0)
+    .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+  const runner = sorted[1];
+  if (!runner) return lead;
   if (lead.n / runner.n < TYRA_STORY_LEADER_RATIO) return null;
   return lead;
 }

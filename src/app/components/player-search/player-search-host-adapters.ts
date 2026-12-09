@@ -80,6 +80,13 @@ export function build_asFavoritesLoadHost(c: any) {
     },
     setSelectedPlayers: (players: any) => {
       c.selectedPlayers = [...players];
+      try {
+        c.fireteamStats?.clearLastKnownPartners?.();
+        c.tyraStoryRosters = null;
+        c.tyraStoryFetchKey = '';
+      } catch {
+        /* ignore */
+      }
     },
     setSelectedCharacterId: (key: string, id: any) => {
       c.selectedCharacterIds[key] = id;
@@ -119,6 +126,13 @@ export function build_asPlayerSelectLoadHost(c: any) {
     getSelectedPlayers: () => c.selectedPlayers,
     setSelectedPlayers: (players: any) => {
       c.selectedPlayers = [...players];
+      try {
+        c.fireteamStats?.clearLastKnownPartners?.();
+        c.tyraStoryRosters = null;
+        c.tyraStoryFetchKey = '';
+      } catch {
+        /* ignore */
+      }
     },
     pushSelectedPlayer: (player: any) => {
       c.selectedPlayers.push(player);

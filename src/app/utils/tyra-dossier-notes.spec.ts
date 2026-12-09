@@ -304,7 +304,8 @@ describe('selectTyraPanelNotes — insights batch 1', () => {
     expect(line.id).toBe(33);
   });
 
-  it('panel story stays below the short line and Tell me something advances stories after insights', () => {
+  it('Tell me something shows the next unshown story then stops (no loop)', () => {
+    const { collectTyraStories } = require('./tyra-stories');
     const storiesCtx = base({
       tab: 'titles',
       titles: { owned: 3 },
@@ -333,19 +334,27 @@ describe('selectTyraPanelNotes — insights batch 1', () => {
         ],
       },
     });
-    const first = selectTyraPanelStory(storiesCtx, 0);
-    expect(first?.storyId).toBe('story-over-time');
-    expect(first?.text).toContain('weeks of Destiny 2');
+    const stories = collectTyraStories(storiesCtx.stories);
+    expect(stories[0]?.storyId).toBe('story-over-time');
     try {
       localStorage.setItem('dc-tyra-seen-facts', JSON.stringify(['x']));
     } catch {
       /* ignore */
     }
-    // With an empty insight pool, Tell me something moves to the next story.
-    const told = selectTellMeSomething(storiesCtx, { storyIndex: 0 });
+    // Story 1 already shown on the panel.
+    const told = selectTellMeSomething(storiesCtx, {
+      stories,
+      shownStoryIds: new Set([stories[0].storyId]),
+    });
+    expect(told.kind).toBe('story');
     expect(told.story?.storyId).toBe('solo-raid');
-    expect(told.story?.text).toContain('solo in Last Wish');
-    expect(told.nextStoryIndex).toBe(1);
+    expect(told.id).not.toBe(26);
+    const done = selectTellMeSomething(storiesCtx, {
+      stories,
+      shownStoryIds: new Set(stories.map((s: any) => s.storyId)),
+    });
+    expect(done.kind).toBe('none');
+    expect(done.id).toBe(33);
   });
 
   it('is deterministic for the same seed when seen-facts are cleared', () => {
@@ -479,6 +488,11 @@ describe('selectTyraPanelNotes — P1 wired path via insightSourcesFor', () => {
     });
     const told = selectTellMeSomething(ctx);
     expect(told.id).toBe(59);
+    expect(told.kind).toBe('insight');
+    // Seen only after the caller shows the line (narrator remembers pendingSeenFactIds).
+    expect(!!told.factId && loadTyraSeenFactIds().has(told.factId)).toBe(false);
+    const { rememberTyraSeenFactIds } = require('./tyra-seen-facts');
+    rememberTyraSeenFactIds(told.pendingSeenFactIds || []);
     expect(!!told.factId && loadTyraSeenFactIds().has(told.factId)).toBe(true);
     expect(selectTyraInlineLine(ctx)?.id).toBe(59);
   });

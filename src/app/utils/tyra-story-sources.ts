@@ -13,7 +13,15 @@ import {
   type TyraStorySources,
 } from './tyra-stories';
 
-/** Map Time Story unified records to story activities (instance already unique per walk). */
+/** D1 and D2 instance ids both start at 1 — always key by game + instance. */
+export function tyraStoryInstanceKey(
+  game: 'D1' | 'D2' | string,
+  instanceId: string | number
+): string {
+  return `${game === 'D1' ? 'D1' : 'D2'}|${String(instanceId)}`;
+}
+
+/** Map Time Story unified records to story activities (unique per game + instance). */
 export function tyraStoryActivitiesFromRecords(
   records: UnifiedBreakdownSource[] | null | undefined
 ): TyraStoryActivity[] {
@@ -21,9 +29,11 @@ export function tyraStoryActivitiesFromRecords(
   const seen = new Set<string>();
   for (const row of records || []) {
     const instanceId = row.instanceId != null ? String(row.instanceId) : '';
-    if (!instanceId || seen.has(instanceId)) continue;
+    if (!instanceId) continue;
     if (!row.period || (row.game !== 'D1' && row.game !== 'D2')) continue;
-    seen.add(instanceId);
+    const key = tyraStoryInstanceKey(row.game, instanceId);
+    if (seen.has(key)) continue;
+    seen.add(key);
     out.push({
       instanceId,
       period: row.period,
@@ -83,6 +93,14 @@ export function buildTyraStorySources(input: {
         r.durationSeconds > 0 ? r.durationSeconds : a?.seconds || 0,
     };
   });
+  // Stamp soloStatus from known rosters onto activities (unknown stays unset).
+  const rosterByIid = new Map(d2Rosters.map(r => [r.instanceId, r]));
+  for (const a of activities) {
+    if (a.game !== 'D2') continue;
+    const r = rosterByIid.get(a.instanceId);
+    if (!r) continue;
+    a.soloStatus = r.partnerNames.length === 0 ? 'solo' : 'with';
+  }
   return {
     pending: !!input.pending,
     timeZone: input.timeZone || null,

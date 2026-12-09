@@ -4,15 +4,16 @@ import {
   selectTellMeSomething,
   selectTyraInlineLine,
   selectTyraPanelNotes,
-  selectTyraPanelStory,
+  selectTyraPanelStoryFromList,
   selectYearInReviewForPanel,
   TyraDossierNotesContext,
   TyraNoteLine,
 } from '../utils/tyra-dossier-notes';
 import type { TyraInsightTap } from '../utils/tyra-insights';
-import type { TyraStoryLine } from '../utils/tyra-stories';
+import { collectTyraStories, type TyraStoryLine } from '../utils/tyra-stories';
 import type { TyraYearInReviewTeaser } from '../utils/tyra-year-review';
 import { fillTyraTemplate, tyraLineById } from '../data/tyra-lines';
+import { rememberTyraSeenFactIds } from '../utils/tyra-seen-facts';
 
 
 const STORAGE_KEY = 'dc-tyra-narrator';
@@ -40,8 +41,12 @@ export class TyraNarratorService {
   readonly iconUrl = signal<string | null>(null);
   /** Latest dossier snapshot for note selection (no identifiers for analytics). */
   readonly notesContext = signal<TyraDossierNotesContext | null>(null);
-  /** Which qualifying longer story the panel is showing (advances via Tell me something). */
+  /** Which qualifying longer story the panel is showing. */
   readonly storyIndex = signal(0);
+  /** Short insight picked by Tell me something (shown until the next pick/context). */
+  readonly tellMeLine = signal<TyraNoteLine | null>(null);
+  /** Stories computed once per notes context — never inside a template getter. */
+  readonly resolvedStories = signal<TyraStoryLine[]>([]);
 
   private readonly manifest = inject(DestinyManifestService);
   /** True after a definitive lookup (icon found or confirmed missing). */
@@ -50,6 +55,10 @@ export class TyraNarratorService {
   private iconLookupFailedOnce = false;
   /** Host registers tap-through to the proving UI. */
   private insightTapHandler: ((tap: TyraInsightTap) => void) | null = null;
+  /** Story ids already shown (initial panel story counts). */
+  private shownStoryIds = new Set<string>();
+  /** Key of the context the resolved stories were built for. */
+  private storiesContextKey = '';
 
   constructor() {
     try {
@@ -78,11 +87,13 @@ export class TyraNarratorService {
     if (!active) {
       this.panelOpen.set(false);
       this.notesContext.set(null);
+      this.clearStoryState();
     }
   }
 
   publishNotesContext(ctx: TyraDossierNotesContext | null): void {
     this.notesContext.set(ctx);
+    this.rebuildStoriesIfNeeded(ctx);
   }
 
   /** Player-search registers navigation for spoken-line taps. */
@@ -128,7 +139,13 @@ export class TyraNarratorService {
   /** Longer story below the short insight line; null when hidden or silent. */
   panelStory(): TyraStoryLine | null {
     if (!this.enabled()) return null;
-    return selectTyraPanelStory(this.notesContext(), this.storyIndex());
+    return selectTyraPanelStoryFromList(this.resolvedStories(), this.storyIndex());
+  }
+
+  /** Optional short insight from the last Tell me something tap. */
+  panelTellMeLine(): TyraNoteLine | null {
+    if (!this.enabled()) return null;
+    return this.tellMeLine();
   }
 
   tellMeSomethingLabel(): string {
@@ -137,8 +154,8 @@ export class TyraNarratorService {
   }
 
   /**
-   * Advance unused short insights, then the next qualifying longer story.
-   * Returns the spoken line (also bumps storyIndex when a story is chosen).
+   * Advance unused short insights (shown in the panel), then the next unshown story.
+   * Stops after the last story (no loop). Marks insights seen only after display.
    */
   tellMeSomething(): TyraNoteLine {
     if (!this.enabled()) {
@@ -148,11 +165,28 @@ export class TyraNarratorService {
       };
     }
     const result = selectTellMeSomething(this.notesContext(), {
-      storyIndex: this.storyIndex(),
+      stories: this.resolvedStories(),
+      shownStoryIds: this.shownStoryIds,
     });
-    if (result.nextStoryIndex != null) {
-      this.storyIndex.set(result.nextStoryIndex);
+    if (result.kind === 'insight') {
+      this.tellMeLine.set({
+        id: result.id,
+        text: result.text,
+        factId: result.factId,
+        tap: result.tap || null,
+      });
+      if (result.pendingSeenFactIds?.length) {
+        rememberTyraSeenFactIds(result.pendingSeenFactIds);
+      }
+      return result;
     }
+    if (result.kind === 'story' && result.story && result.storyIndex != null) {
+      this.tellMeLine.set(null);
+      this.storyIndex.set(result.storyIndex);
+      this.shownStoryIds.add(result.story.storyId);
+      return result;
+    }
+    this.tellMeLine.set(null);
     return result;
   }
 
@@ -193,6 +227,31 @@ export class TyraNarratorService {
     }
   }
 
+  private rebuildStoriesIfNeeded(ctx: TyraDossierNotesContext | null): void {
+    if (!ctx || ctx.statsPending) {
+      this.clearStoryState();
+      return;
+    }
+    const key = storyContextKey(ctx);
+    if (key === this.storiesContextKey && this.resolvedStories().length) {
+      return;
+    }
+    const stories = collectTyraStories(ctx.stories || null);
+    this.storiesContextKey = key;
+    this.resolvedStories.set(stories);
+    this.storyIndex.set(0);
+    this.tellMeLine.set(null);
+    this.shownStoryIds = new Set(stories[0] ? [stories[0].storyId] : []);
+  }
+
+  private clearStoryState(): void {
+    this.resolvedStories.set([]);
+    this.storyIndex.set(0);
+    this.tellMeLine.set(null);
+    this.shownStoryIds = new Set();
+    this.storiesContextKey = '';
+  }
+
   private persist(): void {
     try {
       localStorage.setItem(STORAGE_KEY, this.enabled() ? '1' : '0');
@@ -200,4 +259,21 @@ export class TyraNarratorService {
       /* private browsing */
     }
   }
+}
+
+function storyContextKey(ctx: TyraDossierNotesContext): string {
+  const s = ctx.stories;
+  const actN = s?.activities?.length || 0;
+  const rostN = s?.d2Rosters?.length || 0;
+  const partN = s?.partners?.length || 0;
+  return [
+    ctx.accountKey,
+    ctx.dateKey,
+    s?.timeZone || '',
+    s?.asOfYear ?? '',
+    s?.pending ? '1' : '0',
+    actN,
+    rostN,
+    partN,
+  ].join('|');
 }
