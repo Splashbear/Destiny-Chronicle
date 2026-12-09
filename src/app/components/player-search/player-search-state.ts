@@ -276,6 +276,19 @@ export abstract class PlayerSearchState {
   }> | null = null;
   tyraInsightDayRollup: any | null = null;
   tyraInsightPending = false;
+  /** Unified Time Story records for longer Tyra stories (same walk as day rollup). */
+  tyraStoryRecords: any[] | null = null;
+  /** D2 raid rosters from already-built Played With summaries (no Bungie). */
+  tyraStoryRosters: Array<{
+    instanceId: string;
+    durationSeconds: number;
+    period: string;
+    partnerNames: string[];
+  }> | null = null;
+  /** Lookup key the story roster/partner prefetch belongs to. */
+  tyraStoryFetchKey = '';
+  /** In-flight story prefetch promise (one per lookup). */
+  tyraStoryFetchInflight: Promise<void> | null = null;
   /** Scoped Active is a lower bound (some D1 durations still missing after cache backfill). */
   breakdownActiveDurationIncomplete = false;
   /** Selected activity card labels for filtering; empty = show all */

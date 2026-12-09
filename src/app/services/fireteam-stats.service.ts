@@ -185,12 +185,137 @@ export class FireteamStatsSession {
   }
 }
 
+/** One account's finished Played With partner bag for client-side merge. */
+export interface FireteamPartnerBag {
+  accountId: string;
+  partners: FireteamPartnerRow[];
+}
+
+/**
+ * Merge per-account partner bags by membership id.
+ * Prefers each bag's `perAccount` slice for that accountId when present (avoids
+ * re-adding an already-combined total). Otherwise sums `activitiesTogether` —
+ * that can double-count a game both of the visitor's accounts were in.
+ * Drops partners whose membership id is in `ownIds` (the loaded lookup accounts).
+ */
+export function mergeFireteamPartnerRows(
+  bags: FireteamPartnerBag[],
+  ownIds: ReadonlySet<string> = new Set()
+): FireteamPartnerRow[] {
+  const byId = new Map<string, FireteamPartnerRow>();
+  for (const bag of bags || []) {
+    const accountId = String(bag.accountId || '').trim();
+    for (const p of bag.partners || []) {
+      const pid = String(p.membershipId || '').trim();
+      if (pid && ownIds.has(pid)) continue;
+      const slice = accountId
+        ? p.perAccount?.find(a => String(a.id) === accountId)
+        : undefined;
+      const games = Number(slice?.activitiesTogether ?? p.activitiesTogether) || 0;
+      const time = Number(slice?.timeTogetherSeconds ?? p.timeTogetherSeconds) || 0;
+      const firstPlayed = slice?.firstPlayedTogether || p.firstPlayedTogether;
+      const lastPlayed = slice?.lastPlayedTogether || p.lastPlayedTogether;
+      const key = pid || `name:${p.displayName}`;
+      const cur = byId.get(key);
+      if (!cur) {
+        byId.set(key, {
+          membershipId: pid || p.membershipId,
+          displayName: p.displayName,
+          activitiesTogether: games,
+          timeTogetherSeconds: time,
+          firstPlayedTogether: firstPlayed,
+          lastPlayedTogether: lastPlayed,
+          firstInstanceId: p.firstInstanceId,
+          lastInstanceId: p.lastInstanceId,
+        });
+        continue;
+      }
+      cur.activitiesTogether += games;
+      cur.timeTogetherSeconds += time;
+      if (
+        firstPlayed &&
+        (!cur.firstPlayedTogether || firstPlayed < cur.firstPlayedTogether)
+      ) {
+        cur.firstPlayedTogether = firstPlayed;
+        cur.firstInstanceId = p.firstInstanceId;
+      }
+      if (
+        lastPlayed &&
+        (!cur.lastPlayedTogether || lastPlayed > cur.lastPlayedTogether)
+      ) {
+        cur.lastPlayedTogether = lastPlayed;
+        cur.lastInstanceId = p.lastInstanceId;
+      }
+    }
+  }
+  return [...byId.values()].sort(
+    (a, b) =>
+      b.activitiesTogether - a.activitiesTogether ||
+      a.displayName.localeCompare(b.displayName)
+  );
+}
+
+/** Drop the visitor's own loaded accounts from a partner list. */
+export function excludeOwnAccountsFromPartners(
+  partners: FireteamPartnerRow[],
+  ownIds: ReadonlySet<string>
+): FireteamPartnerRow[] {
+  if (!ownIds.size) return partners.map(p => ({ ...p }));
+  return partners
+    .filter(p => {
+      const id = String(p.membershipId || '').trim();
+      return !id || !ownIds.has(id);
+    })
+    .map(p => ({ ...p }));
+}
+
+/** True when a multi-account Played With response is complete for every expected id. */
+export function isCompleteCombinedPlayedWith(
+  opts: {
+    pending?: boolean;
+    partial?: boolean;
+    source?: string;
+    accounts?: Array<{ id?: string; status?: string; refreshing?: boolean }> | null;
+  },
+  expectedIds: string[]
+): boolean {
+  const ids = [...new Set((expectedIds || []).map(String).filter(Boolean))];
+  if (!ids.length) return false;
+  if (opts.pending || opts.partial) return false;
+  const accounts = opts.accounts || [];
+  const byId = new Map(accounts.map(a => [String(a.id || ''), a]));
+  for (const id of ids) {
+    const a = byId.get(id);
+    if (!a) return false;
+    if (a.status && a.status !== 'ready') return false;
+    if (a.refreshing) return false;
+  }
+  // Legacy combined summary is only acceptable when not partial (already gated) and
+  // every expected account is present as ready above.
+  if (opts.source === 'summary' && accounts.length && accounts.length !== ids.length) {
+    return false;
+  }
+  return true;
+}
+
 @Injectable({
   providedIn: 'root'
 })
 export class FireteamStatsService {
   /** Last Played With partner list from a finished session (for local username search). */
   private lastKnownPartners: FireteamPartnerRow[] = [];
+  /**
+   * Dossier lookup key for a ready *combined* partner list (all D2 accounts).
+   * Single-account Played With loads never set this — that would mislabel one account as the whole lookup.
+   */
+  private lastKnownPartnersLookupKey = '';
+  /** Per-account partner lists from single-account Played With sessions this visit. */
+  private partnersByAccountId = new Map<string, FireteamPartnerRow[]>();
+  /** Combined partners only from a complete multi-id session (never from prefetch). */
+  private combinedPartners: FireteamPartnerRow[] = [];
+  private partnersChangedHandlers = new Set<() => void>();
+  /** Bumps when stored partner data for stories actually changes (notes refresh gate). */
+  private partnersEpoch = 0;
   /**
    * In-memory Played With row focus after tapping a fireteam name on Activities.
    * Never written to analytics or DOM data- attributes.
@@ -203,9 +328,102 @@ export class FireteamStatsService {
     private pgcrApi: PgcrApiService
   ) {}
 
-  /** Partners from the most recent Played With session (empty if never loaded). */
-  getLastKnownPartners(): FireteamPartnerRow[] {
+  /** Stable key for the loaded accounts so partners cannot leak across lookups. */
+  static lookupKey(
+    players: Array<{ game?: string; membershipType?: number | string; membershipId?: string }>
+  ): string {
+    return (players || [])
+      .map(
+        p =>
+          `${p.game || ''}|${p.membershipType ?? ''}|${p.membershipId || ''}`
+      )
+      .sort()
+      .join(',');
+  }
+
+  /** Subscribe to partner-cache updates (Tyra notes refresh). Returns unsubscribe. */
+  onPartnersChanged(handler: () => void): () => void {
+    this.partnersChangedHandlers.add(handler);
+    return () => this.partnersChangedHandlers.delete(handler);
+  }
+
+  private notifyPartnersChanged(): void {
+    this.partnersEpoch++;
+    for (const h of this.partnersChangedHandlers) {
+      try {
+        h();
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Epoch for partner-store changes — Played With emits partnersReady only when this moves. */
+  getPartnersEpoch(): number {
+    return this.partnersEpoch;
+  }
+
+  /**
+   * Partners from the most recent Played With session (empty if never loaded).
+   * When `lookupKey` is passed, returns the combined list only if that key was stored
+   * as a full-lookup combined result — never a single-account list under a multi-account key.
+   */
+  getLastKnownPartners(lookupKey?: string): FireteamPartnerRow[] {
+    if (lookupKey != null && lookupKey !== '') {
+      if (lookupKey === this.lastKnownPartnersLookupKey && this.combinedPartners.length) {
+        return this.combinedPartners.map(p => ({ ...p }));
+      }
+      return [];
+    }
     return this.lastKnownPartners.map(p => ({ ...p }));
+  }
+
+  /**
+   * Partners for Tyra stories: combined across every expected D2 membership id, or [].
+   * Never returns a single-account list when more than one account is expected.
+   */
+  getStoryPartners(
+    dossierLookupKey: string,
+    d2MembershipIds: string[]
+  ): FireteamPartnerRow[] {
+    const ids = [...new Set((d2MembershipIds || []).map(String).filter(Boolean))];
+    if (!ids.length) return [];
+    const own = new Set(ids);
+    if (
+      dossierLookupKey &&
+      dossierLookupKey === this.lastKnownPartnersLookupKey &&
+      this.combinedPartners.length
+    ) {
+      return excludeOwnAccountsFromPartners(this.combinedPartners, own);
+    }
+    if (ids.length === 1) {
+      if (!this.partnersByAccountId.has(ids[0])) return [];
+      return excludeOwnAccountsFromPartners(
+        this.partnersByAccountId.get(ids[0]) || [],
+        own
+      );
+    }
+    const bags: FireteamPartnerBag[] = [];
+    for (const id of ids) {
+      if (!this.partnersByAccountId.has(id)) return []; // incomplete — stay silent
+      bags.push({ accountId: id, partners: this.partnersByAccountId.get(id) || [] });
+    }
+    return mergeFireteamPartnerRows(bags, own);
+  }
+
+  /** Replace the cached combined partners for a full dossier lookup (tests / explicit set). */
+  setLastKnownPartners(lookupKey: string, partners: FireteamPartnerRow[]): void {
+    this.lastKnownPartnersLookupKey = lookupKey || '';
+    this.combinedPartners = (partners || []).map(p => ({ ...p }));
+    this.lastKnownPartners = this.combinedPartners.map(p => ({ ...p }));
+    this.notifyPartnersChanged();
+  }
+
+  clearLastKnownPartners(): void {
+    this.lastKnownPartners = [];
+    this.lastKnownPartnersLookupKey = '';
+    this.combinedPartners = [];
+    this.partnersByAccountId.clear();
   }
 
   /** Ask Played With to highlight this partner once the list is ready. */
@@ -225,18 +443,74 @@ export class FireteamStatsService {
     return this.focusPartnerMembershipId;
   }
 
-  private rememberPartners(session: FireteamStatsSession): void {
-    const partners = session.getPartners();
-    if (partners.length) {
-      this.lastKnownPartners = partners.map(p => ({ ...p }));
+  /**
+   * Remember partners from a finished session.
+   * Single-account sessions → per-account bag only (never under the dossier combined key).
+   * Multi-id sessions → combined store only when the response is complete for every id.
+   * Combined bags are never written into per-account slots (would multiply on merge).
+   */
+  private rememberPartners(
+    session: FireteamStatsSession,
+    opts: {
+      accountIds: string[];
+      dossierLookupKey?: string;
+      apiPartial?: boolean;
+      apiPending?: boolean;
+      apiSource?: string;
     }
+  ): void {
+    const accountIds = [...new Set((opts.accountIds || []).map(String).filter(Boolean))];
+    if (!accountIds.length) return;
+    const partners = session.getPartners().map(p => ({ ...p }));
+    this.lastKnownPartners = partners.map(p => ({ ...p }));
+
+    if (accountIds.length === 1) {
+      const id = accountIds[0];
+      const prev = this.partnersByAccountId.get(id);
+      const same =
+        prev &&
+        prev.length === partners.length &&
+        prev.every(
+          (p, i) =>
+            p.membershipId === partners[i]?.membershipId &&
+            p.activitiesTogether === partners[i]?.activitiesTogether
+        );
+      this.partnersByAccountId.set(id, partners);
+      if (!same) this.notifyPartnersChanged();
+      return;
+    }
+
+    // Multi-id: store as combined only when complete; never fan out into per-account bags.
+    const complete = isCompleteCombinedPlayedWith(
+      {
+        pending: opts.apiPending || session.pendingBuild,
+        partial: opts.apiPartial ?? session.partial,
+        source: opts.apiSource,
+        accounts: session.accounts,
+      },
+      accountIds
+    );
+    if (!complete || !opts.dossierLookupKey) return;
+    const own = new Set(accountIds);
+    const cleaned = excludeOwnAccountsFromPartners(partners, own);
+    const prevSig = `${this.lastKnownPartnersLookupKey}|${this.combinedPartners
+      .map(p => `${p.membershipId}:${p.activitiesTogether}`)
+      .join(',')}`;
+    this.lastKnownPartnersLookupKey = opts.dossierLookupKey;
+    this.combinedPartners = cleaned;
+    const nextSig = `${opts.dossierLookupKey}|${cleaned
+      .map(p => `${p.membershipId}:${p.activitiesTogether}`)
+      .join(',')}`;
+    if (prevSig !== nextSig) this.notifyPartnersChanged();
   }
 
   async createSession(
     membershipIds: string[],
     onChunk?: (session: FireteamStatsSession) => void,
-    opts: { include?: string[]; sortBy?: string } = {}
+    opts: { include?: string[]; sortBy?: string; lookupKey?: string } = {}
   ): Promise<FireteamStatsSession> {
+    const dossierKey = String(opts.lookupKey || '').trim();
+    const accountIds = [...new Set((membershipIds || []).map(String).filter(Boolean))];
     const allIds = await this.collectInstanceIds(membershipIds);
     const session = new FireteamStatsSession(membershipIds, allIds.length);
 
@@ -272,13 +546,27 @@ export class FireteamStatsService {
             perAccount: p.perAccount
           }))
         );
-        this.rememberPartners(session);
+        this.rememberPartners(session, {
+          accountIds,
+          dossierLookupKey: dossierKey,
+          apiPartial: !!api.partial,
+          apiPending: false,
+          apiSource: api.source,
+        });
         onChunk?.(session);
         return session;
       }
       // Empty ready summary (0 partners) — still treat as API so we skip local scan.
       if (api && !api.pending) {
         session.fromApi = true;
+        // Mark single-account as finished with an empty bag so merge can proceed.
+        this.rememberPartners(session, {
+          accountIds,
+          dossierLookupKey: dossierKey,
+          apiPartial: !!api.partial,
+          apiPending: false,
+          apiSource: api.source,
+        });
         onChunk?.(session);
         return session;
       }
@@ -302,7 +590,10 @@ export class FireteamStatsService {
       await yieldToUi();
     }
 
-    this.rememberPartners(session);
+    this.rememberPartners(session, {
+      accountIds,
+      dossierLookupKey: dossierKey,
+    });
     return session;
   }
 

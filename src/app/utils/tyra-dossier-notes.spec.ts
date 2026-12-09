@@ -1,6 +1,7 @@
 import {
   selectTodayGreetingId,
   selectTellMeSomething,
+  selectTyraPanelStory,
   selectTyraInlineLine,
   selectTyraPanelNotes,
   TyraDossierNotesContext,
@@ -303,6 +304,61 @@ describe('selectTyraPanelNotes — insights batch 1', () => {
     expect(line.id).toBe(33);
   });
 
+  it('Tell me something shows the next unshown story then stops (no loop)', () => {
+    const { collectTyraStories } = require('./tyra-stories');
+    const storiesCtx = base({
+      tab: 'titles',
+      titles: { owned: 3 },
+      insights: { pending: false },
+      stories: {
+        pending: false,
+        asOfYear: 2026,
+        activities: [
+          {
+            instanceId: 'solo-1',
+            period: '2020-01-01T12:00:00Z',
+            game: 'D2',
+            mode: 4,
+            sectionKey: 'mode-4',
+            seconds: 7200,
+            activityName: 'Last Wish',
+          },
+        ],
+        d2Rosters: [
+          {
+            instanceId: 'solo-1',
+            durationSeconds: 7200,
+            period: '2020-01-01T12:00:00Z',
+            partnerNames: [],
+            state: 'solo',
+          },
+        ],
+      },
+    });
+    const stories = collectTyraStories(storiesCtx.stories);
+    expect(stories[0]?.storyId).toBe('story-over-time');
+    try {
+      localStorage.setItem('dc-tyra-seen-facts', JSON.stringify(['x']));
+    } catch {
+      /* ignore */
+    }
+    // Story 1 already shown on the panel.
+    const told = selectTellMeSomething(storiesCtx, {
+      stories,
+      shownStoryIds: new Set([stories[0].storyId]),
+    });
+    expect(told.kind).toBe('story');
+    expect(told.story?.storyId).toBe('solo-raid');
+    expect(told.id).not.toBe(26);
+    const done = selectTellMeSomething(storiesCtx, {
+      stories,
+      shownStoryIds: new Set(stories.map((s: any) => s.storyId)),
+    });
+    expect(done.kind).toBe('none');
+    expect(done.id).toBe(33);
+    expect(done.text.length).toBeGreaterThan(0);
+  });
+
   it('is deterministic for the same seed when seen-facts are cleared', () => {
     const run = () => {
       try {
@@ -434,6 +490,11 @@ describe('selectTyraPanelNotes — P1 wired path via insightSourcesFor', () => {
     });
     const told = selectTellMeSomething(ctx);
     expect(told.id).toBe(59);
+    expect(told.kind).toBe('insight');
+    // Seen only after the caller shows the line (narrator remembers pendingSeenFactIds).
+    expect(!!told.factId && loadTyraSeenFactIds().has(told.factId)).toBe(false);
+    const { rememberTyraSeenFactIds } = require('./tyra-seen-facts');
+    rememberTyraSeenFactIds(told.pendingSeenFactIds || []);
     expect(!!told.factId && loadTyraSeenFactIds().has(told.factId)).toBe(true);
     expect(selectTyraInlineLine(ctx)?.id).toBe(59);
   });

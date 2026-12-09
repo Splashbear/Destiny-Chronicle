@@ -25,6 +25,13 @@ import { beginDaySwipeFromEvent, resolveDaySwipe } from '../../utils/mobile-day-
 import { mobileMoreAriaSelected } from '../../utils/mobile-more-tabs';
 import { buildTyraNotesContext } from '../../utils/build-tyra-notes-context';
 import {
+  tyraStoryActivitiesFromRecords,
+  tyraStoryRaidInstanceIds,
+  tyraStoryRostersFromApi,
+} from '../../utils/tyra-story-sources';
+import { FireteamStatsService } from '../../services/fireteam-stats.service';
+import { classifyRaidRosterFromPgcr } from '../../utils/played-with-roster-filters';
+import {
   getCachedPlayedWithAccounts,
   getCachedHeatmapMembershipIds,
   getCachedHeatmapCharacterMeta,
@@ -601,18 +608,30 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     return classSeconds;
   }
 
+  /** Same key Played With uses for combined partner prefetch. */
+  get tyraPartnerLookupKey(): string {
+    return FireteamStatsService.lookupKey(this.selectedPlayers || []);
+  }
+
   /**
-   * In-memory Played With partners only (idea 5). Empty when Played With was never
-   * opened this session — never creates a session or walks PGCR cache.
+   * Combined Played With partners for Tyra stories only.
+   * Empty until every loaded D2 account is covered (or a combined prefetch finished).
+   * Never creates a session or walks PGCR cache from here.
    */
   getTyraPlayedWithPartners(): Array<{
     displayName: string;
     activitiesTogether: number;
     firstPlayedTogether?: string | null;
+    firstInstanceId?: string | null;
+    firstActivityName?: string | null;
     timeTogetherSeconds?: number;
   }> {
     try {
-      const rows = this.fireteamStats?.getLastKnownPartners?.() || [];
+      const d2Ids = (this.selectedPlayers || [])
+        .filter((p: any) => (p.game || 'D2') !== 'D1' && p.membershipId)
+        .map((p: any) => String(p.membershipId));
+      const rows =
+        this.fireteamStats?.getStoryPartners?.(this.tyraPartnerLookupKey, d2Ids) || [];
       return rows
         .map((p: any) => ({
           displayName: String(p?.displayName || '').trim(),
@@ -620,12 +639,19 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
           firstPlayedTogether: p?.firstPlayedTogether
             ? String(p.firstPlayedTogether).slice(0, 10)
             : null,
+          firstInstanceId: p?.firstInstanceId ? String(p.firstInstanceId) : null,
+          firstActivityName: null as string | null,
           timeTogetherSeconds: Number(p?.timeTogetherSeconds) || 0,
         }))
         .filter((p: any) => !!p.displayName && p.activitiesTogether > 0);
     } catch {
       return [];
     }
+  }
+
+  /** Played With finished a load — republish notes once so partner sentences can appear. */
+  onTyraPlayedWithPartnersReady(): void {
+    this.publishTyraNotesContext?.();
   }
 
   /** Lean Firsts rows for P1 insights — already-loaded raids/dungeons only. */
@@ -1790,6 +1816,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
             }
           : null;
         this.tyraInsightDayRollup = view.dayRollup || null;
+        this.tyraStoryRecords = view.records || null;
         // All-years rows for idea 10 (independent of the year filter UI).
         try {
           this.tyraAllYearsBreakdownRows =
@@ -1798,6 +1825,8 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
           /* keep prior snapshot */
         }
         this.tyraInsightPending = false;
+        // Story rosters + partners from already-built summaries (not on panel open).
+        void this.ensureTyraStoryPlayedWith(view.records || []);
       } else if (!this.breakdownActiveTimeSeconds) {
         this.breakdownActiveTimeSeconds = 0;
         this.breakdownActiveDurationIncomplete = false;
@@ -1805,6 +1834,8 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
         this.tyraInsightYearBarsByGame = null;
         this.tyraInsightDayRollup = null;
         this.tyraAllYearsBreakdownRows = null;
+        this.tyraStoryRecords = null;
+        this.tyraStoryRosters = null;
         this.tyraInsightPending = false;
       }
     } catch (err) {
@@ -1816,6 +1847,116 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       this.loadingActivityBreakdown = false;
       this.publishTyraNotesContext();
       this.cdr.markForCheck();
+    }
+  }
+
+  /**
+   * Prefetch D2 raid rosters for Tyra stories (read-only /played-with/rosters).
+   * Never calls /played-with/stats (that can enqueue a build). Never walks local PGCR
+   * as a fallback scan — only reads the browser PGCR cache for already-known reports.
+   * One in-flight fetch per lookup; stale responses are dropped.
+   */
+  protected ensureTyraStoryPlayedWith(records: any[]): void {
+    const lookupKey = FireteamStatsService.lookupKey(this.selectedPlayers || []);
+    if (!lookupKey) return;
+    if (this.tyraStoryFetchKey === lookupKey && this.tyraStoryRosters) {
+      return;
+    }
+    if (this.tyraStoryFetchInflight && this.tyraStoryFetchKey === lookupKey) {
+      return;
+    }
+    this.tyraStoryFetchKey = lookupKey;
+    const run = this.runTyraStoryRosterFetch(lookupKey, records || []);
+    this.tyraStoryFetchInflight = run.finally(() => {
+      if (this.tyraStoryFetchInflight === run) this.tyraStoryFetchInflight = null;
+    });
+  }
+
+  private async runTyraStoryRosterFetch(
+    lookupKey: string,
+    records: any[]
+  ): Promise<void> {
+    try {
+      const d2Ids = (this.selectedPlayers || [])
+        .filter((p: any) => (p.game || 'D2') !== 'D1' && p.membershipId)
+        .map((p: any) => String(p.membershipId));
+      if (!d2Ids.length) return;
+
+      const activities = tyraStoryActivitiesFromRecords(records || []);
+      const raidIds = tyraStoryRaidInstanceIds(activities);
+      if (!raidIds.length || !this.pgcrApiService?.fetchPlayedWithRosters) {
+        if (this.tyraStoryFetchKey === lookupKey) this.publishTyraNotesContext();
+        return;
+      }
+
+      const chunkSize = 120;
+      const merged: Record<string, any> = {};
+      for (let i = 0; i < raidIds.length; i += chunkSize) {
+        if (this.tyraStoryFetchKey !== lookupKey) return; // stale
+        const chunk = raidIds.slice(i, i + chunkSize);
+        const resp = await this.pgcrApiService.fetchPlayedWithRosters({
+          membershipIds: d2Ids,
+          instanceIds: chunk,
+        });
+        if (!resp || resp.pending) break;
+        Object.assign(merged, resp.rosters || {});
+      }
+
+      // Publish archive rosters first so lookup / panel stay responsive.
+      if (this.tyraStoryFetchKey !== lookupKey) return;
+      this.tyraStoryRosters = tyraStoryRostersFromApi(merged);
+      this.publishTyraNotesContext();
+      this.cdr.markForCheck();
+
+      // Fill unknown post-archive raids from the browser PGCR cache only (no Bungie).
+      // Deferred off the lookup path — never scan IndexedDB on the main thread mid-load.
+      const unknownIds = raidIds.filter(
+        id => !merged[id] || merged[id].state === 'unknown'
+      );
+      if (unknownIds.length && this.pgcrCacheService?.getBatch) {
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+        if (this.tyraStoryFetchKey !== lookupKey) return;
+        const own = new Set(d2Ids);
+        const periodByIid = new Map(
+          activities.filter(a => a.game === 'D2').map(a => [a.instanceId, a.period])
+        );
+        let filled = false;
+        for (let i = 0; i < unknownIds.length; i += 400) {
+          if (this.tyraStoryFetchKey !== lookupKey) return;
+          const chunk = unknownIds.slice(i, i + 400);
+          const batch = await this.pgcrCacheService.getBatch(chunk);
+          for (const id of chunk) {
+            const pgcr = batch.get(id);
+            if (!pgcr) continue;
+            const classified = classifyRaidRosterFromPgcr(
+              pgcr as any,
+              own,
+              periodByIid.get(id) || null
+            );
+            if (classified.state === 'unknown') continue;
+            if (classified.state === 'solo') {
+              merged[id] = { state: 'solo', names: [] };
+            } else {
+              merged[id] = {
+                state: 'with',
+                names: classified.names.map((displayName: string) => ({
+                  displayName,
+                  membershipId: '',
+                })),
+              };
+            }
+            filled = true;
+          }
+          await new Promise<void>(resolve => setTimeout(resolve, 0));
+        }
+        if (filled && this.tyraStoryFetchKey === lookupKey) {
+          this.tyraStoryRosters = tyraStoryRostersFromApi(merged);
+          this.publishTyraNotesContext();
+          this.cdr.markForCheck();
+        }
+      }
+    } catch {
+      /* stories stay silent on partner sentences */
     }
   }
 

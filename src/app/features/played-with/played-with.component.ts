@@ -2,10 +2,12 @@ import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
   Component,
+  EventEmitter,
   inject,
   Input,
   OnChanges,
   OnDestroy,
+  Output,
   SimpleChanges
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -98,8 +100,18 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
   @Input() accounts: PlayedWithAccountChoice[] = [];
   /** Header account-card keys (site-wide filter). Empty = no card filter. */
   @Input() accountKeys: string[] = [];
+  /**
+   * Dossier lookup key (`FireteamStatsService.lookupKey(selectedPlayers)`).
+   * Passed into createSession for multi-id completeness checks only — single-account
+   * loads are stored per membership id, never as the combined result.
+   */
+  @Input() partnerLookupKey = '';
+  /** Parent republishes Tyra notes once when partners are ready for stories. */
+  @Output() partnersReady = new EventEmitter<void>();
   selectedId = '';
   private accountKeysKey = '';
+  /** Last FireteamStats partnersEpoch we emitted for — skip polls with unchanged data. */
+  private lastEmittedPartnersEpoch = -1;
 
   session: FireteamStatsSession | null = null;
   coverage: FireteamCoverage | null = null;
@@ -333,7 +345,8 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
           return;
         }
         this.applySession(s);
-      }
+      },
+      { lookupKey: this.partnerLookupKey || undefined }
     );
 
     if (token !== this.reloadToken) {
@@ -358,6 +371,11 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
         }
       }, PlayedWithComponent.POLL_MS);
       return;
+    }
+
+    // Per-account session finished — refresh Tyra notes only when partner data changed.
+    if (token === this.reloadToken) {
+      this.emitPartnersReadyIfChanged();
     }
 
     if (session.fromApi) {
@@ -395,6 +413,17 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
       ? formatBuildProgress(session.pendingStatus, session.pendingPosition, session.pendingProgress)
       : '';
     this.cdr.markForCheck();
+  }
+
+  /**
+   * Emit partnersReady only when stored partner data for stories actually changed.
+   * Does not call /played-with/stats for other accounts (that can queue server builds).
+   */
+  private emitPartnersReadyIfChanged(): void {
+    const epoch = this.fireteamStats.getPartnersEpoch();
+    if (epoch === this.lastEmittedPartnersEpoch) return;
+    this.lastEmittedPartnersEpoch = epoch;
+    this.partnersReady.emit();
   }
 
   private applySort(): void {

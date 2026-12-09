@@ -49,6 +49,15 @@ export function resetSessionForPrimarySelect(c: any): void {
   c.tyraMedalsLean = null;
   c.tyraInsightDayRollup = null;
   c.tyraInsightPending = false;
+  c.tyraStoryRecords = null;
+  c.tyraStoryRosters = null;
+  c.tyraStoryFetchKey = '';
+  c.tyraStoryFetchInflight = null;
+  try {
+    c.fireteamStats?.clearLastKnownPartners?.();
+  } catch {
+    /* ignore */
+  }
   c.breakdownActiveDurationIncomplete = false;
   c.syncActivityStore();
   c.guardianFirsts = [];
