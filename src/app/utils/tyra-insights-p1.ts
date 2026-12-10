@@ -129,6 +129,20 @@ function line(
   return partial;
 }
 
+/**
+ * Earliest dated first of this kind for the game (name+date), or null.
+ * Used so "Your first {kind} on file" is only spoken when it is true.
+ */
+function earliestFirstOfKind(
+  rows: TyraFirstsLeanRow[],
+  kind: 'raid' | 'dungeon'
+): TyraFirstsLeanRow | null {
+  const ofKind = rows
+    .filter(r => r.kind === kind && /^\d{4}-\d{2}-\d{2}$/.test(r.date))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
+  return ofKind[0] || null;
+}
+
 /** Same calendar-day firsts gap (raid/dungeon), per game. */
 export function selectSameCalendarDayFirstsGapInsight(
   firsts: TyraFirstsLeanRow[] | null | undefined
@@ -140,6 +154,8 @@ export function selectSameCalendarDayFirstsGapInsight(
     const rows = firsts.filter(
       f => f.game === game && (f.kind === 'raid' || f.kind === 'dungeon') && /^\d{4}-\d{2}-\d{2}$/.test(f.date)
     );
+    const firstRaid = earliestFirstOfKind(rows, 'raid');
+    const firstDungeon = earliestFirstOfKind(rows, 'dungeon');
     const byMd = new Map<string, TyraFirstsLeanRow[]>();
     for (const r of rows) {
       const md = r.date.slice(5);
@@ -155,6 +171,15 @@ export function selectSameCalendarDayFirstsGapInsight(
           const later = uniq[j];
           if (earlier.name === later.name) continue;
           if (earlier.date.slice(5) !== later.date.slice(5)) continue;
+          // Template says "Your first {laterKind} on file" — only when that is true.
+          const firstOfLaterKind = later.kind === 'dungeon' ? firstDungeon : firstRaid;
+          if (
+            !firstOfLaterKind ||
+            firstOfLaterKind.name !== later.name ||
+            firstOfLaterKind.date !== later.date
+          ) {
+            continue;
+          }
           const y0 = Number(earlier.date.slice(0, 4));
           const y1 = Number(later.date.slice(0, 4));
           const n = y1 - y0;

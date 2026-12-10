@@ -389,6 +389,33 @@ describe('selectTyraPanelNotes — P1 wired path via insightSourcesFor', () => {
         tab: 'firsts',
         firsts: {
           d2Activity: 'Leviathan',
+          d2Date: '2017-11-10',
+          d1Activity: null,
+          d1Date: null,
+        },
+        insights: {
+          pending: false,
+          firstsLean: [
+            { name: 'Leviathan', kind: 'raid', game: 'D2', date: '2017-11-10' },
+            { name: 'The Shattered Throne', kind: 'dungeon', game: 'D2', date: '2018-11-10' },
+          ],
+        },
+      })
+    );
+    expect([55, 551, 56, 49]).toContain(notes[0].id);
+    // With a qualifying gap and empty seen set, firsts-gap should win over quieter lines.
+    expect(notes[0].id).toBe(55);
+    expect(notes[0].text).toContain('The Shattered Throne');
+    expect(notes[0].text).toContain('first dungeon on file');
+  });
+
+  it('Datto Firsts no longer claims Crota as first raid on file', () => {
+    const notes = selectTyraPanelNotes(
+      base({
+        tab: 'firsts',
+        dateKey: '2026-12-09',
+        firsts: {
+          d2Activity: 'Leviathan',
           d2Date: '2017-09-13',
           d1Activity: null,
           d1Date: null,
@@ -397,15 +424,26 @@ describe('selectTyraPanelNotes — P1 wired path via insightSourcesFor', () => {
           pending: false,
           firstsLean: [
             { name: 'Leviathan', kind: 'raid', game: 'D2', date: '2017-09-13' },
-            { name: 'Last Wish', kind: 'raid', game: 'D2', date: '2018-09-13' },
+            { name: 'Eater of Worlds', kind: 'raid', game: 'D2', date: '2017-12-08' },
+            { name: 'Last Wish', kind: 'raid', game: 'D2', date: '2018-09-14' },
+            { name: 'The Shattered Throne', kind: 'dungeon', game: 'D2', date: '2018-09-25' },
+            { name: 'Scourge of the Past', kind: 'raid', game: 'D2', date: '2018-12-07' },
+            { name: 'Crown of Sorrow', kind: 'raid', game: 'D2', date: '2019-06-04' },
+            { name: 'Garden of Salvation', kind: 'raid', game: 'D2', date: '2019-10-05' },
+            { name: 'Deep Stone Crypt', kind: 'raid', game: 'D2', date: '2020-11-21' },
+            { name: 'Vault of Glass', kind: 'raid', game: 'D2', date: '2021-05-22' },
+            { name: 'Vow of the Disciple', kind: 'raid', game: 'D2', date: '2022-03-05' },
+            { name: "King's Fall", kind: 'raid', game: 'D2', date: '2022-08-26' },
+            { name: "Crota's End", kind: 'raid', game: 'D2', date: '2023-09-25' },
           ],
         },
       })
     );
-    expect([55, 551, 56, 49]).toContain(notes[0].id);
-    // With a qualifying gap and empty seen set, firsts-gap should win over quieter lines.
-    expect(notes[0].id).toBe(55);
-    expect(notes[0].text).toContain('Last Wish');
+    const text = (notes || []).map(n => n.text).join('\n');
+    expect(text).not.toContain("Crota's End");
+    expect(text).not.toMatch(/first raid on file/i);
+    // No other Firsts insight qualifies on this fixture → quiet fallback.
+    expect(notes[0].id).toBe(33);
   });
 
   it('Titles speaks closest-seal (59) when titlesLean qualifies', () => {
