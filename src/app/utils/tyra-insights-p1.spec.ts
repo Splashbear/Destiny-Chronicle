@@ -12,15 +12,48 @@ import { collectTyraInsights, pickTyraInsights } from './tyra-insights';
 
 describe('tyra insights P1', () => {
   describe('same-calendar-day firsts gap', () => {
-    it('fires for an exact year-to-the-day raid pair', () => {
+    it('fires when the later activity is the first of its kind (raid → first dungeon)', () => {
       const line = selectSameCalendarDayFirstsGapInsight([
-        { name: 'Leviathan', kind: 'raid', game: 'D2', date: '2017-09-13' },
-        { name: 'Last Wish', kind: 'raid', game: 'D2', date: '2018-09-13' },
+        { name: 'Leviathan', kind: 'raid', game: 'D2', date: '2017-11-10' },
+        { name: 'Last Wish', kind: 'raid', game: 'D2', date: '2018-09-14' },
+        { name: 'The Shattered Throne', kind: 'dungeon', game: 'D2', date: '2018-11-10' },
       ]);
       expect(line?.lineId).toBe(55);
       expect(line?.exactYearGap).toBe(true);
-      expect(line?.text).toContain('Last Wish');
+      expect(line?.text).toContain('Your first dungeon on file, The Shattered Throne');
       expect(line?.text).toContain('Leviathan');
+      expect(line?.text).not.toContain('Last Wish');
+    });
+
+    it('stays silent when later is not the first raid/dungeon on file (Datto Crota case)', () => {
+      // Firsts dates from Datto#6446 Guardian Firsts (screenshot) + Throne from the bad Tyra line.
+      const dattoFirsts = [
+        { name: 'Leviathan', kind: 'raid' as const, game: 'D2' as const, date: '2017-09-13' },
+        { name: 'Eater of Worlds', kind: 'raid' as const, game: 'D2' as const, date: '2017-12-08' },
+        { name: 'Last Wish', kind: 'raid' as const, game: 'D2' as const, date: '2018-09-14' },
+        { name: 'The Shattered Throne', kind: 'dungeon' as const, game: 'D2' as const, date: '2018-09-25' },
+        { name: 'Scourge of the Past', kind: 'raid' as const, game: 'D2' as const, date: '2018-12-07' },
+        { name: 'Crown of Sorrow', kind: 'raid' as const, game: 'D2' as const, date: '2019-06-04' },
+        { name: 'Garden of Salvation', kind: 'raid' as const, game: 'D2' as const, date: '2019-10-05' },
+        { name: 'Deep Stone Crypt', kind: 'raid' as const, game: 'D2' as const, date: '2020-11-21' },
+        { name: 'Vault of Glass', kind: 'raid' as const, game: 'D2' as const, date: '2021-05-22' },
+        { name: 'Vow of the Disciple', kind: 'raid' as const, game: 'D2' as const, date: '2022-03-05' },
+        { name: "King's Fall", kind: 'raid' as const, game: 'D2' as const, date: '2022-08-26' },
+        { name: "Crota's End", kind: 'raid' as const, game: 'D2' as const, date: '2023-09-25' },
+      ];
+      const line = selectSameCalendarDayFirstsGapInsight(dattoFirsts);
+      expect(line).toBeNull();
+      expect(line?.text || '').not.toContain("Crota's End");
+      expect(line?.text || '').not.toMatch(/first raid on file/i);
+    });
+
+    it('stays silent for a later raid that is not the first raid (Leviathan → Last Wish)', () => {
+      expect(
+        selectSameCalendarDayFirstsGapInsight([
+          { name: 'Leviathan', kind: 'raid', game: 'D2', date: '2017-09-13' },
+          { name: 'Last Wish', kind: 'raid', game: 'D2', date: '2018-09-13' },
+        ])
+      ).toBeNull();
     });
 
     it('stays silent on same activity or missing dates', () => {
@@ -46,19 +79,21 @@ describe('tyra insights P1', () => {
       ).toBeNull();
     });
 
-    it('names the game on a D1 pair and keeps D2 lines D2-only', () => {
-      const d1 = selectSameCalendarDayFirstsGapInsight([
-        { name: "Crota's End", kind: 'raid', game: 'D1', date: '2014-12-09' },
-        { name: "King's Fall", kind: 'raid', game: 'D1', date: '2015-12-09' },
-      ]);
-      expect(d1?.lineId).toBe(55);
-      expect(d1?.text).toMatch(/\bD1\b|Destiny 1/);
-      expect(d1?.text).not.toMatch(/\bD2\b|Destiny 2/);
+    it('keeps D2 lines D2-only; D1 raid→raid stays silent when later is not first raid', () => {
+      // D1 has no dungeons in firstsLean — two raids on the same MD cannot satisfy
+      // "later is the first raid on file" when an earlier raid exists.
+      expect(
+        selectSameCalendarDayFirstsGapInsight([
+          { name: "Crota's End", kind: 'raid', game: 'D1', date: '2014-12-09' },
+          { name: "King's Fall", kind: 'raid', game: 'D1', date: '2015-12-09' },
+        ])
+      ).toBeNull();
 
       const d2 = selectSameCalendarDayFirstsGapInsight([
-        { name: 'Leviathan', kind: 'raid', game: 'D2', date: '2017-09-13' },
-        { name: 'Last Wish', kind: 'raid', game: 'D2', date: '2018-09-13' },
+        { name: 'Leviathan', kind: 'raid', game: 'D2', date: '2017-11-10' },
+        { name: 'The Shattered Throne', kind: 'dungeon', game: 'D2', date: '2018-11-10' },
       ]);
+      expect(d2?.lineId).toBe(55);
       expect(d2?.text).toMatch(/\bD2\b|Destiny 2/);
       expect(d2?.text).not.toMatch(/\bD1\b|Destiny 1/);
     });
