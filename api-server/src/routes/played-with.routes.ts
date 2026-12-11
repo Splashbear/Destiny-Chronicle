@@ -10,6 +10,7 @@ import { PRIVATE_GUARDIAN } from '../services/played-with.service';
 import { d1CoverageCaveat } from '../utils/d1-roots';
 import { buildPlayedWithRosters } from '../services/played-with-rosters';
 import {
+  D1_PW_CACHE_CEILING,
   D1_PW_WAIT_MS,
   d1AccountCacheKey,
   d1PlayedWithJobs,
@@ -220,11 +221,11 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
 
   /**
    * Build one D1 account's partners from archive activity ids + pw roots.
-   * Skips social hubs; dedupes by instance; counts games after dedupe.
+   * Always fetches at D1_PW_CACHE_CEILING; request limit is applied when serving.
+   * Prefer the Played-With-isolated activity reader (own DuckDB / lookup cache) when present.
    */
   const buildD1Account = async (
     mid: string,
-    limit: number,
     rootsFp: string,
     caveat: string,
     jobProgress: { progress: { stage?: string; games?: number } | null },
@@ -232,11 +233,20 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
   ): Promise<D1PlayedWithCached> => {
     if (signal.aborted) throw new Error('aborted');
     jobProgress.progress = { stage: 'loading_games' };
-    const r = await archive.getPlayerActivitiesMultiTier(mid, {
+    const loadActs =
+      typeof (archive as { getPlayerActivitiesForPlayedWith?: typeof archive.getPlayerActivitiesMultiTier })
+        .getPlayerActivitiesForPlayedWith === 'function'
+        ? (archive as { getPlayerActivitiesForPlayedWith: typeof archive.getPlayerActivitiesMultiTier })
+            .getPlayerActivitiesForPlayedWith.bind(archive)
+        : archive.getPlayerActivitiesMultiTier.bind(archive);
+    const r = await loadActs(mid, {
       limit: 1_000_000,
       game: 'D1',
     });
     if (signal.aborted) throw new Error('aborted');
+    if ((r as { readError?: boolean }).readError && !(r.activities || []).length) {
+      throw new Error('D1 activity read failed');
+    }
     const seen = new Set<string>();
     const unique: PlayerInstance[] = [];
     let membershipType: number | null = null;
@@ -257,13 +267,18 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
       });
     }
     jobProgress.progress = { stage: 'scanning', games: unique.length };
-    // Fetch limit+1 so we can report truncated + a lower-bound total without a second DuckDB plan.
-    const fetchLimit = Math.min(5000, Math.max(limit + 1, limit));
-    const result = await pw!.getPartners([mid], unique, fetchLimit, undefined, 'D1', 'total');
+    const result = await pw!.getPartners(
+      [mid],
+      unique,
+      D1_PW_CACHE_CEILING,
+      undefined,
+      'D1',
+      'total'
+    );
     if (signal.aborted) throw new Error('aborted');
     const all = (result.partners || []).filter((p) => p.membershipId && p.membershipId !== '0');
-    const truncated = all.length > limit;
-    const partners = all.slice(0, limit).map((p) => {
+    const totalPartners = Math.max(Number(result.totalPartners) || 0, all.length);
+    const partners = all.map((p) => {
       const row = { ...p } as PartnerRow;
       if (!row.displayName) {
         row.displayName = PRIVATE_GUARDIAN;
@@ -284,8 +299,8 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
     };
     return {
       partners,
-      totalPartners: truncated ? all.length : partners.length,
-      truncated,
+      totalPartners,
+      truncated: totalPartners > partners.length,
       games: unique.length,
       account,
       coverage: {
@@ -357,9 +372,10 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
     d1PlayedWithJobs.invalidateIfRootsChanged(rootsFp);
 
     const t0 = Date.now();
-    const abortKeys: string[] = [];
+    // Disconnect only releases this request's waiters — never discards a finished build.
+    const waiterKeys: string[] = [];
     const onClose = () => {
-      for (const k of abortKeys) d1PlayedWithJobs.abort(k);
+      for (const k of waiterKeys) d1PlayedWithJobs.releaseWaiter(k);
     };
     req.on('aborted', onClose);
     res.on('close', () => {
@@ -367,10 +383,10 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
     });
 
     const jobs = scanIds.map((mid) => {
-      const key = d1AccountCacheKey(mid, rootsFp, limit);
-      abortKeys.push(key);
+      const key = d1AccountCacheKey(mid, rootsFp);
+      waiterKeys.push(key);
       return d1PlayedWithJobs.ensureJob(key, mid, (job, signal) =>
-        buildD1Account(mid, limit, rootsFp, caveat, job, signal)
+        buildD1Account(mid, rootsFp, caveat, job, signal)
       );
     });
 
@@ -387,9 +403,11 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
     for (let i = 0; i < scanIds.length; i++) {
       const mid = scanIds[i];
       const job = jobs[i];
-      if (job.result) {
-        accounts.push({ ...job.result.account, included: true });
-        ready.push(job.result);
+      // Prefer live job result; fall back to cache (e.g. finished after disconnect of another waiter).
+      const cached = job.result || d1PlayedWithJobs.getCached(d1AccountCacheKey(mid, rootsFp));
+      if (cached) {
+        accounts.push({ ...cached.account, included: true });
+        ready.push(cached);
       } else if (job.error && job.finished) {
         accounts.push({
           id: mid,
@@ -417,7 +435,7 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
         });
       }
     }
-    // Excluded ids (beyond cap) stay queued labels.
+    // Excluded ids (beyond cap) stay queued labels so the client can poll them.
     for (const mid of include.slice(3)) {
       accounts.push({
         id: mid,
@@ -536,9 +554,14 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
           b.timeTogetherSeconds - a.timeTogetherSeconds
       );
     }
-    const totalPartners = merged.length;
-    const truncated = merged.length > limit;
+    // Single account: SQL distinct count (may exceed the ceiling list). Multi-account: distinct
+    // across merged ceiling bags (shared partners counted once).
+    const totalPartners =
+      ready.length === 1
+        ? Math.max(Number(ready[0].totalPartners) || 0, merged.length)
+        : merged.length;
     const partners = merged.slice(0, limit);
+    const truncated = totalPartners > partners.length;
     const games = ready.reduce((n, r) => n + r.games, 0);
     return safeJson(res, {
       pending: false,

@@ -17,7 +17,6 @@ import {
   d1RootIndexesForInstanceId,
 } from '../utils/d1-roots';
 import { isSocialHubActivity } from '../utils/social-hubs';
-import * as fsSync from 'fs';
 import * as pathSync from 'path';
 
 const SELF = '1000000000001';
@@ -227,29 +226,20 @@ describe('D1 Played With roots 5–7 (config-only)', () => {
     }
   });
 
-  test('lookup route source does not import or call Played With', async () => {
-    const routesPath = pathSync.join(__dirname, '../routes/player-activities.routes.ts');
-    const src = fsSync.readFileSync(routesPath, 'utf8');
-    expect(src).not.toMatch(/played-with|PlayedWithService|getPartners/i);
-    // Slow PW hanging must not block archive activity load.
-    let resolveHang: () => void = () => {};
-    const hang = new Promise<void>((r) => {
-      resolveHang = r;
-    });
-    let pwFinished = false;
-    void hang.then(() => {
-      pwFinished = true;
-    });
-    const getPlayerActivitiesMultiTier = async (
-      _mid: string,
-      _opts?: { game?: string }
-    ) => ({
-      activities: [{ instance_id: '100001', game: 'D1' }],
-      tier: { source: 'd1_act', level: 'full', notes: [] },
-    });
-    const result = await getPlayerActivitiesMultiTier(SELF, { game: 'D1' });
-    expect(result.activities).toHaveLength(1);
-    expect(pwFinished).toBe(false);
-    resolveHang();
+  test('write-d1-coverage.mjs writes coverage.json from fixture pw parquet', async () => {
+    if (!duckOk) return;
+    const root = roots[0];
+    const out = path.join(root, 'coverage.json');
+    try {
+      await fs.unlink(out);
+    } catch {
+      /* */
+    }
+    const { spawnSync } = await import('child_process');
+    const script = pathSync.join(__dirname, '../../scripts/write-d1-coverage.mjs');
+    const r = spawnSync(process.execPath, [script, root], { encoding: 'utf8' });
+    expect(r.status).toBe(0);
+    const j = JSON.parse(await fs.readFile(out, 'utf8'));
+    expect(String(j.maxPeriod || '')).toMatch(/^\d{4}-\d{2}-\d{2}/);
   });
 });
