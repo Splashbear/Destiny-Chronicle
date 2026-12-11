@@ -117,7 +117,13 @@ describe('D1 Tower overcount regression', () => {
     const midOnly = all.filter((r) => r.membership_id === MID);
     const { games, socialSeconds, activitySeconds } = countGamesAndSocialTime(midOnly);
 
-    // 10 story + 1 raid attempt = 11 real games; 15 unique Tower instances excluded.
+    // Active-character games only: 10 story. Deleted-character raid (char 999) excluded here.
+    const activeOnly = midOnly.filter((r) => r.character_id !== '999');
+    const active = countGamesAndSocialTime(activeOnly);
+    expect(active.games).toBe(10);
+    expect(active.socialSeconds).toBe(15 * 120);
+    expect(active.activitySeconds).toBe(10 * 600);
+    // Helper without deleted filter still sees the deleted-character row (documenting layer split).
     expect(games).toBe(11);
     expect(socialSeconds).toBe(15 * 120);
     expect(activitySeconds).toBe(10 * 600 + 900);

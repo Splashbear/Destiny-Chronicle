@@ -52,19 +52,22 @@ export function filterExistingRoots(roots: string[], label: string): string[] {
  * `coverage.json` / max-period metadata. Prefer `d1CoverageEndFromRoots`.
  * Extensible for 6–7 without per-billion constants in callers.
  */
+/**
+ * Fallback end labels by root count when roots have no coverage.json.
+ * Prefer `d1CoverageEndFromRoots`. Unknown → "end date unknown" (never invent dates).
+ */
 const D1_COVERAGE_END_BY_ROOTS: Record<number, string> = {
   1: 'Dec 9 2014',
   2: '~Mar 2015',
   3: '~Jul 2015',
   4: '~Oct 2015',
   5: '~May 14 2016',
-  6: 'later (billion 6)',
-  7: 'later (billion 7)',
 };
 
 /**
  * Coverage note from how many roots were configured (env list length),
  * not how many currently exist on disk. Never implies complete D1 coverage.
+ * Later D1 history is not in Played With (no client Bungie PGCR fallback).
  */
 export function d1CoverageCaveat(
   configuredRootCount: number,
@@ -74,15 +77,14 @@ export function d1CoverageCaveat(
   if (n <= 0) {
     return 'D1 coverage: no played-with roots configured. D1 Played With is not available.';
   }
-  if (n === 1) {
-    const end = (endOverride || D1_COVERAGE_END_BY_ROOTS[1] || 'Dec 9 2014').trim();
-    return `D1 coverage: billion 1 only (IDs 1-1B, Aug 30 2014 to ${end}). Later D1 history is not included in Played With (Bungie live only if the client falls back).`;
-  }
   const end =
     (endOverride && String(endOverride).trim()) ||
     D1_COVERAGE_END_BY_ROOTS[n] ||
-    'later';
-  return `D1 coverage: billions 1-${n} (IDs 1-${n}B, Aug 30 2014 to ${end}). Later D1 history is not included in Played With (Bungie live only if the client falls back).`;
+    'end date unknown';
+  if (n === 1) {
+    return `D1 coverage: billion 1 only (IDs 1-1B, Aug 30 2014 to ${end}). Later D1 history is not included in Played With.`;
+  }
+  return `D1 coverage: billions 1-${n} (IDs 1-${n}B, Aug 30 2014 to ${end}). Later D1 history is not included in Played With.`;
 }
 
 /**
