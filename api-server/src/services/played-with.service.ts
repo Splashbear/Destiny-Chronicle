@@ -318,15 +318,16 @@ export class PlayedWithService {
     return this.d1ConfiguredRootCount() > 0;
   }
 
+  /** Configured D1 played-with roots (for cache fingerprinting). */
+  d1ConfiguredRoots(): string[] {
+    if (this.cfg.d1Roots && this.cfg.d1Roots.length) return [...this.cfg.d1Roots];
+    return this.cfg.d1Root ? [this.cfg.d1Root] : [];
+  }
+
   /** Coverage note from configured D1 played-with root count (for API / client copy). */
   d1CoverageNote(): string {
     const n = this.d1ConfiguredRootCount();
-    const roots =
-      (this.cfg.d1Roots && this.cfg.d1Roots.length
-        ? this.cfg.d1Roots
-        : this.cfg.d1Root
-          ? [this.cfg.d1Root]
-          : []) || [];
+    const roots = this.d1ConfiguredRoots();
     const end = d1CoverageEndFromRoots(roots);
     return d1CoverageCaveat(n, end);
   }

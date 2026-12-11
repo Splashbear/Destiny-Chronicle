@@ -354,6 +354,33 @@ export class PgcrApiService {
     }
   }
 
+  /**
+   * Cheap GET /played-with/capabilities — no archive / parquet work.
+   * Used once per session to gate the D1 Played With UI.
+   */
+  async fetchPlayedWithCapabilities(): Promise<{
+    d1: { available: boolean; coverageNote?: string };
+  } | null> {
+    if (!environment.enablePlayedWith || !this.enabled) {
+      return null;
+    }
+    try {
+      return await firstValueFrom(
+        this.http.get<{ d1?: { available?: boolean; coverageNote?: string } }>(
+          this.url('/played-with/capabilities'),
+          { headers: this.headers() }
+        )
+      ).then((resp) => ({
+        d1: {
+          available: resp?.d1?.available === true,
+          coverageNote: resp?.d1?.coverageNote,
+        },
+      }));
+    } catch {
+      return null;
+    }
+  }
+
   async fetchPlayedWithStats(
     membershipIds: string[],
     opts: { include?: string[]; sortBy?: string; game?: 'D1' | 'D2' } = {}

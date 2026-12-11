@@ -52,7 +52,7 @@ describe('TyraNarratorService panel story cancel', () => {
       dateKey: '2026-12-09',
       name: 'Test',
       dateLabel: 'Dec 9',
-      tab: 'today',
+      tab: 'activities',
       statsPending: false,
       stories: {
         activities,
@@ -103,7 +103,7 @@ describe('TyraNarratorService panel story cancel', () => {
       dateKey: '2026-12-09',
       name: 'Test',
       dateLabel: 'Dec 9',
-      tab: 'today',
+      tab: 'activities',
       statsPending: false,
       stories: {
         activities: [],

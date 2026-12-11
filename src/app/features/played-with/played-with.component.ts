@@ -120,6 +120,8 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
   sortedPartners: FireteamPartnerRow[] = [];
   /** D1 roots not configured — resolved loading with an honest not-available state. */
   d1NotAvailable = false;
+  /** D1 fetch failed — never shown as empty partners. */
+  d1Error = false;
   d1CoverageNote = '';
   loading = false;
   /** Archive API is building a summary; partners are not ready yet. */
@@ -300,6 +302,14 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
     void this.reload();
   }
 
+  /** Retry after a D1 network/timeout error (clears error and reloads). */
+  retryD1Load(): void {
+    this.d1Error = false;
+    this.buildWaitStartedAt = null;
+    this.buildTimedOut = false;
+    void this.reload();
+  }
+
   sortIndicator(column: PlayedWithSortColumn): string {
     if (this.sortColumn !== column) {
       return '';
@@ -367,11 +377,21 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
       this.loading = false;
       this.building = false;
       this.d1NotAvailable = true;
+      this.d1Error = false;
       this.d1CoverageNote = session.d1CoverageCaveat || '';
       this.cdr.markForCheck();
       return;
     }
     this.d1NotAvailable = false;
+    if (session.d1Error) {
+      this.loading = false;
+      this.building = false;
+      this.d1Error = true;
+      this.d1CoverageNote = session.d1CoverageCaveat || '';
+      this.cdr.markForCheck();
+      return;
+    }
+    this.d1Error = false;
 
     if (session.pendingBuild) {
       if (this.buildWaitStartedAt == null) {

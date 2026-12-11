@@ -274,9 +274,9 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
   /**
    * Destiny 1 Played With accounts. Empty until the API reports D1 roots available
    * (config-only enablement — merging this PR does not turn it on live).
+   * Pure getter — probe is triggered from selection/lookup paths, never here.
    */
   get playedWithD1Accounts(): PlayedWithAccountChoice[] {
-    void this.ensureD1PlayedWithCapability();
     if (this.d1PlayedWithAvailable !== true) return [];
     const raw = d1PlayedWithAccounts(this.selectedPlayers || []);
     const key = raw.map((a: PwAccountChoice) => `${a.id}\t${a.label}`).join('\n');
@@ -286,23 +286,37 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     return this.playedWithD1AccountCache;
   }
 
-  /** Probe once per D1 membership set; never blocks lookup. */
+  /**
+   * Cheap GET /played-with/capabilities once per session (not per D1 selection).
+   * Transient failure leaves available=null so a later call retries; stale tokens ignored.
+   */
   protected ensureD1PlayedWithCapability(): void {
     const d1Ids = (this.selectedPlayers || [])
       .filter((p: any) => p.game === 'D1' && p.membershipId)
       .map((p: any) => String(p.membershipId));
-    const key = d1Ids.slice().sort().join(',');
-    if (!key || key === this.d1PlayedWithProbeKey) return;
-    if (!this.pgcrApiService?.fetchPlayedWithStats) return;
-    this.d1PlayedWithProbeKey = key;
+    if (!d1Ids.length) return;
+    // Once per session: only skip when we already have a definitive true/false.
+    if (this.d1PlayedWithProbeKey === 'session' && this.d1PlayedWithAvailable !== null) return;
+    if (!this.pgcrApiService?.fetchPlayedWithCapabilities) return;
+    this.d1PlayedWithProbeKey = 'session';
+    const token = ++this.d1PlayedWithProbeToken;
     void this.pgcrApiService
-      .fetchPlayedWithStats(d1Ids.slice(0, 1), { game: 'D1' })
-      .then((resp: any) => {
-        this.d1PlayedWithAvailable = resp?.available === true;
+      .fetchPlayedWithCapabilities()
+      .then((resp: { d1?: { available?: boolean; coverageNote?: string } } | null) => {
+        if (token !== this.d1PlayedWithProbeToken) return;
+        if (!resp?.d1) {
+          // Transient — allow retry later.
+          this.d1PlayedWithProbeKey = '';
+          this.d1PlayedWithAvailable = null;
+          return;
+        }
+        this.d1PlayedWithAvailable = resp.d1.available === true;
         this.cdr.markForCheck();
       })
       .catch(() => {
-        this.d1PlayedWithAvailable = false;
+        if (token !== this.d1PlayedWithProbeToken) return;
+        this.d1PlayedWithProbeKey = '';
+        this.d1PlayedWithAvailable = null;
         this.cdr.markForCheck();
       });
   }

@@ -43,7 +43,6 @@ export interface ActivityDefLike {
   isSocial?: boolean | null;
   /** D1 activityName / D2 displayProperties.name when resolved from the hash. */
   activityName?: string | null;
-  name?: string | null;
 }
 
 /** Exact whole-name match against known D1 social spaces (case-insensitive). */
@@ -74,8 +73,7 @@ export function isSocialActivity(
   if (Array.isArray(def.activityModeTypes) && def.activityModeTypes.some(m => Number(m) === SOCIAL_ACTIVITY_MODE)) {
     return true;
   }
-  const defName = def.activityName ?? def.name;
-  if (defName != null && isD1SocialExactName(defName)) return true;
+  if (def.activityName != null && isD1SocialExactName(def.activityName)) return true;
   return false;
 }
 

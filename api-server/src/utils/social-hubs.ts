@@ -46,9 +46,11 @@ export interface SocialHubLike {
   mode?: number | null;
   activity_hash?: number | null;
   activityHash?: number | null;
-  /** Manifest activity name when already resolved (exact whole-name match only). */
+  /**
+   * Manifest activity name when already resolved (exact whole-name match only).
+   * Do not use a generic `name` field — archive rows may carry unrelated names.
+   */
   activityName?: string | null;
-  name?: string | null;
 }
 
 /** Exact whole-name match against known D1 social spaces (case-insensitive). */
@@ -63,8 +65,7 @@ export function isSocialHubActivity(row: SocialHubLike): boolean {
   if (Number.isFinite(hash) && D1_SOCIAL_ACTIVITY_HASHES.has(hash)) return true;
   const mode = Number(row.mode ?? NaN);
   if (mode === 40) return true;
-  const defName = row.activityName ?? row.name;
-  if (defName != null && isD1SocialExactName(defName)) return true;
+  if (row.activityName != null && isD1SocialExactName(row.activityName)) return true;
   if (mode !== 0) return false;
   return Number.isFinite(hash) && SOCIAL_HUB_ACTIVITY_HASHES.has(hash);
 }

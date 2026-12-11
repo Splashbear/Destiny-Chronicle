@@ -27,17 +27,45 @@ describe('D1 social hubs shared parity', () => {
     );
   });
 
-  test('site data file matches shared JSON (same numbers)', () => {
+  test('site data file lists exactly the shared hash set and names', () => {
     const sitePath = path.join(
       __dirname,
       '../../../src/app/utils/d1-social-hubs-data.ts'
     );
     const src = fs.readFileSync(sitePath, 'utf8');
-    for (const h of shared.d1SocialActivityHashes) {
-      expect(src).toContain(String(h));
+    const hashBlock = src.match(
+      /D1_SOCIAL_ACTIVITY_HASHES_LIST[^=]*=\s*\[([\s\S]*?)\];/
+    );
+    expect(hashBlock).toBeTruthy();
+    const siteHashes = [...hashBlock![1].matchAll(/\b(\d{6,})\b/g)].map((m) =>
+      Number(m[1])
+    );
+    expect([...siteHashes].sort((a, b) => a - b)).toEqual(
+      [...shared.d1SocialActivityHashes].sort((a, b) => a - b)
+    );
+    const nameBlock = src.match(/D1_SOCIAL_EXACT_NAMES[^=]*=\s*\[([\s\S]*?)\];/);
+    expect(nameBlock).toBeTruthy();
+    const siteNames = [...nameBlock![1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+    expect([...siteNames].sort()).toEqual([...shared.d1SocialExactNames].sort());
+  });
+
+  test('every D1 definition named Tower or Vestian Outpost is in the shared hash list', () => {
+    const defsPath = path.join(
+      __dirname,
+      '../../../src/assets/manifest/d1-activity-definitions.json'
+    );
+    const root = JSON.parse(fs.readFileSync(defsPath, 'utf8')) as {
+      DestinyActivityDefinition?: Record<string, { activityName?: string }>;
+    };
+    const defs = root.DestinyActivityDefinition || {};
+    const fromDefs: number[] = [];
+    for (const [h, v] of Object.entries(defs)) {
+      const n = String(v?.activityName || '').trim();
+      if (/^(Tower|Vestian Outpost)$/i.test(n)) fromDefs.push(Number(h));
     }
-    for (const n of shared.d1SocialExactNames) {
-      expect(src).toContain(`'${n}'`);
+    expect(fromDefs.length).toBeGreaterThanOrEqual(11);
+    for (const h of fromDefs) {
+      expect(D1_SOCIAL_ACTIVITY_HASHES.has(h)).toBe(true);
     }
   });
 

@@ -35,6 +35,29 @@ describe('activity-history-filters', () => {
     expect(isSocialActivity(4, { activityName: "Devil's Lair: The Tower Falls" }, '1')).toBeFalse();
   });
 
+  it('Tower social time is excluded from activity count but can be summed separately', () => {
+    const rows = [
+      { mode: 2, referenceId: '4239017990', seconds: 600 },
+      { mode: 0, referenceId: '2244550959', seconds: 120 },
+      { mode: 0, referenceId: '2151413729', seconds: 90 },
+      { mode: 4, referenceId: '1111', seconds: 900 },
+    ];
+    let activitySeconds = 0;
+    let socialSeconds = 0;
+    let activityCount = 0;
+    for (const r of rows) {
+      if (isSocialActivity(r.mode, null, r.referenceId)) {
+        socialSeconds += r.seconds;
+      } else {
+        activitySeconds += r.seconds;
+        activityCount += 1;
+      }
+    }
+    expect(activityCount).toBe(2);
+    expect(activitySeconds).toBe(1500);
+    expect(socialSeconds).toBe(210);
+  });
+
   it('dedupes by instance id across stored and history row shapes', () => {
     const rows = [
       { instanceId: '1', n: 1 },
