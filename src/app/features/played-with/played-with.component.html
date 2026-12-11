@@ -1,18 +1,35 @@
-<div class="played-with space-y-4">
-  <p class="text-sm text-slate-400">{{ uiI18n.t('playedWith.intro') }}</p>
+<div
+  class="played-with space-y-4 max-w-full overflow-x-hidden"
+  [class.played-with--d1]="game === 'D1'">
+  <p class="text-sm text-slate-400">{{ game === 'D1' ? uiI18n.t('playedWith.introD1') : uiI18n.t('playedWith.intro') }}</p>
+  <p *ngIf="game === 'D1'" class="text-xs text-slate-500 break-words">{{ uiI18n.t('playedWith.d1RootsOnly') }}</p>
 
-  <div *ngIf="accounts.length" class="flex flex-wrap items-center gap-2">
-    <label class="text-xs text-slate-400 flex items-center gap-2">
+  <div *ngIf="accounts.length" class="flex flex-wrap items-center gap-2 max-w-full">
+    <label class="text-xs text-slate-400 flex flex-wrap items-center gap-2 min-h-[44px] max-w-full">
       {{ uiI18n.t('playedWith.account') }}
       <select
-        class="bg-slate-800 border border-slate-600 rounded px-2 py-1 text-slate-200"
+        class="bg-slate-800 border border-slate-600 rounded px-3 py-2 text-slate-200 min-h-[44px] min-w-[12rem] max-w-full"
         [value]="selectedId"
         (change)="selectAccount($any($event.target).value)">
         <option *ngFor="let a of accounts" [value]="a.id">{{ a.label }}</option>
       </select>
     </label>
   </div>
-  <p *ngIf="session?.serverCoverage as cov" class="text-xs text-slate-500">
+  <div *ngIf="d1NotAvailable" class="played-with-panel rounded-lg p-6 text-center text-slate-400 text-sm space-y-2">
+    <p>{{ uiI18n.t('playedWith.d1NotAvailable') }}</p>
+    <p *ngIf="d1CoverageNote" class="text-xs text-slate-500">{{ d1CoverageNote }}</p>
+  </div>
+  <div *ngIf="d1Error" class="played-with-panel rounded-lg p-6 text-center text-slate-300 text-sm space-y-3">
+    <p>{{ uiI18n.t('playedWith.d1Error') }}</p>
+    <button
+      type="button"
+      class="inline-flex items-center justify-center min-h-[44px] px-4 rounded bg-slate-700 text-slate-100"
+      (click)="retryD1Load()">
+      {{ uiI18n.t('playedWith.retry') }}
+    </button>
+  </div>
+  <p *ngIf="game === 'D1' && !d1Error && !d1NotAvailable && session?.d1CoverageCaveat as note" class="text-xs text-slate-500 break-words">{{ note }}</p>
+  <p *ngIf="game !== 'D1' && session?.serverCoverage as cov" class="text-xs text-slate-500">
     {{ cov.games }} games counted<span *ngIf="cov.bungieGames">, including {{ cov.bungieGames }} newer games from Bungie</span>.
     <span *ngIf="cov.d1GamesNotCounted">{{ cov.d1GamesNotCounted }} Destiny 1 games are not counted (Played With covers Destiny 2 only).</span>
   </p>
@@ -61,7 +78,7 @@
   </div>
 
   <div
-    *ngIf="!building && coverage && coverage.pgcrCached > 0 && sortedPartners.length === 0 && !loading"
+    *ngIf="!d1Error && !d1NotAvailable && !building && coverage && coverage.pgcrCached > 0 && sortedPartners.length === 0 && !loading"
     class="played-with-panel rounded-lg p-6 text-center text-slate-300 text-sm">
     {{ uiI18n.t('playedWith.noPartners') }}
   </div>

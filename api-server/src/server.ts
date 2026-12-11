@@ -19,6 +19,7 @@ import { loadUsernameSearchRoot, UsernameSearchService } from './services/userna
 import { loadPlayedWithConfig, PlayedWithService } from './services/played-with.service';
 import { SummaryStore } from './services/played-with-summary.store';
 import { PartnerNameRefresher } from './services/partner-name-refresh.service';
+import { d1PlayedWithJobs } from './services/d1-played-with-jobs';
 import { installCors } from './http/cors';
 import { freeGiB, getPgcrLimiterStats, installApiGuard, serverStartedAt, SELF_CHECK_TOKEN } from './usage/usage';
 import { startMaintenance } from './usage/maintenance';
@@ -201,6 +202,8 @@ async function startServer(): Promise<void> {
           maxCallsPerMinute: Number(process.env.PLAYED_WITH_NAME_REFRESH_PER_MIN || 120),
         })
       : null;
+    // Persist D1 Played With results next to D2 summaries (game-qualified D1-<mid>.json.gz).
+    if (summaryDir) d1PlayedWithJobs.setPersistDir(summaryDir);
     app.use('/played-with', createPlayedWithRouter(archiveService, playedWith, summaryDir ? new SummaryStore(summaryDir) : null, names));
     logger.info('Played With enabled', {
       legacy: !!playedWithConfig.legacyRoot,

@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import * as path from 'path';
 import { logger } from './logger';
 
 /** Max D1 instance id served from archive when billions 1–4 are configured. */
@@ -47,20 +48,78 @@ export function filterExistingRoots(roots: string[], label: string): string[] {
 }
 
 /**
- * Coverage note from how many roots were configured (env list length),
- * not how many currently exist on disk.
+ * Fallback end labels by configured root count when a root has no
+ * `coverage.json` / max-period metadata. Prefer `d1CoverageEndFromRoots`.
+ * Extensible for 6–7 without per-billion constants in callers.
  */
-export function d1CoverageCaveat(configuredRootCount: number): string {
+/**
+ * Fallback end labels by root count when roots have no coverage.json.
+ * Prefer `d1CoverageEndFromRoots`. Unknown → "end date unknown" (never invent dates).
+ */
+const D1_COVERAGE_END_BY_ROOTS: Record<number, string> = {
+  1: 'Dec 9 2014',
+  2: '~Mar 2015',
+  3: '~Jul 2015',
+  4: '~Oct 2015',
+  5: '~May 14 2016',
+};
+
+/**
+ * Coverage note from how many roots were configured (env list length),
+ * not how many currently exist on disk. Never implies complete D1 coverage.
+ * Later D1 history is not in Played With (no client Bungie PGCR fallback).
+ */
+export function d1CoverageCaveat(
+  configuredRootCount: number,
+  endOverride?: string | null
+): string {
   const n = Math.max(0, Math.floor(Number(configuredRootCount) || 0));
-  if (n <= 1) {
-    return 'D1 coverage: billion 1 only (IDs 1-1B, Aug 30 to Dec 9 2014). Later D1 history falls back to Bungie live.';
+  if (n <= 0) {
+    return 'D1 coverage: no played-with roots configured. D1 Played With is not available.';
   }
   const end =
-    n === 4 ? '~Oct 2015' :
-    n === 3 ? '~Jul 2015' :
-    n === 2 ? '~Mar 2015' :
-    'later';
-  return `D1 coverage: billions 1-${n} (IDs 1-${n}B, Aug 30 2014 to ${end}). Later D1 history falls back to Bungie live.`;
+    (endOverride && String(endOverride).trim()) ||
+    D1_COVERAGE_END_BY_ROOTS[n] ||
+    'end date unknown';
+  if (n === 1) {
+    return `D1 coverage: billion 1 only (IDs 1-1B, Aug 30 2014 to ${end}). Later D1 history is not included in Played With.`;
+  }
+  return `D1 coverage: billions 1-${n} (IDs 1-${n}B, Aug 30 2014 to ${end}). Later D1 history is not included in Played With.`;
+}
+
+/**
+ * Read optional per-root coverage end (ISO date or label) from
+ * `<root>/coverage.json` `{ "maxPeriod": "2016-05-14T..." }` when present.
+ * Returns the latest maxPeriod date (YYYY-MM-DD) across roots, or null.
+ */
+export function d1CoverageEndFromRoots(roots: string[]): string | null {
+  let best: string | null = null;
+  for (const root of roots || []) {
+    try {
+      const p = path.join(root, 'coverage.json');
+      if (!fs.existsSync(p)) continue;
+      const j = JSON.parse(fs.readFileSync(p, 'utf8')) as {
+        maxPeriod?: string;
+        end?: string;
+      };
+      const raw = String(j.maxPeriod || j.end || '').trim();
+      if (!raw) continue;
+      const day = raw.slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+      if (!best || day > best) best = day;
+    } catch {
+      /* ignore bad metadata */
+    }
+  }
+  if (!best) return null;
+  // Friendly label: 2016-05-14 → ~May 14 2016
+  const [y, m, d] = best.split('-').map(Number);
+  const months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+  const mon = months[(m || 1) - 1] || String(m);
+  return `~${mon} ${d} ${y}`;
 }
 
 /** Inclusive archive cap: configuredRootCount * D1_BILLION (1 root → 1B, 4 roots → 4B). */

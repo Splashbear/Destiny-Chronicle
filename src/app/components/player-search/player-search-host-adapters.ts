@@ -46,6 +46,13 @@ export function build_asPlayerSearchInitHost(c: any) {
     getSelectedPlayersLength: () => c.selectedPlayers.length,
     setActiveTab: (tab: any) => {
       c.activeTab = tab;
+      if (tab === 'playedWith') {
+        try {
+          c.ensureD1PlayedWithCapability?.();
+        } catch {
+          /* ignore */
+        }
+      }
     },
     onTabChange: (tab: any) => c.onTabChange(tab),
   };
@@ -81,6 +88,7 @@ export function build_asFavoritesLoadHost(c: any) {
     setSelectedPlayers: (players: any) => {
       c.selectedPlayers = [...players];
       try {
+        c.ensureD1PlayedWithCapability?.();
         c.fireteamStats?.clearLastKnownPartners?.();
         c.tyraStoryRosters = null;
         c.tyraStoryFetchKey = '';
@@ -130,6 +138,7 @@ export function build_asPlayerSelectLoadHost(c: any) {
     setSelectedPlayers: (players: any) => {
       c.selectedPlayers = [...players];
       try {
+        c.ensureD1PlayedWithCapability?.();
         c.fireteamStats?.clearLastKnownPartners?.();
         c.tyraStoryRosters = null;
         c.tyraStoryFetchKey = '';

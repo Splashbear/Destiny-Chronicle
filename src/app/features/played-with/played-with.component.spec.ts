@@ -3,7 +3,11 @@ import { TestBed } from '@angular/core/testing';
 import { TextViewService } from '../../services/text-view.service';
 import { ActivityDbService } from '../../services/activity-db.service';
 import { PGCRModalService } from '../../services/pgcr-modal.service';
-import { PlayedWithComponent, membershipIdsKey } from './played-with.component';
+import { FireteamStatsService } from '../../services/fireteam-stats.service';
+import { PlayedWithPrefetchService } from '../../services/played-with-prefetch.service';
+import { SiteAnalyticsService } from '../../services/site-analytics.service';
+import { UiI18nService } from '../../services/ui-i18n.service';
+import { PlayedWithComponent, membershipIdsKey, formatBuildProgress } from './played-with.component';
 
 describe('PlayedWithComponent reload guard', () => {
   function makeComponent(createSession: jasmine.Spy) {
@@ -20,7 +24,18 @@ describe('PlayedWithComponent reload guard', () => {
     const analytics = { trackFeatureView: () => {} } as any;
     const i18n = { t: (k: string) => k } as any;
     return TestBed.runInInjectionContext(
-      () => new PlayedWithComponent(i18n, { createSession } as any, prefetch, cdr, analytics)
+      () =>
+        new PlayedWithComponent(
+          i18n,
+          {
+            createSession,
+            peekPartnerFocus: () => null,
+            getPartnersEpoch: () => 0,
+          } as any,
+          prefetch,
+          cdr,
+          analytics
+        )
     );
   }
 
@@ -33,32 +48,41 @@ describe('PlayedWithComponent reload guard', () => {
     };
   }
 
+  /** Spy that invokes onChunk then resolves (matches FireteamStatsService.createSession). */
+  function sessionSpy(factory: () => any) {
+    return jasmine.createSpy('createSession').and.callFake((_ids: string[], onChunk?: (s: any) => void) => {
+      const s = factory();
+      onChunk?.(s);
+      return Promise.resolve(s);
+    });
+  }
+
   it('keys ids independent of order and duplicates', () => {
     expect(membershipIdsKey(['b', 'a', 'a'])).toBe(membershipIdsKey(['a', 'b']));
     expect(membershipIdsKey(['a'])).not.toBe(membershipIdsKey(['a', 'b']));
   });
 
   it('does not restart loading when the parent passes a new array with the same ids', async () => {
-    const createSession = jasmine.createSpy('createSession').and.callFake(async () => readySession());
+    const createSession = sessionSpy(readySession);
     const c = makeComponent(createSession);
     const ids = ['4611686018429785995', '4611686018465122437'];
     const choices = (list: string[]) => list.map(id => ({ id, label: id }));
 
     c.accounts = choices(ids);
     c.ngOnChanges({ accounts: new SimpleChange(undefined, c.accounts, true) });
-    // Simulate repeated change detection with a fresh getter array.
+    await Promise.resolve();
     for (let i = 0; i < 5; i++) {
       const prev = c.accounts;
       c.accounts = choices([...ids].reverse());
       c.ngOnChanges({ accounts: new SimpleChange(prev, c.accounts, false) });
     }
-    await new Promise(r => setTimeout(r, 0));
-    await new Promise(r => setTimeout(r, 0));
+    await Promise.resolve();
 
     expect(createSession).toHaveBeenCalledTimes(1);
     expect(createSession.calls.mostRecent().args[0]).toEqual([ids[0]]);
     expect(createSession.calls.mostRecent().args[2]).toEqual({
       lookupKey: undefined,
+      game: undefined,
     });
     expect(c.loading).toBeFalse();
     expect(c.sortedPartners.length).toBe(1);
@@ -66,54 +90,230 @@ describe('PlayedWithComponent reload guard', () => {
   });
 
   it('passes partnerLookupKey into createSession', async () => {
-    const createSession = jasmine.createSpy('createSession').and.callFake(async () => readySession());
+    const createSession = sessionSpy(readySession);
     const c = makeComponent(createSession);
     c.accounts = [{ id: 'xbox', label: 'X' }];
     c.partnerLookupKey = 'D2|1|xbox';
     c.ngOnChanges({ accounts: new SimpleChange(undefined, c.accounts, true) });
-    await new Promise(r => setTimeout(r, 0));
-    await new Promise(r => setTimeout(r, 0));
+    await Promise.resolve();
     expect(createSession.calls.mostRecent().args[2]).toEqual({
       lookupKey: 'D2|1|xbox',
+      game: undefined,
     });
+    c.ngOnDestroy();
+  });
+
+  it('resolves D1 error without a stuck spinner and retry clears it', async () => {
+    let n = 0;
+    const createSession = sessionSpy(() => {
+      n += 1;
+      if (n === 1) {
+        return {
+          fromApi: true,
+          pendingBuild: false,
+          d1Error: true,
+          coverage: null,
+          sortPartners: () => [],
+        };
+      }
+      return readySession();
+    });
+    const c = makeComponent(createSession);
+    c.game = 'D1';
+    c.accounts = [{ id: 'd1xbox', label: 'Guardian (Xbox)' }];
+    c.ngOnChanges({ accounts: new SimpleChange(undefined, c.accounts, true) });
+    await Promise.resolve();
+    expect(c.d1Error).toBeTrue();
+    expect(c.loading).toBeFalse();
+    c.retryD1Load();
+    await Promise.resolve();
+    expect(c.d1Error).toBeFalse();
+    expect(c.sortedPartners.length).toBe(1);
+    c.ngOnDestroy();
+  });
+
+  it('resolves D1 not-available without a stuck spinner', async () => {
+    const createSession = sessionSpy(() => ({
+      fromApi: true,
+      pendingBuild: false,
+      d1Unavailable: true,
+      d1CoverageCaveat: 'D1 coverage: no played-with roots configured.',
+      coverage: null,
+      sortPartners: () => [],
+    }));
+    const c = makeComponent(createSession);
+    c.game = 'D1';
+    c.accounts = [{ id: 'd1xbox', label: 'Guardian (Xbox)' }];
+    c.ngOnChanges({ accounts: new SimpleChange(undefined, c.accounts, true) });
+    await Promise.resolve();
+    expect(c.d1NotAvailable).toBeTrue();
+    expect(c.loading).toBeFalse();
+    expect(c.building).toBeFalse();
+    expect(c.d1CoverageNote).toContain('D1 coverage');
+    expect(createSession.calls.mostRecent().args[2]).toEqual({
+      lookupKey: undefined,
+      game: 'D1',
+    });
+    c.ngOnDestroy();
+  });
+
+  it('ignores a stale D1 response after selection change', async () => {
+    let resolveFirst: (v: any) => void = () => {};
+    const first = new Promise((r) => {
+      resolveFirst = r;
+    });
+    let calls = 0;
+    const createSession = jasmine.createSpy('createSession').and.callFake(
+      async (_ids: string[], onChunk?: (s: any) => void) => {
+        calls += 1;
+        if (calls === 1) {
+          const s = await first;
+          onChunk?.(s);
+          return s;
+        }
+        const s = {
+          fromApi: true,
+          pendingBuild: false,
+          coverage: { pgcrCached: 1, totalActivities: 1, percent: 100 },
+          sortPartners: () => [
+            { membershipId: 'p2', displayName: 'New', activitiesTogether: 2, timeTogetherSeconds: 2 },
+          ],
+        };
+        onChunk?.(s);
+        return s;
+      }
+    );
+    const c = makeComponent(createSession);
+    c.game = 'D1';
+    c.accounts = [
+      { id: 'a', label: 'A (Xbox)' },
+      { id: 'b', label: 'B (PSN)' },
+    ];
+    c.ngOnChanges({ accounts: new SimpleChange(undefined, c.accounts, true) });
+    await Promise.resolve();
+    c.selectAccount('b');
+    await Promise.resolve();
+    expect(c.sortedPartners.map(p => p.membershipId)).toEqual(['p2']);
+    resolveFirst({
+      fromApi: true,
+      pendingBuild: false,
+      coverage: null,
+      sortPartners: () => [
+        { membershipId: 'stale', displayName: 'Stale', activitiesTogether: 9, timeTogetherSeconds: 9 },
+      ],
+    });
+    await Promise.resolve();
+    expect(c.sortedPartners.map(p => p.membershipId)).toEqual(['p2']);
+    c.ngOnDestroy();
+  });
+
+  it('passes game=D1 into createSession for Destiny 1', async () => {
+    const createSession = sessionSpy(readySession);
+    const c = makeComponent(createSession);
+    c.game = 'D1';
+    c.accounts = [{ id: 'd1a', label: 'A (Xbox)' }];
+    c.ngOnChanges({ accounts: new SimpleChange(undefined, c.accounts, true) });
+    await Promise.resolve();
+    expect(createSession.calls.mostRecent().args[2].game).toBe('D1');
     c.ngOnDestroy();
   });
 
   it('stops polling and shows a timeout state when a build never finishes', async () => {
     const original = PlayedWithComponent.MAX_BUILD_WAIT_MS;
     PlayedWithComponent.MAX_BUILD_WAIT_MS = 0;
-    const createSession = jasmine.createSpy('createSession').and.callFake(async () => ({
+    const createSession = sessionSpy(() => ({
       fromApi: true, pendingBuild: true, pendingStatus: 'queued', coverage: null, sortPartners: () => []
     }));
     const c = makeComponent(createSession);
     c.accounts = [{ id: 'a', label: 'A' }];
     c.ngOnChanges({ accounts: new SimpleChange(undefined, c.accounts, true) });
-    await new Promise(r => setTimeout(r, 0));
-    await new Promise(r => setTimeout(r, 0));
+    await Promise.resolve();
     expect(c.buildTimedOut).toBeTrue();
     expect(c.building).toBeFalse();
     PlayedWithComponent.MAX_BUILD_WAIT_MS = original;
     c.ngOnDestroy();
   });
 
+  it('shows building progress text (not a silent spinner) while pending', async () => {
+    const createSession = sessionSpy(() => ({
+      fromApi: true,
+      pendingBuild: true,
+      pendingStatus: 'running',
+      pendingPosition: null,
+      pendingProgress: { stage: 'scanning', games: 1200, batchesDone: 3, batchesTotal: 10 },
+      coverage: null,
+      sortPartners: () => [],
+    }));
+    const c = makeComponent(createSession);
+    c.game = 'D1';
+    c.accounts = [{ id: 'a', label: 'A' }];
+    c.ngOnChanges({ accounts: new SimpleChange(undefined, c.accounts, true) });
+    await Promise.resolve();
+    expect(c.building).toBeTrue();
+    expect(c.buildingProgress).toMatch(/Scanning 1,200 games/i);
+    c.ngOnDestroy();
+  });
+
+  it('D1 section exposes ≥44px tap targets and wrap-safe classes (~393px)', async () => {
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [PlayedWithComponent],
+      providers: [
+        { provide: TextViewService, useValue: { enabled: () => false } },
+        { provide: ActivityDbService, useValue: {} },
+        { provide: PGCRModalService, useValue: { openPgcrLite: () => {} } },
+        {
+          provide: FireteamStatsService,
+          useValue: {
+            createSession: sessionSpy(() => ({
+              fromApi: true,
+              pendingBuild: false,
+              d1Error: true,
+              coverage: null,
+              sortPartners: () => [],
+            })),
+            peekPartnerFocus: () => null,
+            getPartnersEpoch: () => 0,
+          },
+        },
+        { provide: PlayedWithPrefetchService, useValue: { cancel: () => {}, progress$: { subscribe: () => ({ unsubscribe() {} }) } } },
+        { provide: SiteAnalyticsService, useValue: { trackFeatureView: () => {} } },
+        { provide: UiI18nService, useValue: { t: (k: string) => k } },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(PlayedWithComponent);
+    const c = fixture.componentInstance;
+    c.game = 'D1';
+    c.accounts = [{ id: 'd1xbox', label: 'Guardian (Xbox)' }];
+    fixture.detectChanges();
+    c.ngOnChanges({ accounts: new SimpleChange(undefined, c.accounts, true) });
+    await Promise.resolve();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.played-with')?.className || '').toMatch(/overflow-x-hidden/);
+    expect(el.querySelector('select')?.className || '').toMatch(/min-h-\[44px\]/);
+    expect(el.querySelector('button')?.className || '').toMatch(/min-h-\[44px\]/);
+    expect(el.textContent || '').toContain('playedWith.d1Error');
+    c.ngOnDestroy();
+  });
+
   it('loads only the account chosen in the dropdown', async () => {
-    const createSession = jasmine.createSpy('createSession').and.callFake(async () => readySession());
+    const createSession = sessionSpy(readySession);
     const c = makeComponent(createSession);
     c.accounts = [
       { id: 'xbox', label: 'Splashbear#1078 (Xbox)' },
       { id: 'psn', label: 'Splashbear#1078 (PSN)' }
     ];
     c.ngOnChanges({ accounts: new SimpleChange(undefined, c.accounts, true) });
-    await new Promise(r => setTimeout(r, 0));
+    await Promise.resolve();
     c.selectAccount('psn');
-    await new Promise(r => setTimeout(r, 0));
-    await new Promise(r => setTimeout(r, 0));
+    await Promise.resolve();
     expect(createSession.calls.allArgs().map(args => args[0])).toEqual([['xbox'], ['psn']]);
     c.ngOnDestroy();
   });
 
   it('mirrors the site-wide account-card filter into the dropdown selection', async () => {
-    const createSession = jasmine.createSpy('createSession').and.callFake(async () => readySession());
+    const createSession = sessionSpy(readySession);
     const c = makeComponent(createSession);
     c.accounts = [
       { id: '4611686018429785995', label: 'Splashbear#1078 (Xbox)' },
@@ -124,21 +324,18 @@ describe('PlayedWithComponent reload guard', () => {
       accounts: new SimpleChange(undefined, c.accounts, true),
       accountKeys: new SimpleChange(undefined, c.accountKeys, true)
     });
-    await new Promise(r => setTimeout(r, 0));
+    await Promise.resolve();
     expect(c.selectedId).toBe('4611686018429785995');
 
     const prevKeys = c.accountKeys;
     c.accountKeys = ['D2|2|4611686018465122437'];
     c.ngOnChanges({ accountKeys: new SimpleChange(prevKeys, c.accountKeys, false) });
-    await new Promise(r => setTimeout(r, 0));
-    await new Promise(r => setTimeout(r, 0));
+    await Promise.resolve();
     expect(c.selectedId).toBe('4611686018465122437');
     expect(createSession.calls.mostRecent().args[0]).toEqual(['4611686018465122437']);
     c.ngOnDestroy();
   });
 });
-
-import { formatBuildProgress } from './played-with.component';
 
 describe('formatBuildProgress', () => {
   it('uses the server counts per stage', () => {

@@ -1,0 +1,22 @@
+{
+  "d1SocialExactNames": ["Tower", "Vestian Outpost"],
+  "d1SocialActivityHashes": [
+    504512661,
+    892266083,
+    1390160729,
+    1522220810,
+    2151413729,
+    2198347919,
+    2244550959,
+    2330516073,
+    2370413227,
+    3492173922,
+    3743955707,
+    4060895971
+  ],
+  "notes": [
+    "Exact definition names only (case-insensitive whole name). A raid or strike with Tower inside a longer name is not social.",
+    "2370413227 is Tower-like and not in the D1 activity definitions; keep it on the hash list.",
+    "Mode 0 alone is never social."
+  ]
+}

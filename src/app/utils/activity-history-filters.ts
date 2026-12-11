@@ -3,21 +3,32 @@
  *
  * Goal: show every activity Bungie has a report for, except social spaces
  * (Tower, Farm, Reef and other hubs). Social is identified from the activity
- * mode / manifest definition, never from display names.
+ * mode / hash list / definition name (exact whole-name only) — never from a
+ * longer display string that merely contains "Tower".
+ * Social-space TIME still counts toward orbit/social totals.
  */
+
+import {
+  D1_SOCIAL_ACTIVITY_HASHES_LIST,
+  D1_SOCIAL_EXACT_NAMES,
+} from './d1-social-hubs-data';
 
 /** DestinyActivityModeType.Social (D2). */
 export const SOCIAL_ACTIVITY_MODE = 40;
 
+export { D1_SOCIAL_EXACT_NAMES };
+
 /**
- * D1 Tower / Tower-like hashes (BOT_DECISIONS 2026-10-30 addendum).
- * Keep rows in DB; exclude from totals, heatmap, On This Day, Played With.
+ * D1 Tower / Vestian Outpost / Tower-like hashes (parity with api-server social-hubs).
+ * Keep rows in DB; exclude from game counts, heatmap, On This Day, Played With.
  */
-export const D1_SOCIAL_ACTIVITY_HASHES: ReadonlySet<string> = new Set([
-  '2330516073',
-  '1522220810',
-  '2370413227',
-]);
+export const D1_SOCIAL_ACTIVITY_HASHES: ReadonlySet<string> = new Set(
+  D1_SOCIAL_ACTIVITY_HASHES_LIST.map(String)
+);
+
+const D1_SOCIAL_NAME_SET: ReadonlySet<string> = new Set(
+  D1_SOCIAL_EXACT_NAMES.map(n => n.trim().toLowerCase())
+);
 
 /**
  * D1 activity history modes to page. Mode 0 (None) returns every activity in
@@ -30,6 +41,14 @@ export interface ActivityDefLike {
   directActivityModeType?: number | null;
   activityModeTypes?: number[] | null;
   isSocial?: boolean | null;
+  /** D1 activityName / D2 displayProperties.name when resolved from the hash. */
+  activityName?: string | null;
+}
+
+/** Exact whole-name match against known D1 social spaces (case-insensitive). */
+export function isD1SocialExactName(name: string | null | undefined): boolean {
+  const n = String(name || '').trim().toLowerCase();
+  return !!n && D1_SOCIAL_NAME_SET.has(n);
 }
 
 /**
@@ -37,6 +56,7 @@ export interface ActivityDefLike {
  * mode: the PGCR / history mode. def: manifest activity definition (optional).
  * Mode 0 alone is NOT social: many real games are stored as mode 0.
  * D1 Tower hashes are always social (even when mode is wrong/missing).
+ * Definition name matching is exact/whole-name only (hash preferred when present).
  */
 export function isSocialActivity(
   mode: number | null | undefined,
@@ -50,7 +70,11 @@ export function isSocialActivity(
   if (!def) return false;
   if (def.isSocial === true) return true;
   if (Number(def.directActivityModeType) === SOCIAL_ACTIVITY_MODE) return true;
-  return Array.isArray(def.activityModeTypes) && def.activityModeTypes.some(m => Number(m) === SOCIAL_ACTIVITY_MODE);
+  if (Array.isArray(def.activityModeTypes) && def.activityModeTypes.some(m => Number(m) === SOCIAL_ACTIVITY_MODE)) {
+    return true;
+  }
+  if (def.activityName != null && isD1SocialExactName(def.activityName)) return true;
+  return false;
 }
 
 /** Instance id from a stored row or a Bungie history row. */

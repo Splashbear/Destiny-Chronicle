@@ -124,17 +124,19 @@ describe('queue + route', () => {
     } finally { srv.close(); }
   });
 
-  test('D1 Played With not supported on per-account route', async () => {
+  test('D1 Played With without roots returns available:false (gated, not 501)', async () => {
     const dir = tmp(); const s = new SummaryStore(dir); s.ensure();
-    const app = express(); app.use(express.json()); app.use('/played-with', createPlayedWithRouter({} as any, {} as any, s));
+    // No PlayedWithService → d1PlayedWithAvailable is false.
+    const app = express(); app.use(express.json()); app.use('/played-with', createPlayedWithRouter({} as any, undefined as any, s));
     const srv = app.listen(0); const port = (srv.address() as AddressInfo).port;
     try {
       const r = await fetch(`http://127.0.0.1:${port}/played-with/stats`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ membershipIds: ['11', '12'], game: 'D1' }) });
-      expect(r.status).toBe(501);
+      expect(r.status).toBe(200);
       const j: any = await r.json();
-      expect(j.error).toBe('D1 Played With not supported on per-account route');
-      expect(j.message).toContain('legacy getPartners path');
-      expect(j.d1CoverageCaveat).toMatch(/D1 coverage: billion/);
+      expect(j.available).toBe(false);
+      expect(j.game).toBe('D1');
+      expect(j.partners).toEqual([]);
+      expect(j.d1CoverageCaveat).toMatch(/D1 coverage:/);
     } finally { srv.close(); }
   });
 });

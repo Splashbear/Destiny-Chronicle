@@ -63,6 +63,14 @@ export abstract class PlayerSearchState {
   protected siteAccountFilterKeysCache: string[] = [];
   protected playedWithAccountCacheKey = '';
   protected playedWithAccountCache: PlayedWithAccountChoice[] = [];
+  /** D1 Played With accounts — only when API reports roots available. */
+  protected playedWithD1AccountCacheKey = '';
+  protected playedWithD1AccountCache: PlayedWithAccountChoice[] = [];
+  /** null = not probed / retry later; true/false from GET /played-with/capabilities. */
+  d1PlayedWithAvailable: boolean | null = null;
+  /** 'session' after a definitive probe; '' allows retry after transient failure. */
+  d1PlayedWithProbeKey = '';
+  d1PlayedWithProbeToken = 0;
   protected heatmapClassCacheKey = '';
   protected heatmapClassCache: Record<string, HeatmapCharacterLookup> = {};
   selectedCharacterIds: { [key: string]: string | undefined } = {};

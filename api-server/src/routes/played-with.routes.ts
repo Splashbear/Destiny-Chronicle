@@ -9,6 +9,15 @@ import { AccountSummary, mergeAccounts, readAccountSummary } from '../services/p
 import { PRIVATE_GUARDIAN } from '../services/played-with.service';
 import { d1CoverageCaveat } from '../utils/d1-roots';
 import { buildPlayedWithRosters } from '../services/played-with-rosters';
+import {
+  D1_PW_CACHE_CEILING,
+  D1_PW_WAIT_MS,
+  d1AccountCacheKey,
+  d1PlayedWithJobs,
+  d1RootsFingerprint,
+  type D1PlayedWithCached,
+  type D1PlayedWithAccountRow,
+} from '../services/d1-played-with-jobs';
 
 const STALE_MS = Number(process.env.PLAYED_WITH_STALE_MINUTES || 60) * 60_000;
 const PLATFORM: Record<number, string> = { 1: 'Xbox', 2: 'PSN', 3: 'Steam', 4: 'Blizzard', 5: 'Stadia', 6: 'Epic' };
@@ -82,15 +91,10 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
     const body = (req.body || {}) as { include?: unknown; sortBy?: unknown; game?: unknown };
     const game = body.game === 'D1' || body.game === 'D2' ? body.game : undefined;
 
-    // D1 Played With not supported on per-account route yet
+    // D1 uses archive activity lists + pw parquet roots (not the D2 summary store).
+    // Available only when D1_PLAYED_WITH_ROOTS is configured — otherwise the site stays silent.
     if (game === 'D1') {
-      const caveat =
-        pw && typeof pw.d1CoverageNote === 'function' ? pw.d1CoverageNote() : d1CoverageCaveat(1);
-      return res.status(501).json({
-        error: 'D1 Played With not supported on per-account route',
-        message: 'Per-account Played With for D1 is not available yet. D1 Played With only works via the legacy getPartners path when summaries is unset.',
-        d1CoverageCaveat: caveat,
-      });
+      return serveD1PlayedWith(req, res, ids, limit);
     }
     const include = Array.isArray(body.include) ? ids.filter((x) => (body.include as unknown[]).map(String).includes(x)) : ids;
     const sortBy = typeof body.sortBy === 'string' && include.includes(body.sortBy) ? body.sortBy : 'total';
@@ -200,6 +204,387 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
     return res.json({ pending: false, partial: ready.length < include.length, source: 'accounts', sortBy, accounts, games: merged.games, totalPartners: merged.totalPartners, partners, coverage, mergeMs, nameRefresh });
   };
 
+  const d1ConfiguredRoots = (): string[] => {
+    if (!pw || typeof pw.d1ConfiguredRoots !== 'function') return [];
+    return pw.d1ConfiguredRoots();
+  };
+
+  const safeJson = (res: Response, body: unknown, status = 200) => {
+    if (res.headersSent) return;
+    try {
+      if (status === 200) res.json(body);
+      else res.status(status).json(body);
+    } catch (e) {
+      logger.debug('D1 Played With response write skipped', { error: String(e) });
+    }
+  };
+
+  /**
+   * Build one D1 account's partners from archive activity ids + pw roots.
+   * Always fetches at D1_PW_CACHE_CEILING; request limit is applied when serving.
+   * Prefer the Played-With-isolated activity reader (own DuckDB / lookup cache) when present.
+   */
+  const buildD1Account = async (
+    mid: string,
+    rootsFp: string,
+    caveat: string,
+    jobProgress: { progress: { stage?: string; games?: number } | null },
+    signal: { aborted: boolean }
+  ): Promise<D1PlayedWithCached> => {
+    if (signal.aborted) throw new Error('aborted');
+    jobProgress.progress = { stage: 'loading_games' };
+    const loadActs =
+      typeof (archive as { getPlayerActivitiesForPlayedWith?: typeof archive.getPlayerActivitiesMultiTier })
+        .getPlayerActivitiesForPlayedWith === 'function'
+        ? (archive as { getPlayerActivitiesForPlayedWith: typeof archive.getPlayerActivitiesMultiTier })
+            .getPlayerActivitiesForPlayedWith.bind(archive)
+        : archive.getPlayerActivitiesMultiTier.bind(archive);
+    const r = await loadActs(mid, {
+      limit: 1_000_000,
+      game: 'D1',
+    });
+    if (signal.aborted) throw new Error('aborted');
+    if ((r as { readError?: boolean }).readError && !(r.activities || []).length) {
+      throw new Error('D1 activity read failed');
+    }
+    const seen = new Set<string>();
+    const unique: PlayerInstance[] = [];
+    let membershipType: number | null = null;
+    for (const a of r.activities) {
+      if (isSocialHubActivity(a)) continue;
+      const iid = String(a.instance_id || '');
+      if (!iid || iid === '0') continue;
+      const k = `D1|${iid}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const mt = Number((a as { membership_type?: number }).membership_type);
+      if (membershipType == null && Number.isFinite(mt) && mt >= 1 && mt <= 6) membershipType = mt;
+      unique.push({
+        instanceId: iid,
+        durationSeconds: Number(a.duration_seconds) || 0,
+        period: a.period,
+        sourceMembershipId: mid,
+      });
+    }
+    jobProgress.progress = { stage: 'scanning', games: unique.length };
+    const result = await pw!.getPartners(
+      [mid],
+      unique,
+      D1_PW_CACHE_CEILING,
+      undefined,
+      'D1',
+      'total'
+    );
+    if (signal.aborted) throw new Error('aborted');
+    const all = (result.partners || []).filter((p) => p.membershipId && p.membershipId !== '0');
+    const totalPartners = Math.max(Number(result.totalPartners) || 0, all.length);
+    const partners = all.map((p) => {
+      const row = { ...p } as PartnerRow;
+      if (!row.displayName) {
+        row.displayName = PRIVATE_GUARDIAN;
+        row.nameSource = 'private';
+      }
+      return row as unknown as Record<string, unknown>;
+    });
+    const account: D1PlayedWithAccountRow = {
+      id: mid,
+      name: null,
+      membershipType,
+      platform: membershipType != null ? PLATFORM[membershipType] || null : null,
+      game: 'D1',
+      status: 'ready',
+      included: true,
+      // Same unique non-social instance count as top-level `games`.
+      games: unique.length,
+    };
+    return {
+      partners,
+      totalPartners,
+      truncated: totalPartners > partners.length,
+      games: unique.length,
+      account,
+      coverage: {
+        ...(result.coverage || {}),
+        complete: false,
+        d1CoverageCaveat: (result.coverage as { d1CoverageCaveat?: string } | undefined)?.d1CoverageCaveat || caveat,
+      },
+      d1CoverageCaveat:
+        (result.coverage as { d1CoverageCaveat?: string } | undefined)?.d1CoverageCaveat || caveat,
+      builtAt: Date.now(),
+      rootsFingerprint: rootsFp,
+    };
+  };
+
+  /**
+   * D1 Played With from configured billion roots (pw parquet). Does not enqueue D2 summary builds.
+   * Gated: when no D1 roots are configured, returns available:false so the live site is unchanged.
+   * Cold builds are queued (max 1–2 runners); the handler returns pending:true after a short wait
+   * and never writes after headersSent / client disconnect.
+   */
+  const serveD1PlayedWith = async (req: Request, res: Response, ids: string[], limit: number) => {
+    const caveat =
+      pw && typeof pw.d1CoverageNote === 'function' ? pw.d1CoverageNote() : d1CoverageCaveat(0);
+    const available = !!(pw && typeof pw.d1PlayedWithAvailable === 'function' && pw.d1PlayedWithAvailable());
+    if (!available || !pw) {
+      return safeJson(res, {
+        pending: false,
+        available: false,
+        game: 'D1',
+        partners: [],
+        accounts: ids.map((id) => ({
+          id,
+          name: null,
+          membershipType: null,
+          platform: null,
+          game: 'D1',
+          status: 'unavailable',
+          included: true,
+          games: 0,
+        })),
+        coverage: { complete: false },
+        d1CoverageCaveat: caveat,
+        note: 'D1 Played With roots are not configured on this API.',
+      });
+    }
+    // Cheap probe: capability only — no archive / parquet reads.
+    const body = (req.body || {}) as { include?: unknown; sortBy?: unknown; probe?: unknown };
+    if (body.probe === true) {
+      return safeJson(res, {
+        pending: false,
+        available: true,
+        game: 'D1',
+        partners: [],
+        accounts: [],
+        d1CoverageCaveat: caveat,
+        probe: true,
+      });
+    }
+
+    const include = Array.isArray(body.include)
+      ? ids.filter((x) => (body.include as unknown[]).map(String).includes(x))
+      : ids;
+    // Cap concurrent multi-account cold builds: at most 3 ids per request (client can poll).
+    const scanIds = include.slice(0, 3);
+    const sortBy =
+      typeof body.sortBy === 'string' && scanIds.includes(body.sortBy) ? body.sortBy : 'total';
+    const roots = d1ConfiguredRoots();
+    const rootsFp = d1RootsFingerprint(roots);
+    d1PlayedWithJobs.invalidateIfRootsChanged(rootsFp);
+
+    const t0 = Date.now();
+    // Disconnect only releases this request's waiters — never discards a finished build.
+    const waiterKeys: string[] = [];
+    const onClose = () => {
+      for (const k of waiterKeys) d1PlayedWithJobs.releaseWaiter(k);
+    };
+    req.on('aborted', onClose);
+    res.on('close', () => {
+      if (!res.writableFinished) onClose();
+    });
+
+    const jobs = scanIds.map((mid) => {
+      const key = d1AccountCacheKey(mid, rootsFp);
+      waiterKeys.push(key);
+      return d1PlayedWithJobs.ensureJob(key, mid, (job, signal) =>
+        buildD1Account(mid, rootsFp, caveat, job, signal)
+      );
+    });
+
+    await Promise.race([
+      Promise.all(jobs.map((j) => j.promise)),
+      new Promise((r) => setTimeout(r, D1_PW_WAIT_MS)),
+    ]);
+
+    if (res.headersSent) return;
+
+    const accounts: D1PlayedWithAccountRow[] = [];
+    const ready: D1PlayedWithCached[] = [];
+    let anyPending = false;
+    for (let i = 0; i < scanIds.length; i++) {
+      const mid = scanIds[i];
+      const job = jobs[i];
+      // Prefer live job result; fall back to cache (e.g. finished after disconnect of another waiter).
+      const cached = job.result || d1PlayedWithJobs.getCached(d1AccountCacheKey(mid, rootsFp));
+      if (cached) {
+        accounts.push({ ...cached.account, included: true });
+        ready.push(cached);
+      } else if (job.error && job.finished) {
+        accounts.push({
+          id: mid,
+          name: null,
+          membershipType: null,
+          platform: null,
+          game: 'D1',
+          status: 'error',
+          included: true,
+          games: 0,
+        });
+      } else {
+        anyPending = true;
+        accounts.push({
+          id: mid,
+          name: null,
+          membershipType: null,
+          platform: null,
+          game: 'D1',
+          status: job.status === 'running' ? 'building' : 'queued',
+          included: true,
+          games: 0,
+          position: job.position,
+          progress: job.progress,
+        });
+      }
+    }
+    // Excluded ids (beyond cap) stay queued labels so the client can poll them.
+    for (const mid of include.slice(3)) {
+      accounts.push({
+        id: mid,
+        name: null,
+        membershipType: null,
+        platform: null,
+        game: 'D1',
+        status: 'queued',
+        included: true,
+        games: 0,
+      });
+      anyPending = true;
+    }
+
+    if (anyPending || ready.length < scanIds.length) {
+      const b = accounts.find((a) => a.status === 'building') || accounts.find((a) => a.status === 'queued');
+      return safeJson(
+        res,
+        {
+          pending: true,
+          available: true,
+          queued: true,
+          game: 'D1',
+          status: b?.status === 'building' ? 'running' : 'pending',
+          position: b?.position ?? null,
+          progress: b?.progress ?? null,
+          partners: [],
+          accounts,
+          sortBy,
+          d1CoverageCaveat: caveat,
+          elapsedMs: Date.now() - t0,
+        },
+        202
+      );
+    }
+
+    // Merge ready per-account bags (D1 only — never touch D2 summary store).
+    const byPartner = new Map<
+      string,
+      {
+        membershipId: string;
+        displayName: string;
+        activitiesTogether: number;
+        timeTogetherSeconds: number;
+        firstPlayedTogether?: string;
+        lastPlayedTogether?: string;
+        firstInstanceId?: string;
+        lastInstanceId?: string;
+        nameSource?: string;
+      }
+    >();
+    for (const bag of ready) {
+      for (const raw of bag.partners) {
+        const p = raw as {
+          membershipId: string;
+          displayName?: string;
+          activitiesTogether?: number;
+          timeTogetherSeconds?: number;
+          firstPlayedTogether?: string;
+          lastPlayedTogether?: string;
+          firstInstanceId?: string;
+          lastInstanceId?: string;
+          nameSource?: string;
+        };
+        if (!p.membershipId || p.membershipId === '0' || ids.includes(p.membershipId)) continue;
+        const cur = byPartner.get(p.membershipId);
+        if (!cur) {
+          byPartner.set(p.membershipId, {
+            membershipId: p.membershipId,
+            displayName: p.displayName || PRIVATE_GUARDIAN,
+            activitiesTogether: Number(p.activitiesTogether) || 0,
+            timeTogetherSeconds: Number(p.timeTogetherSeconds) || 0,
+            firstPlayedTogether: p.firstPlayedTogether,
+            lastPlayedTogether: p.lastPlayedTogether,
+            firstInstanceId: p.firstInstanceId,
+            lastInstanceId: p.lastInstanceId,
+            nameSource: p.nameSource,
+          });
+        } else {
+          cur.activitiesTogether += Number(p.activitiesTogether) || 0;
+          cur.timeTogetherSeconds += Number(p.timeTogetherSeconds) || 0;
+          if (
+            p.firstPlayedTogether &&
+            (!cur.firstPlayedTogether || p.firstPlayedTogether < cur.firstPlayedTogether)
+          ) {
+            cur.firstPlayedTogether = p.firstPlayedTogether;
+            cur.firstInstanceId = p.firstInstanceId;
+          }
+          if (
+            p.lastPlayedTogether &&
+            (!cur.lastPlayedTogether || p.lastPlayedTogether > cur.lastPlayedTogether)
+          ) {
+            cur.lastPlayedTogether = p.lastPlayedTogether;
+            cur.lastInstanceId = p.lastInstanceId;
+          }
+          if (!cur.displayName || cur.displayName === PRIVATE_GUARDIAN) {
+            cur.displayName = p.displayName || cur.displayName;
+          }
+        }
+      }
+    }
+    let merged = [...byPartner.values()];
+    if (sortBy !== 'total' && scanIds.includes(sortBy)) {
+      // Per-account sort: prefer that account's bag order (already by activities).
+      const prefer = new Map(
+        (ready.find((r) => r.account.id === sortBy)?.partners || []).map((p, i) => [
+          String((p as { membershipId?: string }).membershipId || ''),
+          i,
+        ])
+      );
+      merged.sort((a, b) => (prefer.get(a.membershipId) ?? 9999) - (prefer.get(b.membershipId) ?? 9999));
+    } else {
+      merged.sort(
+        (a, b) =>
+          b.activitiesTogether - a.activitiesTogether ||
+          b.timeTogetherSeconds - a.timeTogetherSeconds
+      );
+    }
+    // Single account: SQL distinct count (may exceed the ceiling list). Multi-account: distinct
+    // across merged ceiling bags (shared partners counted once).
+    const totalPartners =
+      ready.length === 1
+        ? Math.max(Number(ready[0].totalPartners) || 0, merged.length)
+        : merged.length;
+    const partners = merged.slice(0, limit);
+    const truncated = totalPartners > partners.length;
+    const games = ready.reduce((n, r) => n + r.games, 0);
+    return safeJson(res, {
+      pending: false,
+      available: true,
+      partial: false,
+      game: 'D1',
+      source: 'd1_roots',
+      sortBy,
+      accounts,
+      partners,
+      games,
+      totalPartners,
+      truncated,
+      coverage: {
+        complete: false,
+        games,
+        d1CoverageCaveat: caveat,
+      },
+      d1CoverageCaveat: caveat,
+      mergeMs: Date.now() - t0,
+    });
+  };
+
   /**
    * POST /played-with/peek — read-only combined partners from existing per-account summaries.
    * Never queues a build or refresh. complete:true only when every requested account is ready.
@@ -304,6 +689,19 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
     });
   };
 
+  /**
+   * GET /played-with/capabilities — cheap probe (no archive / parquet reads).
+   * Site uses this once per session to decide whether to show the D1 Played With section.
+   */
+  router.get('/capabilities', (_req: Request, res: Response) => {
+    const available = !!(pw && typeof pw.d1PlayedWithAvailable === 'function' && pw.d1PlayedWithAvailable());
+    const coverageNote =
+      pw && typeof pw.d1CoverageNote === 'function' ? pw.d1CoverageNote() : d1CoverageCaveat(0);
+    return res.json({
+      d1: { available, coverageNote },
+    });
+  });
+
   router.post('/peek', async (req: Request, res: Response) => {
     const body = (req.body || {}) as { membershipIds?: unknown; limit?: unknown; game?: unknown };
     const ids = Array.isArray(body.membershipIds)
@@ -326,6 +724,10 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
     if (!ids.length) return res.status(400).json({ error: 'membershipIds required' });
     const limit = Math.max(1, Math.min(5000, Number(body.limit) || 500));
     const game = body.game === 'D1' || body.game === 'D2' ? body.game : undefined;
+    // D1 always uses archive roots (gated available:false when none configured) — never the D2 summary store / legacy job.
+    if (game === 'D1') {
+      return serveD1PlayedWith(req, res, ids, limit);
+    }
     if (summaries) return servePerAccount(req, res, summaries, ids, limit);
     const key = `${ids.join(',')}|${limit}|${game || ''}`;
     let job = jobs.get(key);

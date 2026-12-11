@@ -637,12 +637,16 @@ export class ActivityHistoryLoaderService {
 
       // Wait for all modes to complete
       const allModeActivities = await Promise.all(modePromises);
-      // One row per instance id; drop social spaces (mode/manifest based, not names).
-      const allActivities = dedupeByInstanceId(allModeActivities.flat()).filter(
-        a => !isSocialActivity(a.activityDetails?.mode, character.game === 'D2'
-          ? this.manifest.getActivityDefinitionRaw(a.activityDetails?.referenceId)
-          : null)
-      );
+      // One row per instance id; drop social spaces (mode / D1 hash / def). Always pass
+      // referenceId so D1 Tower hashes are excluded even when mode is 0 / missing.
+      const allActivities = dedupeByInstanceId(allModeActivities.flat()).filter(a => {
+        const ref = a.activityDetails?.referenceId;
+        const def =
+          character.game === 'D2'
+            ? this.manifest.getActivityDefinitionRaw(ref)
+            : null;
+        return !isSocialActivity(a.activityDetails?.mode, def, ref);
+      });
       this.rememberTimeStorySources(
         allActivities.map(activity => {
           const row = leanFromBungieHistory(activity);
