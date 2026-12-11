@@ -5,6 +5,7 @@ import { Database } from 'duckdb-async';
 import { logger } from '../utils/logger';
 import {
   d1CoverageCaveat,
+  d1CoverageEndFromRoots,
   d1MaxInstanceId,
   filterExistingRoots,
   parseRootList,
@@ -312,9 +313,22 @@ export class PlayedWithService {
     return this.cfg.d1Root ? 1 : 0;
   }
 
-  /** Coverage note from configured D1 played-with root count (for API 501 / client copy). */
+  /** True when at least one D1 played-with root is configured (feature available). */
+  d1PlayedWithAvailable(): boolean {
+    return this.d1ConfiguredRootCount() > 0;
+  }
+
+  /** Coverage note from configured D1 played-with root count (for API / client copy). */
   d1CoverageNote(): string {
-    return d1CoverageCaveat(this.d1ConfiguredRootCount());
+    const n = this.d1ConfiguredRootCount();
+    const roots =
+      (this.cfg.d1Roots && this.cfg.d1Roots.length
+        ? this.cfg.d1Roots
+        : this.cfg.d1Root
+          ? [this.cfg.d1Root]
+          : []) || [];
+    const end = d1CoverageEndFromRoots(roots);
+    return d1CoverageCaveat(n, end);
   }
 
   /** Done-marker stems currently present (re-read per request so new W38 files appear without restart). */
@@ -420,7 +434,7 @@ export class PlayedWithService {
       compactBands: plan.compact.size,
       minimalBands: plan.minimal.size,
       d1Bands: plan.d1.size,
-      d1CoverageCaveat: plan.d1.size > 0 ? d1CoverageCaveat(this.d1ConfiguredRootCount()) : undefined,
+      d1CoverageCaveat: plan.d1.size > 0 ? this.d1CoverageNote() : undefined,
     };
     if (!covered.length) return { partners: [], coverage };
 
@@ -455,12 +469,13 @@ export class PlayedWithService {
       const per = legacy ? PERIOD_LEGACY : PERIOD_COMPACT;
       const name = legacy ? `NULLIF(display_name, '')` : 'CAST(NULL AS VARCHAR)';
       // Roster rows are one per character (PGCR entries). Window over the whole roster (self included).
+      // membership_id '0' rows in the archive are never partners.
       return `SELECT iid, mid, nm, per FROM (
           SELECT CAST(instance_id AS BIGINT) AS iid, CAST(membership_id AS VARCHAR) AS mid, ${name} AS nm, ${per} AS per,
                  mode AS md, count(*) OVER (PARTITION BY instance_id) AS nrows,
                  bool_or(CAST(membership_id AS VARCHAR) IN (${bots})) OVER (PARTITION BY instance_id) AS hasbot
           FROM ${src} WHERE instance_id IN (${inList})${HUB_CLAUSE}
-        ) WHERE mid NOT IN (${self}) AND NOT hasbot AND ${ROSTER_OK}`;
+        ) WHERE mid NOT IN (${self}) AND mid <> '0' AND mid <> '' AND NOT hasbot AND ${ROSTER_OK}`;
     };
     // Small batches on parallel connections: one big UNION ALL plans every read_parquet serially.
     const batches: BandRead[][] = [];

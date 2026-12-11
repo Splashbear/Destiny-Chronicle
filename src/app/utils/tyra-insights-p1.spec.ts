@@ -141,6 +141,7 @@ describe('tyra insights P1', () => {
     const bar = (year: number, hours: number) => ({
       year,
       seconds: hours * 3600,
+      games: 0,
       groups: [],
     });
 

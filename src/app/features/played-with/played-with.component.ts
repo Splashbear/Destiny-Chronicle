@@ -106,6 +106,8 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
    * loads are stored per membership id, never as the combined result.
    */
   @Input() partnerLookupKey = '';
+  /** D1 vs D2 — never merge. D1 only when the API has played-with roots configured. */
+  @Input() game: 'D1' | 'D2' = 'D2';
   /** Parent republishes Tyra notes once when partners are ready for stories. */
   @Output() partnersReady = new EventEmitter<void>();
   selectedId = '';
@@ -116,6 +118,9 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
   session: FireteamStatsSession | null = null;
   coverage: FireteamCoverage | null = null;
   sortedPartners: FireteamPartnerRow[] = [];
+  /** D1 roots not configured — resolved loading with an honest not-available state. */
+  d1NotAvailable = false;
+  d1CoverageNote = '';
   loading = false;
   /** Archive API is building a summary; partners are not ready yet. */
   building = false;
@@ -179,11 +184,12 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
       this.accountKeysKey = keysFingerprint;
     }
 
-    // Header cards share the site-wide account filter; mirror a matching D2 card into the dropdown.
+    // Header cards share the site-wide account filter; mirror a matching card into the dropdown.
     const fromCards = playedWithMembershipIdFromAccountKeys(
       this.accountKeys,
       this.accounts,
-      this.selectedId
+      this.selectedId,
+      this.game === 'D1' ? 'D1' : 'D2'
     );
     if (fromCards && fromCards !== this.selectedId) {
       this.selectedId = fromCards;
@@ -346,7 +352,10 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
         }
         this.applySession(s);
       },
-      { lookupKey: this.partnerLookupKey || undefined }
+      {
+        lookupKey: this.partnerLookupKey || undefined,
+        game: this.game === 'D1' ? 'D1' : undefined,
+      }
     );
 
     if (token !== this.reloadToken) {
@@ -354,6 +363,15 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
     }
 
     this.applySession(session);
+    if (session.d1Unavailable) {
+      this.loading = false;
+      this.building = false;
+      this.d1NotAvailable = true;
+      this.d1CoverageNote = session.d1CoverageCaveat || '';
+      this.cdr.markForCheck();
+      return;
+    }
+    this.d1NotAvailable = false;
 
     if (session.pendingBuild) {
       if (this.buildWaitStartedAt == null) {

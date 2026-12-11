@@ -682,10 +682,22 @@
                 [accounts]="playedWithAccounts"
                 [accountKeys]="siteAccountFilterKeys"
                 [partnerLookupKey]="tyraPartnerLookupKey"
+                game="D2"
                 (partnersReady)="onTyraPlayedWithPartnersReady()"></app-played-with>
             } @loading (after 150ms) { <div class="flex justify-center py-6"><app-destiny-loader size="sm"></app-destiny-loader></div> }
           } @else {
             <p class="text-sm text-slate-400">{{ uiI18n.t('playedWith.d2Only') }}</p>
+          }
+          @if (playedWithD1Accounts.length) {
+            <div class="mt-8 border-t border-slate-700 pt-6">
+              <h3 class="text-sm font-semibold text-slate-200 mb-3">Destiny 1</h3>
+              @defer (on immediate) {
+                <app-played-with
+                  [accounts]="playedWithD1Accounts"
+                  [accountKeys]="siteAccountFilterKeys"
+                  game="D1"></app-played-with>
+              } @loading (after 150ms) { <div class="flex justify-center py-6"><app-destiny-loader size="sm"></app-destiny-loader></div> }
+            </div>
           }
         </div>
       </div>

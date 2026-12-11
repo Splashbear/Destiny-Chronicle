@@ -29,7 +29,7 @@ function act(partial: Record<string, unknown>) {
       instanceId: '1',
       mode: 4,
       modes: [4],
-      ...(partial.activityDetails as object),
+      ...((partial['activityDetails'] as object) || {}),
     },
     ...partial,
   } as any;

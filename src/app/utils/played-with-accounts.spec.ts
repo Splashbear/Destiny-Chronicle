@@ -1,4 +1,6 @@
 import {
+  d1PlayedWithAccounts,
+  d1PlayedWithMembershipIds,
   d2PlayedWithAccounts,
   d2PlayedWithMembershipIds,
   playedWithMembershipIdFromAccountKeys,
@@ -31,12 +33,42 @@ describe('playedWithMembershipIdFromAccountKeys', () => {
     )).toBe('4611686018467188288');
   });
 
-  it('ignores Destiny 1-only card selections', () => {
+  it('ignores Destiny 1-only card selections for a D2 dropdown', () => {
     expect(playedWithMembershipIdFromAccountKeys(
       ['D1|2|4611686018465122437'],
       accounts,
       '4611686018467188288'
     )).toBeNull();
+  });
+
+  it('selects a Destiny 1 card when game is D1', () => {
+    const d1Accounts = [{ id: '4611686018452484164', label: 'puddlecubs (PSN)' }];
+    expect(playedWithMembershipIdFromAccountKeys(
+      ['D1|2|4611686018452484164'],
+      d1Accounts,
+      null,
+      'D1'
+    )).toBe('4611686018452484164');
+  });
+});
+
+describe('d1PlayedWithMembershipIds', () => {
+  it('keeps Destiny 1 profiles and drops Destiny 2-only', () => {
+    expect(d1PlayedWithMembershipIds([
+      { membershipId: '4611686018452484164', game: 'D1' },
+      { membershipId: '4611686018465122437', game: 'D2' },
+      { membershipId: '4611686018452484164', game: 'D2' },
+    ])).toEqual(['4611686018452484164']);
+  });
+
+  it('labels platform so same-named accounts stay distinct', () => {
+    expect(d1PlayedWithAccounts([
+      { membershipId: '4611686018452484164', game: 'D1', displayName: 'puddlecubs', platform: 'PSN' },
+      { membershipId: '4611686018429785995', game: 'D1', displayName: 'puddlecubs', platform: 'Xbox' },
+    ])).toEqual([
+      { id: '4611686018452484164', label: 'puddlecubs (PSN)' },
+      { id: '4611686018429785995', label: 'puddlecubs (Xbox)' },
+    ]);
   });
 });
 

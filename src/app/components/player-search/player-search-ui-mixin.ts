@@ -38,6 +38,10 @@ import {
   getCachedHeatmapMembershipIds,
   getCachedHeatmapCharacterMeta,
 } from '../../utils/heatmap-membership-cache';
+import {
+  d1PlayedWithAccounts,
+  type PlayedWithAccountChoice as PwAccountChoice,
+} from '../../utils/played-with-accounts';
 import { showInstallAppHint as showInstallAppHintUtil } from '../../utils/show-install-app-hint';
 import {
   buildDecryptingCaption,
@@ -265,6 +269,42 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     this.playedWithAccountCacheKey = cache.key;
     this.playedWithAccountCache = cache.value;
     return accounts;
+  }
+
+  /**
+   * Destiny 1 Played With accounts. Empty until the API reports D1 roots available
+   * (config-only enablement — merging this PR does not turn it on live).
+   */
+  get playedWithD1Accounts(): PlayedWithAccountChoice[] {
+    void this.ensureD1PlayedWithCapability();
+    if (this.d1PlayedWithAvailable !== true) return [];
+    const raw = d1PlayedWithAccounts(this.selectedPlayers || []);
+    const key = raw.map((a: PwAccountChoice) => `${a.id}\t${a.label}`).join('\n');
+    if (key === this.playedWithD1AccountCacheKey) return this.playedWithD1AccountCache;
+    this.playedWithD1AccountCacheKey = key;
+    this.playedWithD1AccountCache = raw;
+    return this.playedWithD1AccountCache;
+  }
+
+  /** Probe once per D1 membership set; never blocks lookup. */
+  protected ensureD1PlayedWithCapability(): void {
+    const d1Ids = (this.selectedPlayers || [])
+      .filter((p: any) => p.game === 'D1' && p.membershipId)
+      .map((p: any) => String(p.membershipId));
+    const key = d1Ids.slice().sort().join(',');
+    if (!key || key === this.d1PlayedWithProbeKey) return;
+    if (!this.pgcrApiService?.fetchPlayedWithStats) return;
+    this.d1PlayedWithProbeKey = key;
+    void this.pgcrApiService
+      .fetchPlayedWithStats(d1Ids.slice(0, 1), { game: 'D1' })
+      .then((resp: any) => {
+        this.d1PlayedWithAvailable = resp?.available === true;
+        this.cdr.markForCheck();
+      })
+      .catch(() => {
+        this.d1PlayedWithAvailable = false;
+        this.cdr.markForCheck();
+      });
   }
   get heatmapMembershipIds(): string[] {
     const cache = { key: this.heatmapIdCacheKey, value: this.heatmapIdCache };

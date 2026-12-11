@@ -1,22 +1,31 @@
 /**
- * W6: social hubs are valid archive rows but off-focus (Bungie history never lists them).
+ * Social hubs are valid archive rows but off-focus (Bungie history never lists them).
  * Exclude from player-activity lists, coverage checks, and clear/completion-oriented counts.
+ * Social-space TIME still counts toward orbit/social totals on the site.
  *
- * Rule: mode === 40 (Social), OR mode === 0 with a known hub activity hash.
- * Hashes from bungie_independence/oddity/report.md (manifest names).
+ * Rule: mode === 40 (Social), OR a known D1 social hash (any mode), OR mode === 0 with a
+ * known D2 hub hash, OR (when a definition name is supplied) an exact social-space name.
+ * Mode 0 alone is NOT social.
  */
 
+import {
+  D1_SOCIAL_ACTIVITY_HASHES_LIST,
+  D1_SOCIAL_EXACT_NAMES,
+} from './d1-social-hubs-data';
+
+export { D1_SOCIAL_EXACT_NAMES };
+
 /**
- * D1 Tower / Tower-like spaces (BOT_DECISIONS 2026-10-30 addendum).
- * Treated as social regardless of mode — keep in DB, exclude from lists/totals.
+ * D1 Tower / Vestian Outpost / Tower-like spaces.
+ * Treated as social regardless of mode — keep in DB, exclude from lists/game counts.
  */
-export const D1_SOCIAL_ACTIVITY_HASHES: ReadonlySet<number> = new Set([
-  2330516073, // Tower
-  1522220810, // Tower variant
-  2370413227, // unidentified Tower-like (not in D1 manifest)
-  3743955707, // Tower (D1 variant, mode 0, no stats; 2015)
-  1390160729, // Vestian Outpost (Reef social space, mode 0)
-]);
+export const D1_SOCIAL_ACTIVITY_HASHES: ReadonlySet<number> = new Set(
+  D1_SOCIAL_ACTIVITY_HASHES_LIST
+);
+
+const D1_SOCIAL_NAME_SET: ReadonlySet<string> = new Set(
+  D1_SOCIAL_EXACT_NAMES.map((n) => n.trim().toLowerCase())
+);
 
 /** Activity hashes for mode-0 hub visits (and known Tower variants). */
 export const SOCIAL_HUB_ACTIVITY_HASHES: ReadonlySet<number> = new Set([
@@ -28,23 +37,34 @@ export const SOCIAL_HUB_ACTIVITY_HASHES: ReadonlySet<number> = new Set([
   2565561509, // Xur's Treasure Hoard
   330545737, // The Farm
   3053411168, // Last City: Eliksni Quarter
-  // W13: blank-named def with directActivityModeType=40 / Social mode hash (often stored as mode 0)
+  // Blank-named def with directActivityModeType=40 / Social mode hash (often stored as mode 0)
   1202765834,
-  ...D1_SOCIAL_ACTIVITY_HASHES,
+  ...D1_SOCIAL_ACTIVITY_HASHES_LIST,
 ]);
 
 export interface SocialHubLike {
   mode?: number | null;
   activity_hash?: number | null;
   activityHash?: number | null;
+  /** Manifest activity name when already resolved (exact whole-name match only). */
+  activityName?: string | null;
+  name?: string | null;
 }
 
-/** True if this row is a social hub visit (mode 40, D1 Tower hash, or mode-0 hub hash). */
+/** Exact whole-name match against known D1 social spaces (case-insensitive). */
+export function isD1SocialExactName(name: string | null | undefined): boolean {
+  const n = String(name || '').trim().toLowerCase();
+  return !!n && D1_SOCIAL_NAME_SET.has(n);
+}
+
+/** True if this row is a social hub visit (mode 40, D1 Tower hash, mode-0 hub hash, or exact social name). */
 export function isSocialHubActivity(row: SocialHubLike): boolean {
   const hash = Number(row.activity_hash ?? row.activityHash ?? NaN);
   if (Number.isFinite(hash) && D1_SOCIAL_ACTIVITY_HASHES.has(hash)) return true;
   const mode = Number(row.mode ?? NaN);
   if (mode === 40) return true;
+  const defName = row.activityName ?? row.name;
+  if (defName != null && isD1SocialExactName(defName)) return true;
   if (mode !== 0) return false;
   return Number.isFinite(hash) && SOCIAL_HUB_ACTIVITY_HASHES.has(hash);
 }

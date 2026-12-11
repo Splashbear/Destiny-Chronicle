@@ -50,6 +50,8 @@ describe('TyraNarratorService panel story cancel', () => {
     return {
       accountKey: 'test',
       dateKey: '2026-12-09',
+      name: 'Test',
+      dateLabel: 'Dec 9',
       tab: 'today',
       statsPending: false,
       stories: {
@@ -99,6 +101,8 @@ describe('TyraNarratorService panel story cancel', () => {
     const light: TyraDossierNotesContext = {
       accountKey: 'test',
       dateKey: '2026-12-09',
+      name: 'Test',
+      dateLabel: 'Dec 9',
       tab: 'today',
       statsPending: false,
       stories: {
