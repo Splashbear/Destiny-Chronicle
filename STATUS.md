@@ -6,7 +6,7 @@
 ## Progress (2026-12-10) — D1 Tower overcount + D1 Played With (ONE PR, review only)
 
 ### Website / API
-- **Open:** PR link in this entry after create — branch `feat/d1-played-with-and-tower-fix` from `0194cfe` (master).
+- **Open:** [PR #184](https://github.com/Splashbear/Destiny-Chronicle/pull/184) — branch `feat/d1-played-with-and-tower-fix` @ `ce91434` from `0194cfe` (master).
 - **Part A (live bug):** Shared D1 social hubs (`shared/d1-social-hubs.json` + API/site data modules + parity test). Added hashes **2244550959, 2151413729, 4060895971** (and brought site list to full parity). Exact name match for `Tower` / `Vestian Outpost` only. Mode 0 alone is not social. Dedupe prefers typed membership_type over 0. Social time still counts; games do not. Loader passes `referenceId` into `isSocialActivity`.
 - **Part B (gated, not live):** `POST /played-with/stats` with `game: 'D1'` serves from `D1_PLAYED_WITH_ROOTS` (`available: false` when unset). Site D1 Played With section appears only after capability probe `available: true`. Coverage note from root count + optional `coverage.json` maxPeriod (5/6/7 extensible). Docs: `docs/d1-played-with.md`. Fixture generator: `api-server/scripts/generate-d1-pw-fixture-roots.mjs`.
 - **Do not merge / deploy / change live `D1_PLAYED_WITH_ROOTS`.** To enable later: append billion 5 root to `D1_PLAYED_WITH_ROOTS` on the API server only.
