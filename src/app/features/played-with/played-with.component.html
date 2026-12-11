@@ -1,18 +1,24 @@
-<div class="played-with space-y-4">
+<div class="played-with space-y-4" [class.played-with--d1]="game === 'D1'">
   <p class="text-sm text-slate-400">{{ uiI18n.t('playedWith.intro') }}</p>
+  <p *ngIf="game === 'D1'" class="text-xs text-slate-500">Destiny 1 partners (archive roots only — not merged with Destiny 2).</p>
 
   <div *ngIf="accounts.length" class="flex flex-wrap items-center gap-2">
-    <label class="text-xs text-slate-400 flex items-center gap-2">
+    <label class="text-xs text-slate-400 flex items-center gap-2 min-h-[44px]">
       {{ uiI18n.t('playedWith.account') }}
       <select
-        class="bg-slate-800 border border-slate-600 rounded px-2 py-1 text-slate-200"
+        class="bg-slate-800 border border-slate-600 rounded px-3 py-2 text-slate-200 min-h-[44px]"
         [value]="selectedId"
         (change)="selectAccount($any($event.target).value)">
         <option *ngFor="let a of accounts" [value]="a.id">{{ a.label }}</option>
       </select>
     </label>
   </div>
-  <p *ngIf="session?.serverCoverage as cov" class="text-xs text-slate-500">
+  <div *ngIf="d1NotAvailable" class="played-with-panel rounded-lg p-6 text-center text-slate-300 text-sm space-y-2">
+    <p>Destiny 1 Played With is not available on this API yet.</p>
+    <p *ngIf="d1CoverageNote" class="text-xs text-slate-500">{{ d1CoverageNote }}</p>
+  </div>
+  <p *ngIf="game === 'D1' && session?.d1CoverageCaveat as note" class="text-xs text-slate-500">{{ note }}</p>
+  <p *ngIf="game !== 'D1' && session?.serverCoverage as cov" class="text-xs text-slate-500">
     {{ cov.games }} games counted<span *ngIf="cov.bungieGames">, including {{ cov.bungieGames }} newer games from Bungie</span>.
     <span *ngIf="cov.d1GamesNotCounted">{{ cov.d1GamesNotCounted }} Destiny 1 games are not counted (Played With covers Destiny 2 only).</span>
   </p>

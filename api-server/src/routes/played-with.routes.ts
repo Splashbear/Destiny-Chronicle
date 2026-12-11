@@ -82,15 +82,10 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
     const body = (req.body || {}) as { include?: unknown; sortBy?: unknown; game?: unknown };
     const game = body.game === 'D1' || body.game === 'D2' ? body.game : undefined;
 
-    // D1 Played With not supported on per-account route yet
+    // D1 uses archive activity lists + pw parquet roots (not the D2 summary store).
+    // Available only when D1_PLAYED_WITH_ROOTS is configured — otherwise the site stays silent.
     if (game === 'D1') {
-      const caveat =
-        pw && typeof pw.d1CoverageNote === 'function' ? pw.d1CoverageNote() : d1CoverageCaveat(1);
-      return res.status(501).json({
-        error: 'D1 Played With not supported on per-account route',
-        message: 'Per-account Played With for D1 is not available yet. D1 Played With only works via the legacy getPartners path when summaries is unset.',
-        d1CoverageCaveat: caveat,
-      });
+      return serveD1PlayedWith(req, res, ids, limit);
     }
     const include = Array.isArray(body.include) ? ids.filter((x) => (body.include as unknown[]).map(String).includes(x)) : ids;
     const sortBy = typeof body.sortBy === 'string' && include.includes(body.sortBy) ? body.sortBy : 'total';
@@ -198,6 +193,126 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
       accountsReady: ready.length, accountsIncluded: include.length,
     };
     return res.json({ pending: false, partial: ready.length < include.length, source: 'accounts', sortBy, accounts, games: merged.games, totalPartners: merged.totalPartners, partners, coverage, mergeMs, nameRefresh });
+  };
+
+  /**
+   * D1 Played With from configured billion roots (pw parquet). Does not enqueue D2 summary builds.
+   * Gated: when no D1 roots are configured, returns available:false so the live site is unchanged.
+   */
+  const serveD1PlayedWith = async (req: Request, res: Response, ids: string[], limit: number) => {
+    const caveat =
+      pw && typeof pw.d1CoverageNote === 'function' ? pw.d1CoverageNote() : d1CoverageCaveat(0);
+    const available = !!(pw && typeof pw.d1PlayedWithAvailable === 'function' && pw.d1PlayedWithAvailable());
+    if (!available || !pw) {
+      return res.json({
+        pending: false,
+        available: false,
+        game: 'D1',
+        partners: [],
+        accounts: ids.map((id) => ({
+          id,
+          name: null,
+          membershipType: null,
+          platform: null,
+          game: 'D1',
+          status: 'unavailable',
+          included: true,
+        })),
+        coverage: { complete: false },
+        d1CoverageCaveat: caveat,
+        note: 'D1 Played With roots are not configured on this API.',
+      });
+    }
+    const body = (req.body || {}) as { include?: unknown; sortBy?: unknown };
+    const include = Array.isArray(body.include)
+      ? ids.filter((x) => (body.include as unknown[]).map(String).includes(x))
+      : ids;
+    const sortBy =
+      typeof body.sortBy === 'string' && include.includes(body.sortBy) ? body.sortBy : 'total';
+    const t0 = Date.now();
+    const instances: PlayerInstance[] = [];
+    const accounts = [];
+    for (const mid of include) {
+      try {
+        const r = await archive.getPlayerActivitiesMultiTier(mid, {
+          limit: 1_000_000,
+          game: 'D1',
+        });
+        let n = 0;
+        for (const a of r.activities) {
+          if (isSocialHubActivity(a)) continue;
+          const iid = String(a.instance_id || '');
+          if (!iid || iid === '0') continue;
+          // membership_type 0 rows: still count the game for this membership id when
+          // the archive only stored type 0; platform chips stay keyed by the request id.
+          instances.push({
+            instanceId: iid,
+            durationSeconds: Number(a.duration_seconds) || 0,
+            period: a.period,
+            sourceMembershipId: mid,
+          });
+          n++;
+        }
+        accounts.push({
+          id: mid,
+          name: null,
+          membershipType: null,
+          platform: null,
+          game: 'D1' as const,
+          status: 'ready' as const,
+          included: true,
+          games: n,
+        });
+      } catch (error) {
+        logger.debug('D1 Played With activity load failed', { mid, error: String(error) });
+        accounts.push({
+          id: mid,
+          name: null,
+          membershipType: null,
+          platform: null,
+          game: 'D1' as const,
+          status: 'error' as const,
+          included: true,
+          games: 0,
+        });
+      }
+    }
+    // Dedupe instances by game+id (D1-only path) keeping first duration.
+    const seen = new Set<string>();
+    const unique: PlayerInstance[] = [];
+    for (const inst of instances) {
+      const k = `D1|${inst.instanceId}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      unique.push(inst);
+    }
+    const result = await pw.getPartners(ids, unique, limit, undefined, 'D1', sortBy);
+    const partners = (result.partners || []).filter((p) => p.membershipId && p.membershipId !== '0');
+    for (const p of partners) {
+      if (!p.displayName) {
+        p.displayName = PRIVATE_GUARDIAN;
+        p.nameSource = 'private';
+      }
+    }
+    return res.json({
+      pending: false,
+      available: true,
+      partial: false,
+      game: 'D1',
+      source: 'd1_roots',
+      sortBy,
+      accounts,
+      partners,
+      games: unique.length,
+      totalPartners: partners.length,
+      coverage: {
+        ...result.coverage,
+        complete: false,
+        d1CoverageCaveat: result.coverage?.d1CoverageCaveat || caveat,
+      },
+      d1CoverageCaveat: result.coverage?.d1CoverageCaveat || caveat,
+      mergeMs: Date.now() - t0,
+    });
   };
 
   /**
@@ -326,6 +441,10 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
     if (!ids.length) return res.status(400).json({ error: 'membershipIds required' });
     const limit = Math.max(1, Math.min(5000, Number(body.limit) || 500));
     const game = body.game === 'D1' || body.game === 'D2' ? body.game : undefined;
+    // D1 always uses archive roots (gated available:false when none configured) — never the D2 summary store / legacy job.
+    if (game === 'D1') {
+      return serveD1PlayedWith(req, res, ids, limit);
+    }
     if (summaries) return servePerAccount(req, res, summaries, ids, limit);
     const key = `${ids.join(',')}|${limit}|${game || ''}`;
     let job = jobs.get(key);
