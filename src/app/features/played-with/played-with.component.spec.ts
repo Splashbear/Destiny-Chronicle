@@ -3,6 +3,10 @@ import { TestBed } from '@angular/core/testing';
 import { TextViewService } from '../../services/text-view.service';
 import { ActivityDbService } from '../../services/activity-db.service';
 import { PGCRModalService } from '../../services/pgcr-modal.service';
+import { FireteamStatsService } from '../../services/fireteam-stats.service';
+import { PlayedWithPrefetchService } from '../../services/played-with-prefetch.service';
+import { SiteAnalyticsService } from '../../services/site-analytics.service';
+import { UiI18nService } from '../../services/ui-i18n.service';
 import { PlayedWithComponent, membershipIdsKey, formatBuildProgress } from './played-with.component';
 
 describe('PlayedWithComponent reload guard', () => {
@@ -227,6 +231,69 @@ describe('PlayedWithComponent reload guard', () => {
     expect(c.buildTimedOut).toBeTrue();
     expect(c.building).toBeFalse();
     PlayedWithComponent.MAX_BUILD_WAIT_MS = original;
+    c.ngOnDestroy();
+  });
+
+  it('shows building progress text (not a silent spinner) while pending', async () => {
+    const createSession = sessionSpy(() => ({
+      fromApi: true,
+      pendingBuild: true,
+      pendingStatus: 'running',
+      pendingPosition: null,
+      pendingProgress: { stage: 'scanning', games: 1200, batchesDone: 3, batchesTotal: 10 },
+      coverage: null,
+      sortPartners: () => [],
+    }));
+    const c = makeComponent(createSession);
+    c.game = 'D1';
+    c.accounts = [{ id: 'a', label: 'A' }];
+    c.ngOnChanges({ accounts: new SimpleChange(undefined, c.accounts, true) });
+    await Promise.resolve();
+    expect(c.building).toBeTrue();
+    expect(c.buildingProgress).toMatch(/Scanning 1,200 games/i);
+    c.ngOnDestroy();
+  });
+
+  it('D1 section exposes ≥44px tap targets and wrap-safe classes (~393px)', async () => {
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [PlayedWithComponent],
+      providers: [
+        { provide: TextViewService, useValue: { enabled: () => false } },
+        { provide: ActivityDbService, useValue: {} },
+        { provide: PGCRModalService, useValue: { openPgcrLite: () => {} } },
+        {
+          provide: FireteamStatsService,
+          useValue: {
+            createSession: sessionSpy(() => ({
+              fromApi: true,
+              pendingBuild: false,
+              d1Error: true,
+              coverage: null,
+              sortPartners: () => [],
+            })),
+            peekPartnerFocus: () => null,
+            getPartnersEpoch: () => 0,
+          },
+        },
+        { provide: PlayedWithPrefetchService, useValue: { cancel: () => {}, progress$: { subscribe: () => ({ unsubscribe() {} }) } } },
+        { provide: SiteAnalyticsService, useValue: { trackFeatureView: () => {} } },
+        { provide: UiI18nService, useValue: { t: (k: string) => k } },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(PlayedWithComponent);
+    const c = fixture.componentInstance;
+    c.game = 'D1';
+    c.accounts = [{ id: 'd1xbox', label: 'Guardian (Xbox)' }];
+    fixture.detectChanges();
+    c.ngOnChanges({ accounts: new SimpleChange(undefined, c.accounts, true) });
+    await Promise.resolve();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.played-with')?.className || '').toMatch(/overflow-x-hidden/);
+    expect(el.querySelector('select')?.className || '').toMatch(/min-h-\[44px\]/);
+    expect(el.querySelector('button')?.className || '').toMatch(/min-h-\[44px\]/);
+    expect(el.textContent || '').toContain('playedWith.d1Error');
     c.ngOnDestroy();
   });
 
