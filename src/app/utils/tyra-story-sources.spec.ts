@@ -98,8 +98,8 @@ describe('tyra-story-sources', () => {
       ] as UnifiedBreakdownSource[],
       d2Rosters: rosters,
     });
-    expect(sources.activities.find(a => a.instanceId === '10')?.soloStatus).toBe('with');
-    expect(sources.activities.find(a => a.instanceId === '11')?.soloStatus).toBe('solo');
+    expect(sources.activities?.find(a => a.instanceId === '10')?.soloStatus).toBe('with');
+    expect(sources.activities?.find(a => a.instanceId === '11')?.soloStatus).toBe('solo');
     const solo = buildSoloRaid(sources);
     expect(solo?.text).toContain('across 1 sessions');
   });
@@ -130,7 +130,7 @@ describe('tyra-story-sources', () => {
         },
       ],
     });
-    expect(sources.activities[0].soloStatus).toBe('unknown');
+    expect(sources.activities?.[0].soloStatus).toBe('unknown');
     expect(rosterIsSolo(sources.d2Rosters![0])).toBe(false);
     expect(buildSoloRaid(sources)).toBeNull();
   });

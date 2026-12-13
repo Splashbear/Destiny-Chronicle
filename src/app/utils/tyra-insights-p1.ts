@@ -69,6 +69,8 @@ export interface TyraTitleLean {
   name: string;
   completed: boolean;
   progressPercent?: number | null;
+  /** Retired / entitlement-blocked incomplete seals must not speak line 59. */
+  unobtainable?: boolean;
 }
 
 export interface TyraMedalLean {
@@ -373,6 +375,7 @@ export function selectClosestUnearnedSealInsight(
   const unearned = titles.filter(
     t =>
       !t.completed &&
+      !t.unobtainable &&
       t.progressPercent != null &&
       Number.isFinite(t.progressPercent) &&
       (t.progressPercent as number) >= FLOOR_SEAL_PERCENT

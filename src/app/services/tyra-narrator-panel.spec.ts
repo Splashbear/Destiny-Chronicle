@@ -50,6 +50,8 @@ describe('TyraNarratorService panel story cancel', () => {
     return {
       accountKey: 'test',
       dateKey: '2026-12-09',
+      name: 'Test',
+      dateLabel: 'Dec 9',
       tab: 'today',
       statsPending: false,
       stories: {
@@ -66,7 +68,7 @@ describe('TyraNarratorService panel story cancel', () => {
         pending: false,
         partners: null,
       },
-    } as TyraDossierNotesContext;
+    } as unknown as TyraDossierNotesContext;
   }
 
   it('closePanel cancels in-flight story build and clears the loading line', fakeAsync(() => {
@@ -99,6 +101,8 @@ describe('TyraNarratorService panel story cancel', () => {
     const light: TyraDossierNotesContext = {
       accountKey: 'test',
       dateKey: '2026-12-09',
+      name: 'Test',
+      dateLabel: 'Dec 9',
       tab: 'today',
       statsPending: false,
       stories: {
@@ -109,7 +113,7 @@ describe('TyraNarratorService panel story cancel', () => {
         pending: false,
         partners: null,
       },
-    } as TyraDossierNotesContext;
+    } as unknown as TyraDossierNotesContext;
     svc.publishNotesContext(light);
     svc.openPanel();
     tick(0);

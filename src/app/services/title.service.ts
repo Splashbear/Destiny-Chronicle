@@ -12,6 +12,38 @@ import {
 } from '../config/title-release-order';
 import { canonicalAccountKey, lookupByAccount } from '../utils/account-key';
 
+/** DestinyRecordState bits used for seal / title ownership. */
+export const RECORD_REDEEMED = 1;
+export const REWARD_UNAVAILABLE = 2;
+export const OBJECTIVE_NOT_COMPLETED = 4;
+export const RECORD_INVISIBLE = 16;
+export const ENTITLEMENT_UNOWNED = 32;
+export const CAN_EQUIP_TITLE = 64;
+
+/**
+ * Seal ownership from the completion record's own state — not child-triumph counts.
+ * RecordRedeemed and CanEquipTitle both mean the player owns the title (Unbroken can
+ * still show 8/9 objectives while CanEquipTitle is set). State 0 means objectives are
+ * done and the record is ready to redeem. ObjectiveNotCompleted means not owned yet.
+ */
+export function isSealRecordCompleted(state: number | null | undefined): boolean {
+  const s = Number(state) || 0;
+  if ((s & RECORD_REDEEMED) !== 0 || (s & CAN_EQUIP_TITLE) !== 0) return true;
+  if ((s & ENTITLEMENT_UNOWNED) !== 0 || (s & RECORD_INVISIBLE) !== 0) return false;
+  // ObjectiveNotCompleted clear ⇒ objectives finished (includes state 0 = redeemable).
+  return (s & OBJECTIVE_NOT_COMPLETED) === 0;
+}
+
+/** Incomplete seals that cannot be finished should never be "closest unearned". */
+export function isSealRecordUnobtainable(
+  state: number | null | undefined,
+  completed: boolean
+): boolean {
+  if (completed) return false;
+  const s = Number(state) || 0;
+  return (s & ENTITLEMENT_UNOWNED) !== 0 || (s & REWARD_UNAVAILABLE) !== 0;
+}
+
 export interface TitleItem {
   hash: number;
   name: string;
@@ -28,6 +60,8 @@ export interface TitleItem {
   normalized?: string;
   progressPercent?: number;
   missingRecord?: boolean;
+  /** True when incomplete and Bungie marks the seal unobtainable (retired / entitlement). */
+  unobtainable?: boolean;
 }
 
 export interface PlayerIdentityMin {
@@ -36,6 +70,71 @@ export interface PlayerIdentityMin {
   membershipId: string;
   displayName: string;
   platform: string;
+}
+
+/**
+ * One row per normalized title name. If any hash/account copy is completed, the
+ * seal is owned (incomplete twins with stuck objectives are dropped).
+ */
+export function dedupeTitlesByNormalizedName(titles: TitleItem[]): TitleItem[] {
+  const byName = new Map<string, TitleItem>();
+  for (const t of titles) {
+    const key = (t.normalized || normalizeTitleName(t.name || '')).trim() || `hash:${t.hash}`;
+    const existing = byName.get(key);
+    if (!existing) {
+      byName.set(key, { ...t });
+      continue;
+    }
+    if (t.completed && !existing.completed) {
+      byName.set(key, {
+        ...existing,
+        ...t,
+        completed: true,
+        locked: false,
+        progressPercent: undefined,
+        unobtainable: false,
+        missingRecord: false,
+        holders: mergeHolders(existing.holders, t.holders),
+      });
+      continue;
+    }
+    if (!t.completed && existing.completed) {
+      existing.holders = mergeHolders(existing.holders, t.holders);
+      continue;
+    }
+    if (!existing.completed && !t.completed) {
+      const next = t.progressPercent;
+      if (
+        next != null &&
+        Number.isFinite(next) &&
+        (existing.progressPercent == null || next > existing.progressPercent)
+      ) {
+        existing.progressPercent = next;
+      }
+      if (!t.unobtainable) existing.unobtainable = false;
+      existing.holders = mergeHolders(existing.holders, t.holders);
+    } else {
+      existing.holders = mergeHolders(existing.holders, t.holders);
+      if (t.isGilded) {
+        existing.isGilded = true;
+        existing.timesGilded = Math.max(existing.timesGilded || 0, t.timesGilded || 0);
+      }
+    }
+  }
+  return Array.from(byName.values());
+}
+
+function mergeHolders(
+  a: TitleItem['holders'] | undefined,
+  b: TitleItem['holders'] | undefined
+): TitleItem['holders'] {
+  const out = [...(a || [])];
+  for (const h of b || []) {
+    if (!out.some((x) => x.displayName === h.displayName && x.platform === h.platform)) {
+      out.push(h);
+    }
+  }
+  return out;
 }
 
 /** Same objective progress math the seal poster uses (visible objectives only). */
@@ -154,10 +253,14 @@ export class TitleService {
       const displayName = special ? special.name : (recordDef?.titleInfo?.titlesByGender?.Male || node.displayProperties?.name || 'Unknown');
       const normalizedName = normalizeTitleName(displayName);
 
-      const completed = record ? ((record.state & 1) !== 0) : false;
+      const completed = record ? isSealRecordCompleted(record.state) : false;
       const missingRecord = !record;
+      const unobtainable = record
+        ? isSealRecordUnobtainable(record.state, completed)
+        : false;
 
-      // Same objective math the seal poster shows — do not invent child-triumph %.
+      // Same objective math the seal poster shows — seal record objectives only
+      // (visible ones). Never invent % from child triumphs. Owned seals have no %.
       const progressPercent = completed
         ? undefined
         : titleProgressPercentFromObjectives(record?.objectives);
@@ -209,11 +312,14 @@ export class TitleService {
           normalized: normalizedName,
           progressPercent,
           missingRecord,
+          unobtainable,
         } as TitleItem;
       }
     }
 
-    const all = Object.values(titleMap) as TitleItem[];
+    // Collapse duplicate title names (e.g. Unbroken completion hash + stub hash):
+    // earned on any hash ⇒ earned; never keep an incomplete twin beside an owned one.
+    const all = dedupeTitlesByNormalizedName(Object.values(titleMap) as TitleItem[]);
     // Don't sort here - let the component's displayTitles getter handle sorting
     // based on user's selected sort option (alpha vs release)
     return all;
@@ -264,6 +370,7 @@ export class TitleService {
             existing.locked = false;
             existing.progressPercent = undefined;
             existing.missingRecord = false;
+            existing.unobtainable = false;
             if (!existing.icon) existing.icon = t.icon;
           } else if (!existing.completed && !t.completed) {
             // Keep the best poster-available unearned percent across accounts.
@@ -275,14 +382,17 @@ export class TitleService {
             ) {
               existing.progressPercent = next;
             }
+            // Unobtainable only if every account's copy is unobtainable.
+            if (!t.unobtainable) existing.unobtainable = false;
           }
         }
       }
     }
 
+    // Multi-account + duplicate hashes: OR completed by normalized title name.
     // Don't sort here - preserve the order and let the component's displayTitles
     // getter handle sorting based on user's selected sort option (alpha vs release)
-    return Array.from(aggMap.values());
+    return dedupeTitlesByNormalizedName(Array.from(aggMap.values()));
   }
 
   /**

@@ -65,6 +65,9 @@ export function resetSessionForPrimarySelect(c: any): void {
   c.syncActivityStore();
   c.guardianFirsts = [];
   c.playerTitles = {};
+  c.aggregatedTitles = [];
+  c.loadingTitlesOverall = true;
+  c.loadingTitles = {};
   c.firstFullSyncDone = false;
   c.syncedPlayers.clear();
   c.accountLoadingStatus.clear();

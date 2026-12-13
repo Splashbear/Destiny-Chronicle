@@ -1,4 +1,9 @@
-import { titleProgressPercentFromObjectives } from '../services/title.service';
+import {
+  CAN_EQUIP_TITLE,
+  OBJECTIVE_NOT_COMPLETED,
+  isSealRecordCompleted,
+  titleProgressPercentFromObjectives,
+} from '../services/title.service';
 import { selectClosestUnearnedSealInsight } from './tyra-insights-p1';
 
 describe('title progressPercent for titlesLean / line 59', () => {
@@ -33,6 +38,29 @@ describe('title progressPercent for titlesLean / line 59', () => {
     expect(
       selectClosestUnearnedSealInsight([
         { name: 'NoPct', completed: false, progressPercent: null },
+      ])
+    ).toBeNull();
+  });
+
+  it('skips unobtainable incomplete seals', () => {
+    expect(
+      selectClosestUnearnedSealInsight([
+        { name: 'Retired', completed: false, progressPercent: 90, unobtainable: true },
+        { name: 'Active', completed: false, progressPercent: 55 },
+      ])?.tap
+    ).toEqual({ kind: 'titles-seal', name: 'Active' });
+  });
+
+  it('ignores 8/9 objective % when CanEquipTitle means the seal is owned', () => {
+    const state = CAN_EQUIP_TITLE | OBJECTIVE_NOT_COMPLETED;
+    expect(isSealRecordCompleted(state)).toBe(true);
+    expect(
+      selectClosestUnearnedSealInsight([
+        {
+          name: 'Unbroken',
+          completed: true,
+          progressPercent: 89,
+        },
       ])
     ).toBeNull();
   });

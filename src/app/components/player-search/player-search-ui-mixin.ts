@@ -48,6 +48,7 @@ import { mergeArchiveCoverage } from '../../utils/archive-coverage';
 import { getCharacterId, getCharacterMinutesPlayed } from '../../utils/character-profile';
 import { applyArchiveWatermark } from '../../utils/archive-watermark';
 import { buildAccountLookupPayload } from '../../utils/lookup-analytics-send';
+import { isSealRecordCompleted } from '../../services/title.service';
 import { formatStatusDisplay as formatStatusDisplayUtil } from '../../utils/format-status-display';
 import { effectiveGame, type EffectiveGame } from '../../utils/effective-game';
 import { TIME_STORY_GROUP_LABELS, type TimeStoryGroupId } from '../../utils/time-story-groups';
@@ -255,7 +256,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
   }
 
   isRecordCompleted(record: any): boolean {
-    return !!record && (record.state & 1) !== 0;
+    return !!record && isSealRecordCompleted(record.state);
   }
 
   /** Destiny 2 accounts for the Played With menu. A Destiny 1-only membership is left out. */
@@ -705,8 +706,11 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     name: string;
     completed: boolean;
     progressPercent?: number | null;
+    unobtainable?: boolean;
   }> {
     try {
+      // Stay silent until this lookup's titles finish — never feed a prior dossier's rows.
+      if (this.loadingTitlesOverall) return [];
       return (this.aggregatedTitles || [])
         .map((t: any) => ({
           name: String(t?.name || '').trim(),
@@ -715,6 +719,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
             t?.progressPercent != null && Number.isFinite(Number(t.progressPercent))
               ? Number(t.progressPercent)
               : null,
+          unobtainable: !!t?.unobtainable,
         }))
         .filter((t: any) => !!t.name);
     } catch {

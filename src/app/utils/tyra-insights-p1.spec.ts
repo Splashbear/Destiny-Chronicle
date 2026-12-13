@@ -141,6 +141,7 @@ describe('tyra insights P1', () => {
     const bar = (year: number, hours: number) => ({
       year,
       seconds: hours * 3600,
+      games: Math.max(1, Math.round(hours / 2)),
       groups: [],
     });
 
@@ -222,6 +223,8 @@ describe('tyra insights P1', () => {
         { name: 'Unbroken', completed: false, progressPercent: 89 },
         { name: 'Flawless', completed: false, progressPercent: 40 },
         { name: 'Done', completed: true, progressPercent: 100 },
+        // Owned seal with leftover % must never win (regression for Elephantking Unbroken).
+        { name: 'Ghost Writer', completed: true, progressPercent: 99 },
       ]);
       expect(line?.lineId).toBe(59);
       expect(line?.text).toContain('Unbroken');
