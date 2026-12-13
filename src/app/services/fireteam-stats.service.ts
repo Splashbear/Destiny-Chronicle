@@ -1,4 +1,5 @@
 import { Injectable } from '@angular/core';
+import { environment } from '../../environments/environment';
 import { ActivityDbService } from './activity-db.service';
 import { PGCRCacheService } from './pgcr-cache.service';
 import { PgcrApiService, PlayedWithAccount, PlayedWithBuildProgress, PlayedWithCoverageInfo, PlayedWithPerAccount } from './pgcr-api.service';
@@ -47,6 +48,11 @@ export class FireteamStatsSession {
   fromApi = false;
   /** True when the archive API queued a Played With summary build (no partners yet). */
   pendingBuild = false;
+  /**
+   * Stats call failed or Played With API is unreachable — poll briefly, then timeout.
+   * Distinct from a real server-side build (`pending` with progress).
+   */
+  statsUnreachable = false;
   pendingStatus?: string;
   pendingPosition?: number | null;
   pendingProgress?: PlayedWithBuildProgress | null;
@@ -553,6 +559,16 @@ export class FireteamStatsService {
     const allIds = await this.collectInstanceIds(membershipIds);
     const session = new FireteamStatsSession(membershipIds, allIds.length);
 
+    if (environment.enablePlayedWith && !this.pgcrApi.enabled) {
+      // Feature on but archive API off — fail fast; never crawl local PGCRs.
+      session.fromApi = true;
+      session.pendingBuild = true;
+      session.statsUnreachable = true;
+      session.pendingStatus = 'unavailable';
+      onChunk?.(session);
+      return session;
+    }
+
     if (this.pgcrApi.enabled) {
       const api = await this.pgcrApi.fetchPlayedWithStats(membershipIds, opts);
       if (api) {
@@ -606,6 +622,18 @@ export class FireteamStatsService {
           apiPending: false,
           apiSource: api.source,
         });
+        onChunk?.(session);
+        return session;
+      }
+      // Played With feature on but stats returned null (network / 429 / error):
+      // poll briefly as unreachable — never crawl tens of thousands of PGCRs via Bungie.
+      if (environment.enablePlayedWith) {
+        session.fromApi = true;
+        session.pendingBuild = true;
+        session.statsUnreachable = true;
+        session.pendingStatus = 'pending';
+        session.pendingPosition = null;
+        session.pendingProgress = null;
         onChunk?.(session);
         return session;
       }

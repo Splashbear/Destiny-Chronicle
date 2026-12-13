@@ -32,6 +32,11 @@ import {
 import { FireteamStatsService } from '../../services/fireteam-stats.service';
 import { classifyRaidRosterFromPgcr } from '../../utils/played-with-roster-filters';
 import { isPostWatermarkInstance } from '../../utils/activities-fireteam-line';
+import {
+  isPgcrCooldownError,
+  sortInstanceIdsNewestFirst,
+  TYRA_POST_ARCHIVE_BUNGIE_CAP,
+} from '../../utils/pgcr-fetch-policy';
 import { firstValueFrom } from 'rxjs';
 import {
   getCachedPlayedWithAccounts,
@@ -884,9 +889,14 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     const periodByIid = new Map(
       activities.filter(a => a.game === 'D2').map(a => [a.instanceId, a.period])
     );
-    const unknownPost = tyraStoryRaidInstanceIds(activities).filter(
-      id => !known.has(id) && isPostWatermarkInstance(id, maxIid)
+    const unknownPostAll = sortInstanceIdsNewestFirst(
+      tyraStoryRaidInstanceIds(activities).filter(
+        id => !known.has(id) && isPostWatermarkInstance(id, maxIid)
+      ),
+      periodByIid
     );
+    // Hard cap (newest first) so opening Tyra cannot dump hundreds of live PGCRs.
+    const unknownPost = unknownPostAll.slice(0, TYRA_POST_ARCHIVE_BUNGIE_CAP);
     if (!unknownPost.length) return;
 
     const run = (async () => {
@@ -908,22 +918,27 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       }
       let bungieCalls = 0;
       let filled = false;
-      const CONCURRENCY = 4;
+      const CONCURRENCY = 3;
       let next = 0;
       const workOne = async (id: string) => {
-        if (token !== this.tyraPanelWorkToken) return;
-        if (FireteamStatsService.lookupKey(this.selectedPlayers || []) !== lookupKey) return;
+        const stale = () =>
+          token !== this.tyraPanelWorkToken ||
+          FireteamStatsService.lookupKey(this.selectedPlayers || []) !== lookupKey;
+        if (stale()) return;
         try {
           const batch = await this.pgcrCacheService.getBatch([id]);
           let pgcr = batch.get(id);
           if (!pgcr) {
             bungieCalls++;
-            const raw = await firstValueFrom(this.bungieService.getPGCR(id, false));
-            if (token !== this.tyraPanelWorkToken) return;
+            // Post-watermark: skip archive probe (always 404) — go live only.
+            const raw = await firstValueFrom(
+              this.bungieService.getPGCR(id, false, { source: 'live', isStale: stale })
+            );
+            if (stale()) return;
             await this.pgcrCacheService.cacheD2PGCR(id, raw);
             pgcr = await this.pgcrCacheService.get(id);
           }
-          if (!pgcr || token !== this.tyraPanelWorkToken) return;
+          if (!pgcr || stale()) return;
           const classified = classifyRaidRosterFromPgcr(
             pgcr as any,
             own,
@@ -943,7 +958,11 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
             };
           }
           filled = true;
-        } catch {
+        } catch (err) {
+          if (isPgcrCooldownError(err)) {
+            // Leave unknown; do not treat as solo. Remaining raids stay unknown.
+            return;
+          }
           /* leave unknown */
         }
       };

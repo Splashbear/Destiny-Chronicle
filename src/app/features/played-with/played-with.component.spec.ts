@@ -6,7 +6,10 @@ import { PGCRModalService } from '../../services/pgcr-modal.service';
 import { PlayedWithComponent, membershipIdsKey } from './played-with.component';
 
 describe('PlayedWithComponent reload guard', () => {
-  function makeComponent(createSession: jasmine.Spy) {
+  function makeComponent(
+    createSession: jasmine.Spy,
+    prefetchExtras: { prefetchForMemberships?: jasmine.Spy } = {}
+  ) {
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [
@@ -16,11 +19,21 @@ describe('PlayedWithComponent reload guard', () => {
       ]
     });
     const cdr = { markForCheck: () => {} } as any;
-    const prefetch = { cancel: () => {}, progress$: { subscribe: () => ({ unsubscribe() {} }) } } as any;
+    const prefetch = {
+      cancel: () => {},
+      prefetchForMemberships: prefetchExtras.prefetchForMemberships || jasmine.createSpy('prefetchForMemberships'),
+      progress$: { subscribe: () => ({ unsubscribe() {} }) },
+    } as any;
     const analytics = { trackFeatureView: () => {} } as any;
     const i18n = { t: (k: string) => k } as any;
+    const fireteamStats = {
+      createSession,
+      getPartnersEpoch: () => 0,
+      peekPartnerFocus: () => null,
+      consumePartnerFocus: () => null,
+    };
     return TestBed.runInInjectionContext(
-      () => new PlayedWithComponent(i18n, { createSession } as any, prefetch, cdr, analytics)
+      () => new PlayedWithComponent(i18n, fireteamStats as any, prefetch, cdr, analytics)
     );
   }
 
@@ -93,6 +106,47 @@ describe('PlayedWithComponent reload guard', () => {
     expect(c.buildTimedOut).toBeTrue();
     expect(c.building).toBeFalse();
     PlayedWithComponent.MAX_BUILD_WAIT_MS = original;
+    c.ngOnDestroy();
+  });
+
+  it('times out unreachable stats sooner than a real server build', async () => {
+    const original = PlayedWithComponent.MAX_UNREACHABLE_WAIT_MS;
+    PlayedWithComponent.MAX_UNREACHABLE_WAIT_MS = 0;
+    const createSession = jasmine.createSpy('createSession').and.callFake(async () => ({
+      fromApi: true,
+      pendingBuild: true,
+      statsUnreachable: true,
+      pendingStatus: 'pending',
+      coverage: null,
+      sortPartners: () => [],
+    }));
+    const c = makeComponent(createSession);
+    c.accounts = [{ id: 'a', label: 'A' }];
+    c.ngOnChanges({ accounts: new SimpleChange(undefined, c.accounts, true) });
+    await new Promise(r => setTimeout(r, 0));
+    await new Promise(r => setTimeout(r, 0));
+    expect(c.buildTimedOut).toBeTrue();
+    expect(c.building).toBeFalse();
+    PlayedWithComponent.MAX_UNREACHABLE_WAIT_MS = original;
+    c.ngOnDestroy();
+  });
+
+  it('does not start local PGCR prefetch while a server build is pending', async () => {
+    const createSession = jasmine.createSpy('createSession').and.callFake(async () => ({
+      fromApi: true,
+      pendingBuild: true,
+      pendingStatus: 'running',
+      coverage: { pgcrCached: 0, totalActivities: 26159, percent: 0 },
+      sortPartners: () => [],
+    }));
+    const prefetchForMemberships = jasmine.createSpy('prefetchForMemberships');
+    const c = makeComponent(createSession, { prefetchForMemberships });
+    c.accounts = [{ id: 'a', label: 'A' }];
+    c.ngOnChanges({ accounts: new SimpleChange(undefined, c.accounts, true) });
+    await new Promise(r => setTimeout(r, 0));
+    await new Promise(r => setTimeout(r, 0));
+    expect(c.building).toBeTrue();
+    expect(prefetchForMemberships).not.toHaveBeenCalled();
     c.ngOnDestroy();
   });
 
