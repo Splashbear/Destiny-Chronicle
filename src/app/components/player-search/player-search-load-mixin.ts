@@ -213,6 +213,11 @@ export abstract class PlayerSearchLoadMixin extends PlayerSearchActivitiesMixin 
       characters: this.characters,
       activities: this.activities,
     });
+    // Never leave a prior lookup's seals feeding Tyra / Titles after decrypt-another.
+    this.playerTitles = {};
+    this.aggregatedTitles = [];
+    this.loadingTitles = {};
+    this.loadingTitlesOverall = false;
   }
 
   /** Wipe all memoised getters so newly added players appear immediately. */

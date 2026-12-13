@@ -11,8 +11,7 @@ import {
 } from '../models/accomplishments-seal-triumphs.model';
 import { canonicalAccountKey } from '../utils/account-key';
 
-/** DestinyRecordState.RecordRedeemed — matches Titles & Seals completion check. */
-const RECORD_REDEEMED = 1;
+import { isSealRecordCompleted } from './title.service';
 
 /** Current Titles parent (non-legacy). Same as TitleService. */
 const TITLES_PARENT = 616318467;
@@ -131,7 +130,7 @@ export class AccomplishmentsSealTriumphsService {
       if (completionHash == null) continue;
 
       const record = this.findRecord(String(completionHash), profileRecords, charRecords);
-      if (!record || (Number(record.state) & RECORD_REDEEMED) === 0) continue;
+      if (!record || !isSealRecordCompleted(record.state)) continue;
 
       const recordDef = recordDefs[String(completionHash)];
       const name = String(

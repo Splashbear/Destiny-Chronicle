@@ -20,6 +20,7 @@ import {
   SPECIAL_TITLES,
   titleReleaseRank,
 } from '../config/title-release-order';
+import { isSealRecordCompleted } from '../services/title.service';
 
 export const TITLE_PARENT_NODES = [616318467, 1881970629] as const;
 const LEGACY_PARENT = 1881970629;
@@ -81,7 +82,7 @@ export function buildTitleItems(
     const special = SPECIAL_TITLES[node.completionRecordHash] || SPECIAL_TITLES[node.hash];
     const name = special ? special.name : node.recordTitle || node.name || 'Unknown';
     const normalized = normalizeTitleName(name);
-    const completed = record ? (record.state & 1) !== 0 : false;
+    const completed = record ? isSealRecordCompleted(record.state) : false;
 
     let timesGilded = 0;
     const gildHash = special?.gildingTrackingRecordHash || node.gildingHash;

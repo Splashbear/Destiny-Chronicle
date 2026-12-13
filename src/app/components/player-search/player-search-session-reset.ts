@@ -65,6 +65,13 @@ export function resetSessionForPrimarySelect(c: any): void {
   c.syncActivityStore();
   c.guardianFirsts = [];
   c.playerTitles = {};
+  c.aggregatedTitles = [];
+  // Wait for background D2 title loads; D1-only lookups have nothing to wait for.
+  const hasD2 = (c.selectedPlayers || []).some(
+    (p: { game?: string }) => (p.game || 'D2') !== 'D1'
+  );
+  c.loadingTitlesOverall = hasD2;
+  c.loadingTitles = {};
   c.firstFullSyncDone = false;
   c.syncedPlayers.clear();
   c.accountLoadingStatus.clear();
