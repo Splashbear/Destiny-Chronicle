@@ -1,4 +1,5 @@
 import { Injectable } from '@angular/core';
+import { environment } from '../../environments/environment';
 import { ActivityDbService } from './activity-db.service';
 import { PGCRCacheService } from './pgcr-cache.service';
 import { PgcrApiService, PlayedWithAccount, PlayedWithBuildProgress, PlayedWithCoverageInfo, PlayedWithPerAccount } from './pgcr-api.service';
@@ -606,6 +607,17 @@ export class FireteamStatsService {
           apiPending: false,
           apiSource: api.source,
         });
+        onChunk?.(session);
+        return session;
+      }
+      // Played With feature on but stats returned null (network / 429 / error):
+      // poll like a pending build — never crawl tens of thousands of PGCRs via Bungie.
+      if (environment.enablePlayedWith) {
+        session.fromApi = true;
+        session.pendingBuild = true;
+        session.pendingStatus = 'pending';
+        session.pendingPosition = null;
+        session.pendingProgress = null;
         onChunk?.(session);
         return session;
       }

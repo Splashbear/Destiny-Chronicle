@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders, HttpErrorResponse } from '@angular/common/http';
-import { Observable, throwError, of, timer, forkJoin, from } from 'rxjs';
+import { Observable, throwError, of, timer, forkJoin, from, defer, firstValueFrom } from 'rxjs';
 import { catchError, map, switchMap, retryWhen, delayWhen, retry, mergeMap, reduce } from 'rxjs/operators';
 import { environment } from '../../../environments/environment';
 import { BungieMembershipType } from 'bungie-api-ts/user';
@@ -10,6 +10,19 @@ import { isD1Player } from '../../utils/is-d1-player';
 import { bungieRequestUrl } from '../../utils/bungie-request-url';
 import { PgcrApiService } from './archive-api.service';
 import { pgcrLiteToBungieShape } from '../../utils/pgcr-lite-to-bungie-shape';
+import { createConcurrencyLimiter } from '../../utils/concurrency-limit';
+import {
+  ARCHIVE_PGCR_COOLDOWN_MS,
+  ArchivePgcrProbe,
+  BUNGIE_PGCR_COOLDOWN_MS,
+  BUNGIE_PGCR_MAX_PARALLEL,
+  httpStatusOf,
+  isArchiveThrottleStatus,
+  isBungieThrottleError,
+  type PgcrSourceMode,
+} from '../../utils/pgcr-fetch-policy';
+
+export type { PgcrSourceMode } from '../../utils/pgcr-fetch-policy';
 
 export interface PlayerSearchResult {
   displayName: string;
@@ -80,8 +93,11 @@ export class BungieApiService {
   private readonly API_KEY = environment.bungie.API_KEY;
   private readonly D1_BASE_URL = 'https://www.bungie.net/d1/Platform';
   private readonly D2_BASE_URL = 'https://www.bungie.net/Platform';
-  
 
+  /** Shared across Tyra / fireteam / prefetch / firsts so parallel callers cannot stack storms. */
+  private readonly bungiePgcrLimiter = createConcurrencyLimiter(BUNGIE_PGCR_MAX_PARALLEL);
+  private archivePgcrCooldownUntil = 0;
+  private bungiePgcrCooldownUntil = 0;
 
   constructor(
     private http: HttpClient,
@@ -567,16 +583,30 @@ export class BungieApiService {
 
   /**
    * D2 PGCR: archive API first (short timeout, archive-only), then Bungie.
+   * `source: 'live'` skips the archive probe (post-watermark / known miss paths).
    * Always keyed with game=D2 at the API; never invents period.
    */
-  getPGCR(activityId: string, isD1: boolean = false): Observable<any> {
+  getPGCR(
+    activityId: string,
+    isD1: boolean = false,
+    opts?: { source?: PgcrSourceMode }
+  ): Observable<any> {
     if (isD1) {
-      return this.getD1PGCR(activityId);
+      return this.getD1PGCR(activityId, opts);
+    }
+    if (opts?.source === 'live') {
+      return this.fetchD2PgcrFromBungie(activityId);
     }
     return from(this.getPgcrPreferArchive(activityId, 'D2')).pipe(
-      switchMap(fromArchive => {
-        if (fromArchive) {
-          return of(fromArchive);
+      switchMap(probe => {
+        if (probe.kind === 'hit') {
+          return of(probe.body);
+        }
+        if (probe.kind === 'cooldown') {
+          // Archive is throttling — do not fan out to Bungie for this wave.
+          return throwError(() =>
+            Object.assign(new Error('PGCR archive cooling down'), { status: 429 })
+          );
         }
         return this.fetchD2PgcrFromBungie(activityId);
       })
@@ -586,23 +616,53 @@ export class BungieApiService {
   private async getPgcrPreferArchive(
     activityId: string,
     game: 'D1' | 'D2'
-  ): Promise<Record<string, unknown> | null> {
+  ): Promise<ArchivePgcrProbe> {
     if (!this.pgcrApi.enabled) {
-      return null;
+      return { kind: 'miss' };
+    }
+    if (Date.now() < this.archivePgcrCooldownUntil) {
+      return { kind: 'cooldown' };
     }
     try {
       const lite = await this.pgcrApi.fetchPgcr(activityId, game, {
         archiveOnly: true,
         timeoutMs: 2500,
       });
-      return pgcrLiteToBungieShape(lite as any);
+      const body = pgcrLiteToBungieShape(lite as any);
+      return body ? { kind: 'hit', body } : { kind: 'miss' };
     } catch (err) {
+      const status = httpStatusOf(err);
+      if (isArchiveThrottleStatus(status)) {
+        this.archivePgcrCooldownUntil = Date.now() + ARCHIVE_PGCR_COOLDOWN_MS;
+        return { kind: 'cooldown' };
+      }
       console.warn(`[PGCR] archive miss/error for ${game} ${activityId}; falling back to Bungie`, err);
-      return null;
+      return { kind: 'miss' };
     }
   }
 
   private fetchD2PgcrFromBungie(activityId: string): Observable<any> {
+    return defer(() =>
+      from(
+        this.bungiePgcrLimiter.run(async () => {
+          const wait = this.bungiePgcrCooldownUntil - Date.now();
+          if (wait > 0) {
+            await new Promise<void>(r => setTimeout(r, wait));
+          }
+          try {
+            return await firstValueFrom(this.fetchD2PgcrFromBungieRaw(activityId));
+          } catch (err) {
+            if (isBungieThrottleError(err)) {
+              this.bungiePgcrCooldownUntil = Date.now() + BUNGIE_PGCR_COOLDOWN_MS;
+            }
+            throw err;
+          }
+        })
+      )
+    );
+  }
+
+  private fetchD2PgcrFromBungieRaw(activityId: string): Observable<any> {
     const url = `https://stats.bungie.net/Platform/Destiny2/Stats/PostGameCarnageReport/${activityId}/`;
     const finalUrl = this.buildUrl(url);
     const headers = this.getHeaders();
@@ -721,11 +781,19 @@ export class BungieApiService {
    * D1 PGCR: archive API first (short timeout, archive-only), then Bungie.
    * Always keyed with game=D1 (D1/D2 instance IDs collide).
    */
-  getD1PGCR(activityId: string): Observable<any> {
+  getD1PGCR(activityId: string, opts?: { source?: PgcrSourceMode }): Observable<any> {
+    if (opts?.source === 'live') {
+      return this.fetchD1PgcrFromBungie(activityId);
+    }
     return from(this.getPgcrPreferArchive(activityId, 'D1')).pipe(
-      switchMap(fromArchive => {
-        if (fromArchive) {
-          return of(fromArchive);
+      switchMap(probe => {
+        if (probe.kind === 'hit') {
+          return of(probe.body);
+        }
+        if (probe.kind === 'cooldown') {
+          return throwError(() =>
+            Object.assign(new Error('PGCR archive cooling down'), { status: 429 })
+          );
         }
         return this.fetchD1PgcrFromBungie(activityId);
       })
@@ -733,6 +801,27 @@ export class BungieApiService {
   }
 
   private fetchD1PgcrFromBungie(activityId: string): Observable<any> {
+    return defer(() =>
+      from(
+        this.bungiePgcrLimiter.run(async () => {
+          const wait = this.bungiePgcrCooldownUntil - Date.now();
+          if (wait > 0) {
+            await new Promise<void>(r => setTimeout(r, wait));
+          }
+          try {
+            return await firstValueFrom(this.fetchD1PgcrFromBungieRaw(activityId));
+          } catch (err) {
+            if (isBungieThrottleError(err)) {
+              this.bungiePgcrCooldownUntil = Date.now() + BUNGIE_PGCR_COOLDOWN_MS;
+            }
+            throw err;
+          }
+        })
+      )
+    );
+  }
+
+  private fetchD1PgcrFromBungieRaw(activityId: string): Observable<any> {
     const url = `${this.D1_BASE_URL}/Destiny/Stats/PostGameCarnageReport/${activityId}/`;
     const finalUrl = this.buildUrl(url);
     return this.http.get<BungieResponse<any>>(finalUrl, { headers: this.getHeaders() }).pipe(

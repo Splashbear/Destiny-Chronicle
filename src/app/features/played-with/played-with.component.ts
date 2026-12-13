@@ -33,6 +33,7 @@ import { TextViewService } from '../../services/text-view.service';
 import { pageSections, playedWithDisplayName } from '../../utils/text-tab-rows';
 import { ActivityDbService } from '../../services/activity-db.service';
 import { PGCRModalService } from '../../services/pgcr-modal.service';
+import { environment } from '../../../environments/environment';
 
 /**
  * Stable key for a set of membership ids. The parent binds a getter that returns a new
@@ -388,6 +389,11 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
           }
         }, PlayedWithComponent.POLL_MS);
       }
+      return;
+    }
+
+    // Summary API is the source of truth when Played With is on — never crawl every PGCR.
+    if (environment.enablePlayedWith) {
       return;
     }
 

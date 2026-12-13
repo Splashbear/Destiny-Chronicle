@@ -439,7 +439,8 @@ export class ActivitiesFireteamRosterService {
 
     if (stale()) return;
     try {
-      const raw = await firstValueFrom(this.bungie.getPGCR(id, false));
+      // Archive /played-with/rosters already missed — skip another source=archive 404.
+      const raw = await firstValueFrom(this.bungie.getPGCR(id, false, { source: 'live' }));
       if (stale()) return;
       await this.pgcrCache.cacheD2PGCR(id, raw);
       if (stale()) return;

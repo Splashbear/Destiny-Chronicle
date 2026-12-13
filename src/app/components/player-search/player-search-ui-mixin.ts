@@ -32,6 +32,7 @@ import {
 import { FireteamStatsService } from '../../services/fireteam-stats.service';
 import { classifyRaidRosterFromPgcr } from '../../utils/played-with-roster-filters';
 import { isPostWatermarkInstance } from '../../utils/activities-fireteam-line';
+import { TYRA_POST_ARCHIVE_BUNGIE_CAP } from '../../utils/pgcr-fetch-policy';
 import { firstValueFrom } from 'rxjs';
 import {
   getCachedPlayedWithAccounts,
@@ -884,9 +885,11 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     const periodByIid = new Map(
       activities.filter(a => a.game === 'D2').map(a => [a.instanceId, a.period])
     );
-    const unknownPost = tyraStoryRaidInstanceIds(activities).filter(
+    const unknownPostAll = tyraStoryRaidInstanceIds(activities).filter(
       id => !known.has(id) && isPostWatermarkInstance(id, maxIid)
     );
+    // Hard cap so opening Tyra cannot dump hundreds of live PGCRs while Played With builds.
+    const unknownPost = unknownPostAll.slice(0, TYRA_POST_ARCHIVE_BUNGIE_CAP);
     if (!unknownPost.length) return;
 
     const run = (async () => {
@@ -908,7 +911,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       }
       let bungieCalls = 0;
       let filled = false;
-      const CONCURRENCY = 4;
+      const CONCURRENCY = 3;
       let next = 0;
       const workOne = async (id: string) => {
         if (token !== this.tyraPanelWorkToken) return;
@@ -918,7 +921,10 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
           let pgcr = batch.get(id);
           if (!pgcr) {
             bungieCalls++;
-            const raw = await firstValueFrom(this.bungieService.getPGCR(id, false));
+            // Post-watermark: skip archive probe (always 404) — go live only.
+            const raw = await firstValueFrom(
+              this.bungieService.getPGCR(id, false, { source: 'live' })
+            );
             if (token !== this.tyraPanelWorkToken) return;
             await this.pgcrCacheService.cacheD2PGCR(id, raw);
             pgcr = await this.pgcrCacheService.get(id);

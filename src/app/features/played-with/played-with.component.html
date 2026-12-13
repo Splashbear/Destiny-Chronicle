@@ -17,7 +17,8 @@
     <span *ngIf="cov.d1GamesNotCounted">{{ cov.d1GamesNotCounted }} Destiny 1 games are not counted (Played With covers Destiny 2 only).</span>
   </p>
 
-  <div *ngIf="coverage" class="played-with-panel rounded-lg p-4">
+  <!-- Local 0/N during pendingBuild is IndexedDB count, not archive coverage — hide while building. -->
+  <div *ngIf="coverage && !building" class="played-with-panel rounded-lg p-4">
     <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
       <span class="text-sm text-slate-300">{{ uiI18n.t('playedWith.coverage') }}</span>
       <span class="text-sm font-mono played-with-accent">
@@ -55,7 +56,7 @@
   </div>
 
   <div
-    *ngIf="!loading && !building && !buildTimedOut && coverage && coverage.pgcrCached === 0"
+    *ngIf="!loading && !building && !buildTimedOut && coverage && coverage.pgcrCached === 0 && !sortedPartners.length"
     class="played-with-panel rounded-lg p-6 text-center text-slate-300 text-sm">
     {{ uiI18n.t('playedWith.empty') }}
   </div>
