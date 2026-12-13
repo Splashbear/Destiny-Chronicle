@@ -15,6 +15,8 @@ export interface TitlesTabLoadHost {
   setAggregatedTitles(titles: unknown[]): void;
   emitStatsDebounce(): void;
   detectChanges(): void;
+  /** Fired when every selected D2 account has titles (or selection is D1-only). */
+  onTitlesLoadSettled?(): void;
 }
 
 /**
@@ -47,6 +49,7 @@ export class TitlesTabLoadService {
       host.emitStatsDebounce();
     } finally {
       host.setLoadingTitlesOverall(false);
+      host.onTitlesLoadSettled?.();
       host.detectChanges();
     }
   }
@@ -55,9 +58,15 @@ export class TitlesTabLoadService {
     host: TitlesTabLoadHost,
     player: PlayerSearchDisplay
   ): Promise<void> {
-    if (host.isD1Player(player)) return;
+    if (host.isD1Player(player)) {
+      this.syncLoadingTitlesOverall(host);
+      return;
+    }
     const pKey = host.getPlayerKey(player);
-    if (host.hasPlayerTitles(pKey)) return;
+    if (host.hasPlayerTitles(pKey)) {
+      this.syncLoadingTitlesOverall(host);
+      return;
+    }
 
     try {
       const titles = await this.titleService.getPlayerTitles(player as any);
@@ -81,7 +90,29 @@ export class TitlesTabLoadService {
         player.membershipId,
         err
       );
+      // Store [] so "has titles entry" is true and overall loading can clear.
       host.setPlayerTitles(pKey, []);
+    } finally {
+      this.syncLoadingTitlesOverall(host);
     }
+  }
+
+  /**
+   * Clear loadingTitlesOverall once every selected D2 account has a playerTitles
+   * entry (including [] on error). D1-only selections clear immediately.
+   */
+  syncLoadingTitlesOverall(host: TitlesTabLoadHost): void {
+    const d2 = host.getSelectedPlayers().filter((p) => !host.isD1Player(p));
+    if (!d2.length) {
+      host.setLoadingTitlesOverall(false);
+      host.onTitlesLoadSettled?.();
+      host.detectChanges();
+      return;
+    }
+    const allReady = d2.every((p) => host.hasPlayerTitles(host.getPlayerKey(p)));
+    if (!allReady) return;
+    host.setLoadingTitlesOverall(false);
+    host.onTitlesLoadSettled?.();
+    host.detectChanges();
   }
 }

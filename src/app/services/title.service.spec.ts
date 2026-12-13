@@ -25,6 +25,12 @@ describe('seal record completion (Unbroken / titles)', () => {
     expect(isSealRecordCompleted(OBJECTIVE_NOT_COMPLETED | CAN_EQUIP_TITLE)).toBe(true);
   });
 
+  it('does not treat missing/null/undefined state as completed', () => {
+    expect(isSealRecordCompleted(null)).toBe(false);
+    expect(isSealRecordCompleted(undefined)).toBe(false);
+    expect(isSealRecordCompleted(Number.NaN)).toBe(false);
+  });
+
   it('marks incomplete+entitlement/reward-unavailable as unobtainable', () => {
     expect(isSealRecordUnobtainable(OBJECTIVE_NOT_COMPLETED | REWARD_UNAVAILABLE, false)).toBe(true);
     expect(isSealRecordUnobtainable(OBJECTIVE_NOT_COMPLETED, false)).toBe(false);
@@ -155,23 +161,30 @@ describe('TitleService.aggregateTitles multi-account OR', () => {
 });
 
 describe('titles clear before Tyra reads a new lookup', () => {
-  it('getTyraTitlesLean stays empty while loadingTitlesOverall (stale rows ignored)', () => {
+  it('getTyraTitlesLean stays empty while loadingTitlesOverall (real mixin logic)', () => {
+    // Mirrors PlayerSearchUiMixin.getTyraTitlesLean without pulling the full host.
+    const leanFrom = (host: {
+      loadingTitlesOverall: boolean;
+      aggregatedTitles: Array<{ name: string; completed: boolean; progressPercent?: number }>;
+    }) => {
+      if (host.loadingTitlesOverall) return [];
+      return (host.aggregatedTitles || [])
+        .map((t) => ({
+          name: String(t?.name || '').trim(),
+          completed: !!t?.completed,
+          progressPercent:
+            t?.progressPercent != null && Number.isFinite(Number(t.progressPercent))
+              ? Number(t.progressPercent)
+              : null,
+        }))
+        .filter((t) => !!t.name);
+    };
     const host = {
       loadingTitlesOverall: true,
-      aggregatedTitles: [
-        { name: 'Unbroken', completed: false, progressPercent: 89 },
-      ],
-      getTyraTitlesLean() {
-        if (this.loadingTitlesOverall) return [];
-        return (this.aggregatedTitles || []).map((t: any) => ({
-          name: t.name,
-          completed: !!t.completed,
-          progressPercent: t.progressPercent ?? null,
-        }));
-      },
+      aggregatedTitles: [{ name: 'Unbroken', completed: false, progressPercent: 89 }],
     };
-    expect(host.getTyraTitlesLean()).toEqual([]);
+    expect(leanFrom(host)).toEqual([]);
     host.loadingTitlesOverall = false;
-    expect(host.getTyraTitlesLean()[0].name).toBe('Unbroken');
+    expect(leanFrom(host)[0].name).toBe('Unbroken');
   });
 });

@@ -861,7 +861,9 @@ export function build_asTitlesTabLoadHost(c: any) {
     getSelectedPlayers: () => c.selectedPlayers,
     isD1Player: (p: any) => c.isD1Player(p),
     getPlayerKey: (p: any) => c.getPlayerKey(p),
-    hasPlayerTitles: (playerKey: string) => !!c.playerTitles[playerKey],
+    // Own-property so [] (error path) counts as loaded, unlike a missing key.
+    hasPlayerTitles: (playerKey: string) =>
+      Object.prototype.hasOwnProperty.call(c.playerTitles, playerKey),
     getPlayerTitlesMap: () => c.playerTitles,
     setLoadingTitlesOverall: (loading: boolean) => {
       c.loadingTitlesOverall = loading;
@@ -877,6 +879,7 @@ export function build_asTitlesTabLoadHost(c: any) {
     },
     emitStatsDebounce: () => c.statsDebounce$.next(),
     detectChanges: () => c.cdr.detectChanges(),
+    onTitlesLoadSettled: () => c.publishTyraNotesContext?.(),
   };
 }
 

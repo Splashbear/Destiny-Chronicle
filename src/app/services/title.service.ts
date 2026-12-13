@@ -25,9 +25,12 @@ export const CAN_EQUIP_TITLE = 64;
  * RecordRedeemed and CanEquipTitle both mean the player owns the title (Unbroken can
  * still show 8/9 objectives while CanEquipTitle is set). State 0 means objectives are
  * done and the record is ready to redeem. ObjectiveNotCompleted means not owned yet.
+ * Missing/null/undefined state is not completed (do not coerce to 0).
  */
 export function isSealRecordCompleted(state: number | null | undefined): boolean {
-  const s = Number(state) || 0;
+  if (state == null) return false;
+  const s = Number(state);
+  if (!Number.isFinite(s)) return false;
   if ((s & RECORD_REDEEMED) !== 0 || (s & CAN_EQUIP_TITLE) !== 0) return true;
   if ((s & ENTITLEMENT_UNOWNED) !== 0 || (s & RECORD_INVISIBLE) !== 0) return false;
   // ObjectiveNotCompleted clear ⇒ objectives finished (includes state 0 = redeemable).
@@ -44,6 +47,13 @@ export function isSealRecordUnobtainable(
   return (s & ENTITLEMENT_UNOWNED) !== 0 || (s & REWARD_UNAVAILABLE) !== 0;
 }
 
+export interface TitleHolder {
+  displayName: string;
+  platform: string;
+  /** When set, dedupe holders by membership id (same display name on two accounts). */
+  membershipId?: string;
+}
+
 export interface TitleItem {
   hash: number;
   name: string;
@@ -53,7 +63,7 @@ export interface TitleItem {
   locked: boolean;
   legacy: boolean;
   releaseRank?: number;
-  holders?: { displayName: string; platform: string }[];
+  holders?: TitleHolder[];
   isGilded?: boolean;
   timesGilded?: number;
   gildedIcon?: string;
@@ -124,13 +134,20 @@ export function dedupeTitlesByNormalizedName(titles: TitleItem[]): TitleItem[] {
   return Array.from(byName.values());
 }
 
+function sameHolder(a: TitleHolder, b: TitleHolder): boolean {
+  const idA = String(a.membershipId || '').trim();
+  const idB = String(b.membershipId || '').trim();
+  if (idA && idB) return idA === idB;
+  return a.displayName === b.displayName && a.platform === b.platform;
+}
+
 function mergeHolders(
   a: TitleItem['holders'] | undefined,
   b: TitleItem['holders'] | undefined
 ): TitleItem['holders'] {
   const out = [...(a || [])];
   for (const h of b || []) {
-    if (!out.some((x) => x.displayName === h.displayName && x.platform === h.platform)) {
+    if (!out.some((x) => sameHolder(x, h))) {
       out.push(h);
     }
   }
@@ -340,16 +357,27 @@ export class TitleService {
 
     const aggMap = new Map<number, TitleItem>();
 
-    const addHolder = (t: any, holder: { displayName: string; platform: string }) => {
+    const addHolder = (t: any, holder: TitleHolder) => {
       if (!t.holders) t.holders = [];
-      if (!t.holders.some((h: any) => h.displayName === holder.displayName && h.platform === holder.platform)) {
+      if (!t.holders.some((h: TitleHolder) => sameHolder(h, holder))) {
         t.holders.push(holder);
       }
     };
 
     // seed map with main titles
     for (const t of mainList) {
-      const clone = { ...t, holders: t.completed ? [{ displayName: mainPlayer.displayName, platform: mainPlayer.platform }] : [] } as TitleItem;
+      const clone = {
+        ...t,
+        holders: t.completed
+          ? [
+              {
+                displayName: mainPlayer.displayName,
+                platform: mainPlayer.platform,
+                membershipId: mainPlayer.membershipId,
+              },
+            ]
+          : [],
+      } as TitleItem;
       aggMap.set(t.hash, clone);
     }
 
@@ -361,10 +389,27 @@ export class TitleService {
       for (const t of list) {
         const existing = aggMap.get(t.hash);
         if (!existing) {
-          const clone = { ...t, holders: t.completed ? [{ displayName: p.displayName, platform: p.platform }] : [] } as TitleItem;
+          const clone = {
+            ...t,
+            holders: t.completed
+              ? [
+                  {
+                    displayName: p.displayName,
+                    platform: p.platform,
+                    membershipId: p.membershipId,
+                  },
+                ]
+              : [],
+          } as TitleItem;
           aggMap.set(t.hash, clone);
         } else {
-          if (t.completed) addHolder(existing, { displayName: p.displayName, platform: p.platform });
+          if (t.completed) {
+            addHolder(existing, {
+              displayName: p.displayName,
+              platform: p.platform,
+              membershipId: p.membershipId,
+            });
+          }
           if (!existing.completed && t.completed) {
             existing.completed = true;
             existing.locked = false;
