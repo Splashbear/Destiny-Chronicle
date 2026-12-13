@@ -28,7 +28,7 @@ describe('FireteamStatsService.createSession Played With API fallback', () => {
     return new FireteamStatsService(activityDb as any, pgcrCache as any, pgcrApi as any);
   }
 
-  it('treats stats null as pending when enablePlayedWith is on (no local PGCR crawl)', async () => {
+  it('treats stats null as unreachable pending when enablePlayedWith is on', async () => {
     (environment as { enablePlayedWith: boolean }).enablePlayedWith = true;
     const fetchPlayedWithStats = jasmine
       .createSpy('fetchPlayedWithStats')
@@ -38,8 +38,27 @@ describe('FireteamStatsService.createSession Played With API fallback', () => {
     expect(fetchPlayedWithStats).toHaveBeenCalled();
     expect(session.fromApi).toBe(true);
     expect(session.pendingBuild).toBe(true);
+    expect(session.statsUnreachable).toBe(true);
     expect(session.pendingStatus).toBe('pending');
     expect(session.coverage.pgcrCached).toBe(0);
+  });
+
+  it('fails fast as unreachable when Played With is on but archive API is disabled', async () => {
+    (environment as { enablePlayedWith: boolean }).enablePlayedWith = true;
+    const fetchPlayedWithStats = jasmine.createSpy('fetchPlayedWithStats');
+    const activityDb = {
+      getActivityIdentityForMembership: async () => [],
+    };
+    const pgcrCache = { getBatch: async () => new Map() };
+    const svc = new FireteamStatsService(activityDb as any, pgcrCache as any, {
+      enabled: false,
+      fetchPlayedWithStats,
+    } as any);
+    const session = await svc.createSession(['111']);
+    expect(fetchPlayedWithStats).not.toHaveBeenCalled();
+    expect(session.statsUnreachable).toBe(true);
+    expect(session.pendingBuild).toBe(true);
+    expect(session.pendingStatus).toBe('unavailable');
   });
 
   it('falls through to local cache scan when Played With feature is off', async () => {

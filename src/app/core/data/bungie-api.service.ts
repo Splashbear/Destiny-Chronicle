@@ -589,13 +589,13 @@ export class BungieApiService {
   getPGCR(
     activityId: string,
     isD1: boolean = false,
-    opts?: { source?: PgcrSourceMode }
+    opts?: { source?: PgcrSourceMode; isStale?: () => boolean }
   ): Observable<any> {
     if (isD1) {
       return this.getD1PGCR(activityId, opts);
     }
     if (opts?.source === 'live') {
-      return this.fetchD2PgcrFromBungie(activityId);
+      return this.fetchD2PgcrFromBungie(activityId, opts?.isStale);
     }
     return from(this.getPgcrPreferArchive(activityId, 'D2')).pipe(
       switchMap(probe => {
@@ -608,7 +608,7 @@ export class BungieApiService {
             Object.assign(new Error('PGCR archive cooling down'), { status: 429 })
           );
         }
-        return this.fetchD2PgcrFromBungie(activityId);
+        return this.fetchD2PgcrFromBungie(activityId, opts?.isStale);
       })
     );
   }
@@ -641,13 +641,22 @@ export class BungieApiService {
     }
   }
 
-  private fetchD2PgcrFromBungie(activityId: string): Observable<any> {
+  private fetchD2PgcrFromBungie(
+    activityId: string,
+    isStale?: () => boolean
+  ): Observable<any> {
     return defer(() =>
       from(
         this.bungiePgcrLimiter.run(async () => {
+          if (isStale?.()) {
+            throw Object.assign(new Error('PGCR fetch cancelled (stale)'), { status: 0 });
+          }
           const wait = this.bungiePgcrCooldownUntil - Date.now();
           if (wait > 0) {
             await new Promise<void>(r => setTimeout(r, wait));
+          }
+          if (isStale?.()) {
+            throw Object.assign(new Error('PGCR fetch cancelled (stale)'), { status: 0 });
           }
           try {
             return await firstValueFrom(this.fetchD2PgcrFromBungieRaw(activityId));
@@ -781,9 +790,12 @@ export class BungieApiService {
    * D1 PGCR: archive API first (short timeout, archive-only), then Bungie.
    * Always keyed with game=D1 (D1/D2 instance IDs collide).
    */
-  getD1PGCR(activityId: string, opts?: { source?: PgcrSourceMode }): Observable<any> {
+  getD1PGCR(
+    activityId: string,
+    opts?: { source?: PgcrSourceMode; isStale?: () => boolean }
+  ): Observable<any> {
     if (opts?.source === 'live') {
-      return this.fetchD1PgcrFromBungie(activityId);
+      return this.fetchD1PgcrFromBungie(activityId, opts?.isStale);
     }
     return from(this.getPgcrPreferArchive(activityId, 'D1')).pipe(
       switchMap(probe => {
@@ -795,18 +807,27 @@ export class BungieApiService {
             Object.assign(new Error('PGCR archive cooling down'), { status: 429 })
           );
         }
-        return this.fetchD1PgcrFromBungie(activityId);
+        return this.fetchD1PgcrFromBungie(activityId, opts?.isStale);
       })
     );
   }
 
-  private fetchD1PgcrFromBungie(activityId: string): Observable<any> {
+  private fetchD1PgcrFromBungie(
+    activityId: string,
+    isStale?: () => boolean
+  ): Observable<any> {
     return defer(() =>
       from(
         this.bungiePgcrLimiter.run(async () => {
+          if (isStale?.()) {
+            throw Object.assign(new Error('PGCR fetch cancelled (stale)'), { status: 0 });
+          }
           const wait = this.bungiePgcrCooldownUntil - Date.now();
           if (wait > 0) {
             await new Promise<void>(r => setTimeout(r, wait));
+          }
+          if (isStale?.()) {
+            throw Object.assign(new Error('PGCR fetch cancelled (stale)'), { status: 0 });
           }
           try {
             return await firstValueFrom(this.fetchD1PgcrFromBungieRaw(activityId));

@@ -109,6 +109,28 @@ describe('PlayedWithComponent reload guard', () => {
     c.ngOnDestroy();
   });
 
+  it('times out unreachable stats sooner than a real server build', async () => {
+    const original = PlayedWithComponent.MAX_UNREACHABLE_WAIT_MS;
+    PlayedWithComponent.MAX_UNREACHABLE_WAIT_MS = 0;
+    const createSession = jasmine.createSpy('createSession').and.callFake(async () => ({
+      fromApi: true,
+      pendingBuild: true,
+      statsUnreachable: true,
+      pendingStatus: 'pending',
+      coverage: null,
+      sortPartners: () => [],
+    }));
+    const c = makeComponent(createSession);
+    c.accounts = [{ id: 'a', label: 'A' }];
+    c.ngOnChanges({ accounts: new SimpleChange(undefined, c.accounts, true) });
+    await new Promise(r => setTimeout(r, 0));
+    await new Promise(r => setTimeout(r, 0));
+    expect(c.buildTimedOut).toBeTrue();
+    expect(c.building).toBeFalse();
+    PlayedWithComponent.MAX_UNREACHABLE_WAIT_MS = original;
+    c.ngOnDestroy();
+  });
+
   it('does not start local PGCR prefetch while a server build is pending', async () => {
     const createSession = jasmine.createSpy('createSession').and.callFake(async () => ({
       fromApi: true,

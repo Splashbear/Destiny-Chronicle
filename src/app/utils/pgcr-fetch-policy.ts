@@ -32,3 +32,45 @@ export function isBungieThrottleError(err: unknown): boolean {
   const message = String((err as Error)?.message ?? err ?? '');
   return /429|throttle|rate limit/i.test(message);
 }
+
+/** Archive cool-down / throttle — callers must not cache these as permanent unknown. */
+export function isPgcrCooldownError(err: unknown): boolean {
+  const status = httpStatusOf(err);
+  if (status === 429 || status === 503) return true;
+  const message = String((err as Error)?.message ?? err ?? '');
+  return /cooling down|throttle|rate limit|429/i.test(message);
+}
+
+/**
+ * Activities fireteam live fill: skip archive probe only for post-watermark ids.
+ * When the roster API failed, below-watermark games must stay archive-first.
+ */
+export function pgcrSourceForFireteamFill(
+  instanceId: string,
+  archiveMaxInstanceId: string | null | undefined,
+  isPostWatermark: (
+    id: string,
+    max: string | null | undefined
+  ) => boolean
+): PgcrSourceMode {
+  return isPostWatermark(instanceId, archiveMaxInstanceId) ? 'live' : 'auto';
+}
+
+/** Sort instance ids by period descending (newest first) for capped live fills. */
+export function sortInstanceIdsNewestFirst(
+  ids: string[],
+  periodByIid: Map<string, string>
+): string[] {
+  return [...ids].sort((a, b) => {
+    const pa = periodByIid.get(a) || '';
+    const pb = periodByIid.get(b) || '';
+    if (pa !== pb) return pb.localeCompare(pa);
+    // Tie-break: higher instance id ≈ newer.
+    try {
+      const d = BigInt(b) - BigInt(a);
+      return d > 0n ? 1 : d < 0n ? -1 : 0;
+    } catch {
+      return b.localeCompare(a);
+    }
+  });
+}

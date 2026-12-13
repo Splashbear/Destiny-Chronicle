@@ -138,6 +138,8 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
   private static readonly POLL_MS = 15_000;
   static MAX_BUILD_WAIT_MS = 20 * 60_000;
+  /** Stats null / API disabled — stop "building" after a few polls, not 20 minutes. */
+  static MAX_UNREACHABLE_WAIT_MS = 45_000;
   private idsKey = '';
   private buildWaitStartedAt: number | null = null;
 
@@ -360,7 +362,10 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
       if (this.buildWaitStartedAt == null) {
         this.buildWaitStartedAt = Date.now();
       }
-      if (Date.now() - this.buildWaitStartedAt >= PlayedWithComponent.MAX_BUILD_WAIT_MS) {
+      const maxWait = session.statsUnreachable
+        ? PlayedWithComponent.MAX_UNREACHABLE_WAIT_MS
+        : PlayedWithComponent.MAX_BUILD_WAIT_MS;
+      if (Date.now() - this.buildWaitStartedAt >= maxWait) {
         this.building = false;
         this.buildTimedOut = true;
         this.cdr.markForCheck();

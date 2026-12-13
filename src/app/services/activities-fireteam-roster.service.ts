@@ -16,6 +16,7 @@ import {
   fireteamPgcrCacheKey,
   formatFireteamLine,
   instanceIdOfActivity,
+  isPostWatermarkInstance,
   livePgcrQueueRemainingSlots,
   rosterFromPrunedPgcr,
   shouldBumpVersionAfterEmptyEnqueue,
@@ -25,6 +26,11 @@ import {
   splitFireteamInstanceIds,
   unknownIdsForPgcrFill,
 } from '../utils/activities-fireteam-line';
+import {
+  ARCHIVE_PGCR_COOLDOWN_MS,
+  isPgcrCooldownError,
+  pgcrSourceForFireteamFill,
+} from '../utils/pgcr-fetch-policy';
 
 /**
  * Loads and caches per-instance fireteam lines for the viewed Activities date.
@@ -65,6 +71,8 @@ export class ActivitiesFireteamRosterService {
   private fillToken = 0;
   /** True after we cancel once for the current opts.loading episode. */
   private loadingCancelArmed = false;
+  /** Last sync watermark — post-watermark ids may skip archive probe. */
+  private archiveMaxInstanceId: string | null = null;
 
   clear(): void {
     this.syncToken++;
@@ -147,6 +155,9 @@ export class ActivitiesFireteamRosterService {
     if (!opts.date || !opts.membershipIds.length) {
       return;
     }
+    this.archiveMaxInstanceId = opts.archiveMaxInstanceId
+      ? String(opts.archiveMaxInstanceId)
+      : null;
     this.ownIds = opts.membershipIds.map(String);
     const { instanceIds, fireteamInstanceIds } = splitFireteamInstanceIds(opts.activities);
     if (!instanceIds.length && !fireteamInstanceIds.length) {
@@ -438,9 +449,18 @@ export class ActivitiesFireteamRosterService {
     }
 
     if (stale()) return;
+    const source = pgcrSourceForFireteamFill(
+      id,
+      this.archiveMaxInstanceId,
+      isPostWatermarkInstance
+    );
     try {
-      // Archive /played-with/rosters already missed — skip another source=archive 404.
-      const raw = await firstValueFrom(this.bungie.getPGCR(id, false, { source: 'live' }));
+      const raw = await firstValueFrom(
+        this.bungie.getPGCR(id, false, {
+          source,
+          isStale: stale,
+        })
+      );
       if (stale()) return;
       await this.pgcrCache.cacheD2PGCR(id, raw);
       if (stale()) return;
@@ -450,8 +470,18 @@ export class ActivitiesFireteamRosterService {
       // Mark attempted even when unknown so CD/kickFireteamSync cannot retry.
       this.pgcrRosterCache.set(cacheKey, roster.state === 'unknown' ? { state: 'unknown' } : roster);
       this.rosters.set(id, roster.state === 'unknown' ? { state: 'unknown' } : roster);
-    } catch {
+    } catch (err) {
       if (stale()) return;
+      // Cool-down / throttle: do not cache as permanent unknown — retry after cool-down.
+      if (isPgcrCooldownError(err)) {
+        this.rosters.set(id, { state: 'unknown' });
+        setTimeout(() => {
+          if (stale()) return;
+          if (this.pgcrRosterCache.has(cacheKey)) return;
+          this.enqueuePgcrFill([id]);
+        }, ARCHIVE_PGCR_COOLDOWN_MS);
+        return;
+      }
       this.pgcrRosterCache.set(cacheKey, { state: 'unknown' });
       this.rosters.set(id, { state: 'unknown' });
     }
