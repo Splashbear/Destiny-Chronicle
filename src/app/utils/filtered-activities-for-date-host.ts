@@ -23,6 +23,7 @@ export function buildFilteredActivitiesForDateHost(c: any) {
       year?: number
     ) => c.activitiesForCharacters(membershipId, characterIds, month, day, year),
     getManifest: () => c.manifest,
+    getCurrentLoadToken: () => c.currentLoadToken,
     setFilteredActivitiesForDate: (list: any) => {
       c.filteredActivitiesForDate = list;
     },

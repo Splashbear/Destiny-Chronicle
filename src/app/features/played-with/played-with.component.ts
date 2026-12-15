@@ -160,6 +160,14 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
       const key = membershipIdsKey((this.accounts || []).map(account => account.id));
       if (key !== this.idsKey || changes['accounts'].firstChange) {
         accountsChanged = key !== this.idsKey || changes['accounts'].firstChange;
+        if (key !== this.idsKey && !changes['accounts'].firstChange) {
+          // Never show the prior lookup's partner table while a new account set loads.
+          this.session = null;
+          this.coverage = null;
+          this.sortedPartners = [];
+          this.loading = false;
+          this.building = false;
+        }
         const keepSelection = this.accounts.some(account => account.id === this.selectedId);
         this.idsKey = key;
         if (!keepSelection) {

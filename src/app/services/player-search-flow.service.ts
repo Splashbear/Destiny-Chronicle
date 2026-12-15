@@ -43,6 +43,8 @@ export interface PlayerSearchFlowHost {
   openPlatformPicker(): void;
   focusSearchModal(): void;
   setAddMode(on: boolean): void;
+  beginSearchGeneration(): number;
+  getSearchGeneration(): number;
 }
 
 /**
@@ -55,6 +57,16 @@ export class PlayerSearchFlowService {
     private playerSearchQuery: PlayerSearchQueryService,
     private searchAccountPlay: SearchAccountPlayService
   ) {}
+
+  private searchStale(host: PlayerSearchFlowHost, gen: number): boolean {
+    return gen !== host.getSearchGeneration();
+  }
+
+  private searchLoadingOff(host: PlayerSearchFlowHost, gen: number): void {
+    if (gen === host.getSearchGeneration()) {
+      host.setSearchLoading(false);
+    }
+  }
 
   async addPlayer(host: PlayerSearchFlowHost): Promise<void> {
     if (host.isOfflineArchiveMode()) {
@@ -107,9 +119,12 @@ export class PlayerSearchFlowService {
       }
     }
 
+    // Clear first — cancelBackgroundOperations bumps searchGeneration, so mint
+    // this search's generation only after replace-mode wipe.
     if (!host.getAddMode()) {
       await host.clearForReplaceSearch();
     }
+    const gen = host.beginSearchGeneration();
 
     host.setErrorMessage('');
     host.resetSearchResultLists();
@@ -122,18 +137,28 @@ export class PlayerSearchFlowService {
 
     if (isNumericId) {
       const result = await this.playerSearchQuery.lookupMembershipId(trimmedSearch);
+      if (this.searchStale(host, gen)) {
+        return;
+      }
       if (!result.ok) {
         host.setErrorMessage(result.errorMessage);
-        host.setSearchLoading(false);
+        this.searchLoadingOff(host, gen);
         host.detectChanges();
         return;
       }
       host.applySearchBundle(result.bundle, 'replace');
-      await this.finishSearchOutcome(host, {
-        countCrossSaveInTotal: false,
-        emptyMessage: 'No Destiny accounts found for that membership ID.',
-      });
-      host.setSearchLoading(false);
+      await this.finishSearchOutcome(
+        host,
+        {
+          countCrossSaveInTotal: false,
+          emptyMessage: 'No Destiny accounts found for that membership ID.',
+        },
+        gen
+      );
+      if (this.searchStale(host, gen)) {
+        return;
+      }
+      this.searchLoadingOff(host, gen);
       host.detectChanges();
       return;
     }
@@ -142,28 +167,36 @@ export class PlayerSearchFlowService {
       const [d2Resp, d1Xbox, d1Psn] = await this.playerSearchQuery.searchAllGamesRaw(
         host.getSearchUsername()
       );
+      if (this.searchStale(host, gen)) {
+        return;
+      }
 
       if (host.getSearchUsername().includes('#')) {
-        await this.processExactD2SearchResponse(host, d2Resp);
+        await this.processExactD2SearchResponse(host, d2Resp, gen);
       } else {
-        const mapped = mapSearchAllGamesToBundle(
-          host.getSearchUsername(),
-          d2Resp,
-          [],
-          []
-        );
+        const mapped = mapSearchAllGamesToBundle(host.getSearchUsername(), d2Resp, [], []);
+        if (this.searchStale(host, gen)) {
+          return;
+        }
         host.setD2SearchResults(mapped.d2);
         host.setCrossSavePlayer(mapped.crossSave);
       }
 
       host.setD1SearchResults(mapD1SearchPlayers(d1Xbox, d1Psn));
 
-      await this.finishSearchOutcome(host, {
-        countCrossSaveInTotal: false,
-        emptyMessage: 'No Destiny accounts found with that name.',
-        preferD2ThenD1: true,
-      });
+      await this.finishSearchOutcome(
+        host,
+        {
+          countCrossSaveInTotal: false,
+          emptyMessage: 'No Destiny accounts found with that name.',
+          preferD2ThenD1: true,
+        },
+        gen
+      );
     } catch (error: any) {
+      if (this.searchStale(host, gen)) {
+        return;
+      }
       console.error('Error searching accounts:', error);
       if (error.status === 503) {
         host.setErrorMessage(
@@ -175,17 +208,23 @@ export class PlayerSearchFlowService {
         );
       }
     } finally {
-      host.setSearchLoading(false);
-      host.detectChanges();
+      this.searchLoadingOff(host, gen);
+      if (!this.searchStale(host, gen)) {
+        host.detectChanges();
+      }
     }
   }
 
   /** Exact Bungie Name (#) response → set D2 results and open picker / select. */
   async processExactD2SearchResponse(
     host: PlayerSearchFlowHost,
-    response: any
+    response: any,
+    gen?: number
   ): Promise<void> {
     const mapped = this.playerSearchQuery.mapExactD2Response(response);
+    if (gen != null && this.searchStale(host, gen)) {
+      return;
+    }
     if (mapped.empty) {
       host.setErrorMessage('No Destiny 2 player found with that Bungie Name.');
       return;
@@ -194,11 +233,15 @@ export class PlayerSearchFlowService {
     host.setD2SearchResults(mapped.players);
     host.setCrossSavePlayer(mapped.crossSave);
 
-    await this.finishSearchOutcome(host, {
-      countCrossSaveInTotal: false,
-      emptyMessage: 'No Destiny 2 player found with that Bungie Name.',
-      preferD2ThenD1: true,
-    });
+    await this.finishSearchOutcome(
+      host,
+      {
+        countCrossSaveInTotal: false,
+        emptyMessage: 'No Destiny 2 player found with that Bungie Name.',
+        preferD2ThenD1: true,
+      },
+      gen
+    );
   }
 
   async finishSearchOutcome(
@@ -207,21 +250,22 @@ export class PlayerSearchFlowService {
       countCrossSaveInTotal: boolean;
       emptyMessage: string;
       preferD2ThenD1?: boolean;
-    }
+    },
+    gen?: number
   ): Promise<void> {
     const enriched = await this.searchAccountPlay.enrichSearchAccounts({
       d1: host.getD1SearchResults(),
       d2: host.getD2SearchResults(),
       crossSave: host.getCrossSavePlayer(),
     });
+    if (gen != null && this.searchStale(host, gen)) {
+      return;
+    }
     host.setD1SearchResults(enriched.d1);
     host.setD2SearchResults(enriched.d2);
     host.setCrossSavePlayer(enriched.crossSave);
 
-    const all = [
-      ...host.getD2SearchResults(),
-      ...host.getD1SearchResults(),
-    ];
+    const all = [...host.getD2SearchResults(), ...host.getD1SearchResults()];
     if (all.length === 0) {
       host.setErrorMessage(opts.emptyMessage);
       return;
@@ -229,6 +273,9 @@ export class PlayerSearchFlowService {
 
     const playable = all.filter((p) => p.hasGames !== false);
     if (playable.length === 1) {
+      if (gen != null && this.searchStale(host, gen)) {
+        return;
+      }
       await host.selectPlayer(playable[0]);
       return;
     }
@@ -242,11 +289,17 @@ export class PlayerSearchFlowService {
             host.getCrossSavePlayer()
           );
       if (player) {
+        if (gen != null && this.searchStale(host, gen)) {
+          return;
+        }
         await host.selectPlayer(player);
       }
       return;
     }
 
+    if (gen != null && this.searchStale(host, gen)) {
+      return;
+    }
     host.openPlatformPicker();
     host.focusSearchModal();
   }
@@ -258,11 +311,19 @@ export class PlayerSearchFlowService {
     if (!host.getAddMode()) {
       await host.clearForReplaceSearch();
     }
+    const gen = host.beginSearchGeneration();
 
     host.resetSearchResultLists();
 
     for (const name of names) {
-      await this.addPlayerByName(host, name, { accumulate: true });
+      if (this.searchStale(host, gen)) {
+        return;
+      }
+      await this.addPlayerByName(host, name, { accumulate: true, searchGen: gen });
+    }
+
+    if (this.searchStale(host, gen)) {
+      return;
     }
 
     host.setD1SearchResults(dedupePlayerSearchDisplay(host.getD1SearchResults()));
@@ -271,19 +332,24 @@ export class PlayerSearchFlowService {
       host.getD2SearchResults().find((p) => p.isCrossSavePrimary) || null
     );
 
-    await this.finishSearchOutcome(host, {
-      countCrossSaveInTotal: true,
-      emptyMessage: 'No Destiny accounts found for the provided names.',
-    });
+    await this.finishSearchOutcome(
+      host,
+      {
+        countCrossSaveInTotal: true,
+        emptyMessage: 'No Destiny accounts found for the provided names.',
+      },
+      gen
+    );
   }
 
   async addPlayerByName(
     host: PlayerSearchFlowHost,
     name: string,
-    options?: { accumulate?: boolean }
+    options?: { accumulate?: boolean; searchGen?: number }
   ): Promise<void> {
     const originalAddMode = host.getAddMode();
     const accumulate = options?.accumulate === true;
+    const gen = options?.searchGen ?? host.beginSearchGeneration();
     try {
       if (!accumulate) {
         host.setAddMode(true);
@@ -297,18 +363,24 @@ export class PlayerSearchFlowService {
 
       const [d2Resp, d1Xbox, d1Psn] =
         await this.playerSearchQuery.searchAllGamesRaw(query);
+      if (this.searchStale(host, gen)) {
+        return;
+      }
 
       if (query.includes('#')) {
         if (accumulate) {
           const mapped = mapSearchAllGamesToBundle(query, d2Resp, [], []);
           host.pushD2SearchResults(mapped.d2);
         } else {
-          await this.processExactD2SearchResponse(host, d2Resp);
+          await this.processExactD2SearchResponse(host, d2Resp, gen);
         }
       } else {
         const results = d2Resp?.Response?.searchResults as any[] | undefined;
         if (d2Resp && d2Resp.ErrorCode === 1 && results && results.length > 0) {
           const mapped = mapSearchAllGamesToBundle(query, d2Resp, [], []);
+          if (this.searchStale(host, gen)) {
+            return;
+          }
           if (accumulate) {
             host.pushD2SearchResults(mapped.d2);
           } else {
@@ -319,6 +391,9 @@ export class PlayerSearchFlowService {
       }
 
       const d1Mapped = mapD1SearchPlayers(d1Xbox, d1Psn);
+      if (this.searchStale(host, gen)) {
+        return;
+      }
       if (accumulate) {
         host.pushD1SearchResults(d1Mapped);
       } else {
@@ -331,11 +406,15 @@ export class PlayerSearchFlowService {
         if (total === 0) {
           console.warn(`[BulkAdd] No accounts found for "${name}"`);
         } else {
-          await this.finishSearchOutcome(host, {
-            countCrossSaveInTotal: false,
-            emptyMessage: `No Destiny accounts found for "${name}"`,
-            preferD2ThenD1: true,
-          });
+          await this.finishSearchOutcome(
+            host,
+            {
+              countCrossSaveInTotal: false,
+              emptyMessage: `No Destiny accounts found for "${name}"`,
+              preferD2ThenD1: true,
+            },
+            gen
+          );
         }
       } else {
         const total =
@@ -345,12 +424,16 @@ export class PlayerSearchFlowService {
         }
       }
     } catch (err) {
-      console.warn(`[BulkAdd] Failed to add "${name}":`, err);
+      if (!this.searchStale(host, gen)) {
+        console.warn(`[BulkAdd] Failed to add "${name}":`, err);
+      }
     } finally {
       if (!accumulate) {
-        host.setSearchLoading(false);
-        host.setAddMode(originalAddMode);
-        host.detectChanges();
+        this.searchLoadingOff(host, gen);
+        if (!this.searchStale(host, gen)) {
+          host.setAddMode(originalAddMode);
+          host.detectChanges();
+        }
       }
     }
   }

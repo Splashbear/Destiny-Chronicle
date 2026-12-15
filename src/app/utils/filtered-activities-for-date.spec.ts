@@ -4,6 +4,7 @@ import {
   filteredActivitiesCacheKey,
   stampActivitiesForPlayer,
 } from './filtered-activities-for-date';
+import { storedActivityMatchesAccount } from './account-key';
 import { ActivityWithMembership } from '../models/activity-with-membership.model';
 import { StoredActivity } from '../services/activity-db.service';
 
@@ -40,6 +41,27 @@ describe('filtered-activities-for-date', () => {
     );
     expect(out.map(a => a.activityDetails?.mode)).toEqual([4]);
   });
+
+  it('stamp path only includes rows for the player platform', () => {
+    const player = {
+      membershipId: 'm',
+      membershipType: 3,
+      displayName: 'Splash',
+      platform: 'Steam',
+      game: 'D2' as const,
+    };
+    const rows = [
+      { membershipId: 'm', game: 'D2', membershipType: 3, activityDetails: { instanceId: 'a' } },
+      { membershipId: 'm', game: 'D2', membershipType: 2, activityDetails: { instanceId: 'b' } },
+    ] as unknown as StoredActivity[];
+    const filtered = rows.filter((r) => storedActivityMatchesAccount(r, player));
+    expect(filtered.length).toBe(1);
+    expect(stampedActivities(filtered, player).length).toBe(1);
+  });
+
+  function stampedActivities(filtered: StoredActivity[], player: any) {
+    return stampActivitiesForPlayer(filtered, player, manifest);
+  }
 
   it('stamps and dedupes by game|membership|instance', () => {
     const stamped = stampActivitiesForPlayer(

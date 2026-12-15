@@ -10,6 +10,7 @@ import {
 /** Shared host for favorites + permalink multi-account loads. */
 export interface FavoritesLoadHost extends PlayerAccountSyncHost {
   getCurrentLoadToken(): number;
+  bumpLoadToken(): number;
   setShowFavoritesLoadPrompt(show: boolean): void;
   setProfileLoadInProgress(on: boolean): void;
   syncActivityStore(): void;
@@ -128,7 +129,7 @@ export class FavoritesLoadService {
       showLoadingModal: false,
       clearStatuses: false,
       seedSuffix: ' from permalink',
-      useLoadTokenCancel: false,
+      useLoadTokenCancel: true,
       errorLogLabel: '[LoadURLPlayers]',
       noteApiOnPlayerError: false,
       noteApiOnCatch: false,
@@ -155,6 +156,9 @@ export class FavoritesLoadService {
       trackProfileLoadFlag: boolean;
     }
   ): Promise<void> {
+    if (opts.useLoadTokenCancel) {
+      host.bumpLoadToken();
+    }
     const loadToken = host.getCurrentLoadToken();
 
     if (opts.showLoadingModal) {
@@ -218,7 +222,12 @@ export class FavoritesLoadService {
         host.syncActivityStore();
         host.emitStatsDebounce();
       }
-      host.setDateActivityLoading(false);
+      if (
+        !opts.useLoadTokenCancel ||
+        loadToken === host.getCurrentLoadToken()
+      ) {
+        host.setDateActivityLoading(false);
+      }
       host.detectChanges();
     }
   }

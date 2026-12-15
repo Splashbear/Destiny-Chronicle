@@ -54,6 +54,10 @@ export interface PlayerSelectionClearHost {
   updateUrlForPermalink(): void;
   logClear?(phase: 'start' | 'done', snapshot: Record<string, number>): void;
   getClearDebugSnapshot?(): Record<string, number>;
+  clearSelectedAccountKeysForActivities(): void;
+  clearSelectedAccountKeysForBreakdown(): void;
+  clearSelectedAccountKeysForFirsts(): void;
+  clearSelectedAccountKeysForAccomplishments(): void;
 }
 
 /** Host for removing one selected player (CODE_CLEANUP_SPEC). */
@@ -105,6 +109,10 @@ export class PlayerSelectionClearService {
 
     host.clearFirstEverActivities();
     host.clearGuardianFirstsMap();
+    host.clearSelectedAccountKeysForActivities();
+    host.clearSelectedAccountKeysForBreakdown();
+    host.clearSelectedAccountKeysForFirsts();
+    host.clearSelectedAccountKeysForAccomplishments();
 
     host.clearComputedAccountStats();
     host.setAccountStats({ ...EMPTY_ACCOUNT_STATS, bungieTotalTime: 0 });

@@ -2,7 +2,7 @@ import { ActivityTypeOption } from '../models/activity-types';
 import { ActivityWithMembership } from '../models/activity-with-membership.model';
 import { StoredActivity } from '../services/activity-db.service';
 import { isSrlActivity } from '../config/srl.config';
-import { canonicalAccountKey } from './account-key';
+import { canonicalAccountKey, storedActivityMatchesAccount } from './account-key';
 
 export interface FilteredDatePlayer {
   membershipId: string;
@@ -75,17 +75,17 @@ export function filterStoredActivitiesByType(
   return playerActivities;
 }
 
-/** Drop wrong-game / wrong-membership rows, then stamp display fields. */
+/** Drop wrong-game / wrong-membership / wrong-platform rows, then stamp display fields. */
 export function stampActivitiesForPlayer(
   activities: StoredActivity[],
   player: FilteredDatePlayer,
   manifest: ActivityTypeManifest
 ): ActivityWithMembership[] {
-  let playerActivities = activities.filter(a => {
-    const g = (a as any).game as 'D1' | 'D2' | undefined;
-    return !g || g === player.game;
-  });
-  playerActivities = playerActivities.filter(a => a.membershipId === player.membershipId);
+  const playerActivities = activities.filter(a =>
+    storedActivityMatchesAccount(a, player, {
+      allowUntaggedAsD1: player.game === 'D1',
+    })
+  );
 
   return playerActivities.map(activity => ({
     ...activity,

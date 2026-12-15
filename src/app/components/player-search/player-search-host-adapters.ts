@@ -76,8 +76,21 @@ export function build_asFavoritesLoadHost(c: any) {
       c.loading = {};
       c.error = {};
       c.groupedActivitiesByAccount = [];
+      c.guardianFirstsMap = {};
+      c.firstEverActivities = {};
+      c.playerTitles = {};
+      c.aggregatedTitles = [];
+      c.activityBreakdownRows = null;
+      c.tyraAllYearsBreakdownRows = null;
+      c.selectedAccountKeysForActivities = new Set();
+      c.selectedAccountKeysForAccomplishments = new Set();
+      c.selectedAccountKeysForBreakdown = new Set();
+      c.selectedAccountKeysForFirsts = new Set();
+      c.siteAccountFilterKeysCacheKey = '';
+      c.siteAccountFilterKeysCache = [];
       c.clearCache();
     },
+    bumpLoadToken: () => ++c.currentLoadToken,
     setSelectedPlayers: (players: any) => {
       c.selectedPlayers = [...players];
       try {
@@ -191,6 +204,8 @@ export function build_asPlayerSelectLoadHost(c: any) {
     },
     getFirstFullSyncDone: () => c.firstFullSyncDone,
     refreshComputedViews: () => c.refreshComputedViews(),
+    bumpLoadToken: () => ++c.currentLoadToken,
+    getCurrentLoadToken: () => c.currentLoadToken,
   };
 }
 
@@ -270,6 +285,8 @@ export function build_asProfileCharacterLoadHost(c: any) {
     noteBungieApiIssue: (g, e) => c.noteBungieApiIssue(g, e),
     loadActivityHistoryForCharacter: (character) =>
       c.loadActivityHistoryForCharacter(character),
+    getCurrentLoadToken: () => c.currentLoadToken,
+    isLoadStale: (token: number) => token !== c.currentLoadToken,
   };
 }
 
@@ -293,6 +310,8 @@ export function build_asActivityHistoryLoadHost(c: any) {
     noteBungieApiIssue: (g, e) => c.noteBungieApiIssue(g, e),
     refreshFilteredViewIfNeeded: (a) => c.refreshFilteredViewIfNeeded(a),
     tryShowInitialDisplay: (a) => c.tryShowInitialDisplay(a),
+    getCurrentLoadToken: () => c.currentLoadToken,
+    isLoadStale: (token: number) => token !== c.currentLoadToken,
   };
 }
 
@@ -310,6 +329,7 @@ export function build_asDateActivityGroupingHost(c: any) {
     updateLoadingProgress: (phase, current, total, message) =>
       c.updateLoadingProgress(phase, current, total, message),
     detectChanges: () => c.cdr.detectChanges(),
+    getCurrentLoadToken: () => c.currentLoadToken,
     getActivityName: (referenceId, isD1) => c.manifest.getActivityName(referenceId, isD1),
     getMappedActivityName: (referenceId) => c.getMappedActivityName(referenceId),
     getActivityType: (referenceId, mode, isD1) =>
@@ -566,6 +586,8 @@ export function build_asPlayerSearchFlowHost(c: any) {
     setAddMode: (on: boolean) => {
       c.addMode = on;
     },
+    beginSearchGeneration: () => ++c.searchGeneration,
+    getSearchGeneration: () => c.searchGeneration,
   };
 }
 
@@ -726,6 +748,21 @@ export function build_asPlayerSelectionClearHost(c: any) {
         console.log('[CLEAR] clearAllPlayers completed - new state:', snapshot);
       }
     },
+    clearSelectedAccountKeysForActivities: () => {
+      c.selectedAccountKeysForActivities = new Set();
+      c.selectedAccountKeysForAccomplishments = new Set();
+      c.siteAccountFilterKeysCacheKey = '';
+      c.siteAccountFilterKeysCache = [];
+    },
+    clearSelectedAccountKeysForBreakdown: () => {
+      c.selectedAccountKeysForBreakdown = new Set();
+    },
+    clearSelectedAccountKeysForFirsts: () => {
+      c.selectedAccountKeysForFirsts = new Set();
+    },
+    clearSelectedAccountKeysForAccomplishments: () => {
+      c.selectedAccountKeysForAccomplishments = new Set();
+    },
   };
 }
 
@@ -744,7 +781,13 @@ export function build_asGuardianFirstsLoadHost(c: any) {
       c.guardianFirstsMap[playerKey] = firsts;
     },
     getGuardianFirstsMapValues: () =>
-      Object.values(c.guardianFirstsMap) as any[],
+      (c.selectedPlayers || []).map(
+        (p: any) => c.guardianFirstsMap[c.getPlayerKey(p)] || []
+      ) as any[],
+    isPlayerStillSelected: (playerKey: string) =>
+      (c.selectedPlayers || []).some((p: any) => c.getPlayerKey(p) === playerKey),
+    getSelectedPlayerKeys: () =>
+      (c.selectedPlayers || []).map((p: any) => c.getPlayerKey(p)),
     setAggregateGuardianFirsts: (firsts: any) => {
       c.aggregateGuardianFirsts = firsts;
     },

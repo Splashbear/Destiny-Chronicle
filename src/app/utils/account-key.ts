@@ -106,3 +106,44 @@ export function lookupByAccount<T>(
   }
   return undefined;
 }
+
+/** Stored activity row shape used for account-scoped reads (IDB / day filters). */
+export interface StoredActivityAccountFields {
+  membershipId?: string | number | null;
+  membershipType?: number | string | null;
+  game?: string | null;
+}
+
+/**
+ * Whether a stored row belongs to this account card.
+ * Matches membershipId; game when requested (untagged rows allowed for D1 only when
+ * `allowUntaggedAsD1` is true — never for D2); membershipType when present on the row
+ * (legacy missing/0 type still counts for the card, same as raid/dungeon clears).
+ */
+export function storedActivityMatchesAccount(
+  row: StoredActivityAccountFields,
+  account: AccountIdentity & { game?: AccountGame | string },
+  opts?: { allowUntaggedAsD1?: boolean }
+): boolean {
+  if (String(row.membershipId ?? '') !== String(account.membershipId ?? '')) {
+    return false;
+  }
+  const wantGame = account.game ? normalizeGame(account.game) : undefined;
+  if (wantGame) {
+    const rowGame = row.game ? normalizeGame(row.game) : undefined;
+    if (rowGame) {
+      if (rowGame !== wantGame) return false;
+    } else if (!(opts?.allowUntaggedAsD1 && wantGame === 'D1')) {
+      // Untagged rows are never pulled into D2; for D1 they may count when allowed.
+      if (wantGame === 'D2' || !opts?.allowUntaggedAsD1) return false;
+    }
+  }
+  const wantType = normalizeType(account.membershipType);
+  if (wantType && Number.isFinite(wantType) && wantType !== 0) {
+    const rowType = Number(row.membershipType);
+    if (Number.isFinite(rowType) && rowType !== 0 && rowType !== wantType) {
+      return false;
+    }
+  }
+  return true;
+}

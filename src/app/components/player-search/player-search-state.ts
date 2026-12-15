@@ -131,6 +131,14 @@ export abstract class PlayerSearchState {
   computedAccountStats: AccountStats | null = null;
   filteredActivitiesForDate: ActivityWithMembership[] = [];
   protected currentLoadToken = 0;
+  /** Bumped when search/cancel clears in-flight username lookups. */
+  protected searchGeneration = 0;
+  protected beginSearchGeneration(): number {
+    return ++this.searchGeneration;
+  }
+  protected getSearchGeneration(): number {
+    return this.searchGeneration;
+  }
   /** Incrementing token for stats calculations to avoid stale calls resetting the spinner late. */
   protected statsCalcToken = 0;
   protected readonly PGCR_BATCH_SIZE = 30;

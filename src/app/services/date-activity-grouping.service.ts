@@ -22,6 +22,8 @@ export interface DateActivityGroupingHost extends DateGroupingNameResolvers {
     message: string
   ): void;
   detectChanges(): void;
+  /** Skip writes when a newer lookup/date load started. */
+  getCurrentLoadToken?(): number;
 }
 
 /**
@@ -34,9 +36,16 @@ export class DateActivityGroupingService {
     host: DateActivityGroupingHost,
     progressMessage?: string
   ): Promise<void> {
+    const loadToken = host.getCurrentLoadToken?.();
+    const isStale = () =>
+      loadToken != null &&
+      host.getCurrentLoadToken != null &&
+      loadToken !== host.getCurrentLoadToken();
+
     const activities = host.getFilteredActivitiesForDate();
     const totalToProcess = activities.length;
     if (totalToProcess === 0) {
+      if (isStale()) return;
       host.setGroupedActivitiesByAccount([]);
       host.clearFirstEverActivity();
       host.detectChanges();
@@ -59,6 +68,7 @@ export class DateActivityGroupingService {
       {
         progressEvery: 200,
         onProgress: (processed, total) => {
+          if (isStale()) return;
           const pct = ((processed / total) * 100).toFixed(0);
           host.updateLoadingProgress(
             'process',
@@ -72,6 +82,8 @@ export class DateActivityGroupingService {
         },
       }
     );
+
+    if (isStale()) return;
 
     host.updateLoadingProgress(
       'process',

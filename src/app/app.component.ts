@@ -1,4 +1,4 @@
-import { Component, effect, inject } from '@angular/core';
+import { Component, effect, inject, ViewChild } from '@angular/core';
 import { TextViewService } from './services/text-view.service';
 import { TyraNarratorService } from './services/tyra-narrator.service';
 import { PlayerSearchComponent } from './components/player-search/player-search.component';
@@ -30,6 +30,7 @@ import { DecryptLandingService } from './services/decrypt-landing.service';
 })
 export class AppComponent {
   title = 'Destiny Chronicle';
+  @ViewChild('playerSearch') playerSearch?: PlayerSearchComponent;
   readonly textView = inject(TextViewService);
   readonly tyra = inject(TyraNarratorService);
   readonly decryptLanding = inject(DecryptLandingService);
@@ -37,6 +38,10 @@ export class AppComponent {
   onTyraNotesClick(): void {
     if (this.decryptLanding.visible() || !this.tyra.dossierActive()) return;
     this.tyra.togglePanel();
+  }
+
+  clearLookupHome(): void {
+    this.playerSearch?.clearAllPlayersAndSearch();
   }
 
   constructor(

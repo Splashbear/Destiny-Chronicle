@@ -78,6 +78,20 @@ describe('PlayedWithComponent reload guard', () => {
     c.ngOnDestroy();
   });
 
+  it('clears prior partners when membership id set changes', async () => {
+    const createSession = jasmine.createSpy('createSession').and.callFake(async () => readySession());
+    const c = makeComponent(createSession);
+    c.accounts = [{ id: 'a', label: 'A' }];
+    c.ngOnChanges({ accounts: new SimpleChange(undefined, c.accounts, true) });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(c.sortedPartners.length).toBe(1);
+
+    c.accounts = [{ id: 'b', label: 'B' }];
+    c.ngOnChanges({ accounts: new SimpleChange([{ id: 'a' }], c.accounts, false) });
+    expect(c.sortedPartners.length).toBe(0);
+    c.ngOnDestroy();
+  });
+
   it('passes partnerLookupKey into createSession', async () => {
     const createSession = jasmine.createSpy('createSession').and.callFake(async () => readySession());
     const c = makeComponent(createSession);

@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import { BehaviorSubject, Observable } from 'rxjs';
 import { distinctUntilChanged, map } from 'rxjs/operators';
 import { PlatformAccount } from '../models/platform-account.model';
+import { AccountIdentity, canonicalAccountKey } from '../utils/account-key';
 
 /**
  * Global singleton that owns the list of Destiny accounts currently selected in the UI.
@@ -30,19 +31,33 @@ export class SelectedAccountsService {
     return this._accounts$.value;
   }
 
-  /** Add an account if it is not already present (based on membershipId). */
+  /** Add an account if it is not already present (canonical game|type|id). */
   add(account: PlatformAccount): void {
     const list = this._accounts$.value;
-    const exists = list.some(a => a.membershipId === account.membershipId);
+    const key = canonicalAccountKey(account);
+    const exists = list.some(a => canonicalAccountKey(a) === key);
     if (exists) return;
     this._accounts$.next([...list, account]);
   }
 
-  /** Remove an account by its Bungie membershipId. */
-  remove(membershipId: string): void {
+  /**
+   * Remove by membershipId (legacy) or by full identity.
+   * When only membershipId is passed, removes every card with that id.
+   */
+  remove(
+    membershipIdOrAccount: string | AccountIdentity
+  ): void {
     const list = this._accounts$.value;
-    if (list.some(a => a.membershipId === membershipId)) {
-      this._accounts$.next(list.filter(a => a.membershipId !== membershipId));
+    if (typeof membershipIdOrAccount === 'string') {
+      if (list.some(a => a.membershipId === membershipIdOrAccount)) {
+        this._accounts$.next(list.filter(a => a.membershipId !== membershipIdOrAccount));
+      }
+      return;
+    }
+    const key = canonicalAccountKey(membershipIdOrAccount);
+    const next = list.filter(a => canonicalAccountKey(a) !== key);
+    if (next.length !== list.length) {
+      this._accounts$.next(next);
     }
   }
 
@@ -52,4 +67,4 @@ export class SelectedAccountsService {
       this._accounts$.next([]);
     }
   }
-} 
+}

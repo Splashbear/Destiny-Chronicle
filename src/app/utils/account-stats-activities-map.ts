@@ -1,9 +1,10 @@
 import { ActivityHistory } from '../models/activity-history.model';
 import { PlayerSearchDisplay } from '../models/player-search-display.model';
-import { canonicalAccountKey } from './account-key';
+import { canonicalAccountKey, storedActivityMatchesAccount } from './account-key';
 
 export interface ActivityWithMembershipLike {
   membershipId?: string;
+  membershipType?: number | string;
   game?: string;
 }
 
@@ -17,10 +18,8 @@ export function buildAccountStatsActivitiesMap(
   const activitiesMap = new Map<string, ActivityHistory[]>();
   for (const player of selectedPlayers) {
     const playerKey = canonicalAccountKey(player);
-    const playerActivities = filteredActivitiesForDate.filter(
-      (activity) =>
-        activity.membershipId === player.membershipId &&
-        activity.game === player.game
+    const playerActivities = filteredActivitiesForDate.filter((activity) =>
+      storedActivityMatchesAccount(activity, player)
     ) as ActivityHistory[];
     activitiesMap.set(playerKey, playerActivities);
   }
