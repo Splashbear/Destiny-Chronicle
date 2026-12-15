@@ -4,6 +4,7 @@ import {
   legacyAccountKeys,
   lookupByAccount,
   parseAccountKey,
+  storedActivityMatchesAccount,
 } from './account-key';
 import { getFavoriteKey, getPlayerKey } from './player-keys';
 import {
@@ -52,6 +53,16 @@ describe('account-key', () => {
     expect(lookupByAccount({ 'D1|42': 'old' }, { ...id, game: 'D2' as const })).toBeUndefined();
     expect(lookupByAccount({ '2|42': 'ambiguous' }, id)).toBeUndefined();
     expect(lookupByAccount({ 'D1|2|42': 'new', 'D1|42': 'old' }, id)).toBe('new');
+  });
+
+  it('storedActivityMatchesAccount filters platform and game on rows', () => {
+    const account = { game: 'D2' as const, membershipType: 3, membershipId: '42' };
+    const steamRow = { membershipId: '42', game: 'D2', membershipType: 3 };
+    const psRow = { membershipId: '42', game: 'D2', membershipType: 2 };
+    const d1Row = { membershipId: '42', game: 'D1', membershipType: 2 };
+    expect(storedActivityMatchesAccount(steamRow, account)).toBe(true);
+    expect(storedActivityMatchesAccount(psRow, account)).toBe(false);
+    expect(storedActivityMatchesAccount(d1Row, account)).toBe(false);
   });
 
   it('LinkedProfiles data only matches D2 players', () => {

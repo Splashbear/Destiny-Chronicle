@@ -59,6 +59,8 @@ export interface ProfileCharacterLoadHost {
   ): void;
   noteBungieApiIssue(game: 'D1' | 'D2' | 'both', error: unknown): void;
   loadActivityHistoryForCharacter(character: ActivityHistoryCharacter): Promise<void>;
+  getCurrentLoadToken(): number;
+  isLoadStale(token: number): boolean;
 }
 
 /**
@@ -74,6 +76,8 @@ export class ProfileCharacterLoaderService {
     player: PlayerSearchResult | ProfileLoadPlayer
   ): Promise<void> {
     console.log('loadCharacterHistory called', { player });
+    const loadToken = host.getCurrentLoadToken();
+    const stale = () => host.isLoadStale(loadToken);
     const key = `characters-${host.getPlayerKey(player)}`;
     host.setCharactersKeyLoading(key, true);
     host.setCharactersKeyError(key, '');
@@ -98,6 +102,9 @@ export class ProfileCharacterLoaderService {
         const profile = await firstValueFrom(
           this.bungie.getD1Profile(player.membershipType, player.membershipId)
         );
+        if (stale()) {
+          return;
+        }
         console.log('Profile fetch result:', profile);
         if (!profile || !profile.Response) {
           throw new Error('No profile data received');
@@ -114,6 +121,9 @@ export class ProfileCharacterLoaderService {
         );
 
         const characters = normalizeD1ProfileCharacters(profile.Response.data?.characters);
+        if (stale()) {
+          return;
+        }
         host.setPlayerCharacters(accountKey, characters);
         if (characters.length > 0) {
           host.setSelectedCharacterId(accountKey, getCharacterId(characters[0]) || '');
@@ -143,6 +153,9 @@ export class ProfileCharacterLoaderService {
         });
 
         await Promise.all(characterLoadPromises.filter(Boolean));
+        if (stale()) {
+          return;
+        }
 
         host.reportActivityCountDelta(
           accountKey,
@@ -157,6 +170,9 @@ export class ProfileCharacterLoaderService {
         const profile = await firstValueFrom(
           this.bungie.getProfile(player.membershipType, player.membershipId)
         );
+        if (stale()) {
+          return;
+        }
         console.log('Profile fetch result:', profile);
         if (!profile || !profile.Response) {
           throw new Error('No profile data received');
@@ -175,6 +191,9 @@ export class ProfileCharacterLoaderService {
         const characters = Object.values(profile.Response.characters?.data || {}) as Array<{
           characterId: string;
         }>;
+        if (stale()) {
+          return;
+        }
         host.setPlayerCharacters(accountKey, characters);
         if (characters.length > 0) {
           host.setSelectedCharacterId(accountKey, getCharacterId(characters[0]) || '');
@@ -204,6 +223,9 @@ export class ProfileCharacterLoaderService {
         });
 
         await Promise.all(characterLoadPromises.filter(Boolean));
+        if (stale()) {
+          return;
+        }
 
         host.reportActivityCountDelta(
           accountKey,
@@ -216,6 +238,9 @@ export class ProfileCharacterLoaderService {
         );
       }
 
+      if (stale()) {
+        return;
+      }
       host.updateAccountLoadingStatus(
         accountKey,
         player.displayName,
@@ -227,6 +252,9 @@ export class ProfileCharacterLoaderService {
       );
     } catch (error: any) {
       console.error('Error loading character history:', error);
+      if (stale()) {
+        return;
+      }
       host.noteBungieApiIssue(game, error);
 
       host.updateAccountLoadingStatus(

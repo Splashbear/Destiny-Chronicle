@@ -309,6 +309,8 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
             this.dungeonSoloFirsts[membershipId] = data as any;
           },
           detectChanges: () => this.cdr.detectChanges(),
+          isMembershipStillSelected: (membershipId) =>
+            this.selectedPlayers.some((p) => p.membershipId === membershipId),
         },
         player.membershipId
       ),

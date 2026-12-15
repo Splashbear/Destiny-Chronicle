@@ -196,8 +196,13 @@ export abstract class PlayerSearchLoadMixin extends PlayerSearchActivitiesMixin 
       clearTimeout(this.updateBatchTimer);
       this.updateBatchTimer = null;
     }
-    // Abort in-flight loads that check currentLoadToken
+    if (this._processGroupIdleTimer != null) {
+      clearTimeout(this._processGroupIdleTimer);
+      this._processGroupIdleTimer = null;
+    }
+    // Abort in-flight loads that check currentLoadToken / search generation
     this.currentLoadToken++;
+    this.searchGeneration++;
     this.pendingActivityUpdates = false;
     this.showBackgroundProcessingIndicator = false;
   }
@@ -612,6 +617,7 @@ export abstract class PlayerSearchLoadMixin extends PlayerSearchActivitiesMixin 
 
   /** User chose Clear all — wipe query too and return to the gold gate. */
   clearAllPlayersAndSearch(): void {
+    this.searchGeneration++;
     this.clearAllPlayers();
     this.searchChips = [];
     this.searchUsername = '';

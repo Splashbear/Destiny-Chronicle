@@ -137,6 +137,12 @@
             {{ searchPanelExpanded ? 'Close search' : '+ Decrypt another' }}
           </button>
           <button type="button"
+                  class="chronicle-toolbar-btn text-xs px-3 py-1.5 shrink-0 dc-desktop-only-action"
+                  (click)="clearAllPlayersAndSearch()"
+                  aria-label="Clear this lookup and search for someone else">
+            Clear
+          </button>
+          <button type="button"
                   (click)="openFavoritesModal()"
                   class="chronicle-toolbar-btn chronicle-toolbar-btn--primary text-xs px-3 py-1.5 shrink-0 dc-desktop-only-action">
             ★ Favorites
@@ -205,6 +211,12 @@
                     (click)="openFavoritesModal(); closeMobileAccountMenu()"
                     class="chronicle-toolbar-btn chronicle-toolbar-btn--primary text-xs px-3 py-1.5">
               ★ Favorites
+            </button>
+            <button type="button"
+                    class="dc-dossier-hdr__chip min-h-[44px] min-w-[44px]"
+                    (click)="clearAllPlayersAndSearch(); closeMobileAccountMenu()"
+                    aria-label="Clear this lookup and search for someone else">
+              Clear
             </button>
             <button type="button"
                     class="dc-mobile-account-menu__close"
@@ -385,10 +397,10 @@
                    (keydown.enter)="handleSearchEnter($any($event))"
                    [class.border-red-500]="errorMessage"
                    class="destiny-input flex-1 px-4 py-2.5 text-sm"
-                   placeholder="Type a name, then Enter to search"
+                   placeholder="Type a name, press Enter to add it, then Search"
                    aria-label="Destiny username">
             <button (click)="addPlayer()"
-                    [disabled]="!searchUsername && searchChips.length === 0"
+                    [disabled]="loading['search'] || (!searchUsername && searchChips.length === 0)"
                     class="chronicle-toolbar-btn chronicle-toolbar-btn--primary sm:shrink-0"
                     [attr.aria-busy]="loading['search']">
               {{ loading['search'] ? 'Searching...' : 'Search' }}

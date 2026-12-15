@@ -93,7 +93,8 @@ export class AccountStatsCalculatorService {
       for (const pl of host.getSelectedPlayers()) {
         const count = await this.activityDb.countActivitiesForMembershipAndGame(
           pl.membershipId,
-          pl.game as 'D1' | 'D2'
+          pl.game as 'D1' | 'D2',
+          pl.membershipType
         );
         activityCountByKey.set(canonicalAccountKey(pl), count);
         totalActivities += count;
@@ -154,7 +155,14 @@ export class AccountStatsCalculatorService {
         game: statsGame,
         requireCompleted: true,
       });
-      host.setGuardianFirstsMapEntry(host.getPlayerKey(player), sorted);
+      const playerKey = host.getPlayerKey(player);
+      const stillSelected = host
+        .getSelectedPlayers()
+        .some((p) => host.getPlayerKey(p) === playerKey);
+      if (!stillSelected) {
+        continue;
+      }
+      host.setGuardianFirstsMapEntry(playerKey, sorted);
     }
 
     const aggregate = aggregateGuardianFirstsFromLists(

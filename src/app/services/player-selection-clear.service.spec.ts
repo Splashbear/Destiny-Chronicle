@@ -40,6 +40,10 @@ describe('PlayerSelectionClearService', () => {
       resetSyncFlags: () => undefined,
       updateUrlForPermalink: () => order.push('url'),
       detectChanges: () => order.push('cd'),
+      clearSelectedAccountKeysForActivities: () => order.push('filterActivities'),
+      clearSelectedAccountKeysForBreakdown: () => order.push('filterBreakdown'),
+      clearSelectedAccountKeysForFirsts: () => order.push('filterFirsts'),
+      clearSelectedAccountKeysForAccomplishments: () => order.push('filterAccomplishments'),
     };
 
     new PlayerSelectionClearService().clearAllPlayers(host);
@@ -48,5 +52,9 @@ describe('PlayerSelectionClearService', () => {
     expect(order).toContain('sync');
     expect(order).toContain('url');
     expect(order[order.length - 1]).toBe('cd');
+    expect(order).toContain('filterActivities');
+    expect(order).toContain('filterBreakdown');
+    expect(order).toContain('filterFirsts');
+    expect(order).toContain('filterAccomplishments');
   });
 });

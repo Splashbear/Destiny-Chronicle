@@ -76,4 +76,10 @@ export function resetSessionForPrimarySelect(c: any): void {
   c.syncedPlayers.clear();
   c.accountLoadingStatus.clear();
   c.accountLoadingStatuses = [];
+  c.selectedAccountKeysForActivities = new Set();
+  c.selectedAccountKeysForAccomplishments = new Set();
+  c.selectedAccountKeysForBreakdown = new Set();
+  c.selectedAccountKeysForFirsts = new Set();
+  c.siteAccountFilterKeysCacheKey = '';
+  c.siteAccountFilterKeysCache = [];
 }

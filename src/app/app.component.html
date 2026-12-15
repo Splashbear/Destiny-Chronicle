@@ -4,15 +4,18 @@
   <header class="glass-effect border-b border-destiny-border-primary/30 relative z-10">
     <div class="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
       <div class="flex items-center justify-between">
-        <div class="flex items-center space-x-3">
-          <div class="w-10 h-10 flex items-center justify-center shrink-0">
+        <button type="button"
+                class="flex items-center space-x-3 text-left rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-destiny-gold/60"
+                (click)="clearLookupHome()"
+                aria-label="Clear lookup and return home">
+          <span class="w-10 h-10 flex items-center justify-center shrink-0">
             <img src="assets/icons/destiny/destiny.svg" alt="" class="w-9 h-9 drop-shadow-glow" aria-hidden="true" />
-          </div>
-          <div>
-            <h1 class="text-3xl font-bold font-d2-headline text-gradient tracking-tight">{{ title }}</h1>
-            <p class="text-sm text-destiny-text-secondary">Track your Destiny 1 &amp; 2 activity history</p>
-          </div>
-        </div>
+          </span>
+          <span>
+            <span class="block text-3xl font-bold font-d2-headline text-gradient tracking-tight">{{ title }}</span>
+            <span class="block text-sm text-destiny-text-secondary">Track your Destiny 1 &amp; 2 activity history</span>
+          </span>
+        </button>
         <div class="header-toggles"
              [attr.inert]="decryptLanding.visible() || !tyra.dossierActive() ? '' : null"
              [attr.aria-hidden]="decryptLanding.visible() || !tyra.dossierActive() ? true : null">

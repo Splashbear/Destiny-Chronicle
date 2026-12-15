@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import { PlayerSearchDisplay } from '../models/player-search-display.model';
 import { PlayerSearchResult } from '../core/data/bungie-api.service';
 import { toDisplayPlayer } from '../utils/to-display-player';
+import { canonicalAccountKey } from '../utils/account-key';
 import {
   PlayerAccountSyncHost,
   PlayerAccountSyncService,
@@ -43,6 +44,8 @@ export interface PlayerSelectLoadHost extends PlayerAccountSyncHost {
   markSyncedPlayer(playerKey: string): void;
   getFirstFullSyncDone(): boolean;
   refreshComputedViews(): void;
+  bumpLoadToken(): number;
+  getCurrentLoadToken(): number;
 }
 
 /**
@@ -71,15 +74,19 @@ export class PlayerSelectLoadService {
     host.setShowPlatformPicker(false);
 
     const incomingGame = (player as any).game || 'D2';
+    const incomingKey = canonicalAccountKey({
+      game: incomingGame,
+      membershipType: player.membershipType,
+      membershipId: player.membershipId,
+    });
     if (
-      host
-        .getSelectedPlayers()
-        .some((p) => p.membershipId === player.membershipId && p.game === incomingGame)
+      host.getSelectedPlayers().some((p) => canonicalAccountKey(p) === incomingKey)
     ) {
       return;
     }
 
     host.resetSessionForPrimarySelect();
+    const loadToken = host.bumpLoadToken();
 
     const displayPlayer = toDisplayPlayer(player, {
       isPrimary: true,
@@ -121,11 +128,15 @@ export class PlayerSelectLoadService {
       }
       host.emitStatsDebounce();
     } catch (error) {
-      host.setSelectedPlayers([]);
-      host.clearSelectedCharacterId(host.getPlayerKey(displayPlayer));
+      if (loadToken === host.getCurrentLoadToken()) {
+        host.setSelectedPlayers([]);
+        host.clearSelectedCharacterId(host.getPlayerKey(displayPlayer));
+      }
       throw error;
     } finally {
-      host.setDateActivityLoading(false);
+      if (loadToken === host.getCurrentLoadToken()) {
+        host.setDateActivityLoading(false);
+      }
       host.detectChanges();
     }
   }
@@ -138,11 +149,12 @@ export class PlayerSelectLoadService {
 
     const incomingGame = (player as any).game || 'D2';
 
-    if (
-      host
-        .getSelectedPlayers()
-        .some((p) => p.membershipId === player.membershipId && p.game === incomingGame)
-    ) {
+    const appendKey = canonicalAccountKey({
+      game: incomingGame,
+      membershipType: player.membershipType,
+      membershipId: player.membershipId,
+    });
+    if (host.getSelectedPlayers().some((p) => canonicalAccountKey(p) === appendKey)) {
       return;
     }
 

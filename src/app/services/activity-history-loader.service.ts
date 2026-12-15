@@ -65,6 +65,8 @@ export interface ActivityHistoryLoadHost {
   noteBungieApiIssue(game: 'D1' | 'D2' | 'both', error: unknown): void;
   refreshFilteredViewIfNeeded(newActivities: StoredActivity[]): void;
   tryShowInitialDisplay(activities: StoredActivity[]): void;
+  getCurrentLoadToken(): number;
+  isLoadStale(token: number): boolean;
 }
 
 /**
@@ -303,6 +305,8 @@ export class ActivityHistoryLoaderService {
 
 
   async loadForCharacter(host: ActivityHistoryLoadHost, character: ActivityHistoryCharacter): Promise<void> {
+    const loadToken = host.getCurrentLoadToken();
+    const stale = () => host.isLoadStale(loadToken);
     const loadingKey = `${character.membershipId}-${character.characterId}`;
     host.setCharacterActivityLoading(loadingKey, true);
     
@@ -315,6 +319,9 @@ export class ActivityHistoryLoaderService {
         character.membershipId,
         character.characterId
       );
+      if (stale()) {
+        return;
+      }
 
       let newActivities: StoredActivity[] = [];
       // W31: D2 catch-up stops at the archive-complete line (10B), not the
@@ -336,6 +343,9 @@ export class ActivityHistoryLoaderService {
           if (storedFromArchive.length > 0) {
             const { fresh, replacements } = partitionD1AgainstStored(storedFromArchive, dbActivities);
             if (replacements.length > 0) {
+              if (stale()) {
+                return;
+              }
               await this.activityDb.addActivities(replacements);
               host.noteActivitiesStored();
               const replaced = new Set(replacements.map(a => `${a.game}|${a.activityDetails?.instanceId}`));
@@ -349,6 +359,9 @@ export class ActivityHistoryLoaderService {
               }
             }
             if (fresh.length > 0) {
+              if (stale()) {
+                return;
+              }
               await this.activityDb.addActivities(fresh);
               host.noteActivitiesStored();
               dbActivities.push(...fresh);
@@ -452,6 +465,9 @@ export class ActivityHistoryLoaderService {
               const uniqueNewActivities = excludeExistingInstances(dbActivities, storedActivities);
 
               if (uniqueNewActivities.length > 0) {
+                if (stale()) {
+                  return;
+                }
                 await this.activityDb.addActivities(uniqueNewActivities);
                 host.noteActivitiesStored();
                 newActivities.push(...uniqueNewActivities);
@@ -663,6 +679,9 @@ export class ActivityHistoryLoaderService {
           ? partitionD1AgainstStored(allActivities, dbActivities)
           : partitionAgainstStored(allActivities, dbActivities);
       if (stubReplacements.length > 0) {
+        if (stale()) {
+          return;
+        }
         await this.activityDb.addActivities(stubReplacements);
         host.noteActivitiesStored();
         const replacedIids = new Set(stubReplacements.map(a => String(a.activityDetails?.instanceId)));
@@ -678,25 +697,23 @@ export class ActivityHistoryLoaderService {
 
           // Persist any new, unique activities to IndexedDB
           if (uniqueNewActivities.length > 0) {
+            if (stale()) {
+              return;
+            }
             await this.activityDb.addActivities(uniqueNewActivities);
             host.noteActivitiesStored();
-            // keep local cache in sync to avoid duplicate inserts on subsequent pages/modes
             dbActivities.push(...uniqueNewActivities);
 
-            // Invalidate the per-player cache so the next getPlayerActivities() re-reads from DB
             host.invalidateMembershipActivitiesCache(character.membershipId);
 
-            // If any of the newly stored activities fall on the date currently being viewed,
-            // clear the per-date filtered cache and trigger a refresh so the user sees them.
-            // Applies to both D1 and D2: loadActivityHistoryForCharacter runs per character
-            // (D1 or D2), and this path triggers the same full-date refresh for either game.
-            // Do NOT mark accounts complete here — full sync (more pages, Guardian Firsts, etc.) may still be running.
-            host.refreshFilteredViewIfNeeded(uniqueNewActivities);
+            if (!stale()) {
+              host.refreshFilteredViewIfNeeded(uniqueNewActivities);
+            }
           }
 
-          // Phase-A fast path: as soon as we have at least one activity for the selected date
-          // (month/day match) we trigger a lightweight refresh so the user sees results instantly.
-          host.tryShowInitialDisplay(allActivities);
+          if (!stale()) {
+            host.tryShowInitialDisplay(allActivities);
+          }
     } catch (error) {
       console.error('Error loading activity history for character:', error);
       host.noteBungieApiIssue(character.game === 'D1' ? 'D1' : 'D2', error);

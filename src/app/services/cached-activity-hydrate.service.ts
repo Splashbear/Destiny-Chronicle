@@ -22,9 +22,11 @@ export class CachedActivityHydrateService {
     playerKey: string
   ): Promise<boolean> {
     try {
+      const game = player.game === 'D1' ? 'D1' : 'D2';
       const cachedActivities =
         await this.activityDb.getAllActivitiesForMembershipOptimized(
-          player.membershipId
+          player.membershipId,
+          { game, membershipType: player.membershipType }
         );
 
       if (cachedActivities.length === 0) {

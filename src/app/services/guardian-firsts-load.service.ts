@@ -32,6 +32,8 @@ export interface GuardianFirstsLoadHost {
   updatePlatformTabs(): void;
   checkAndShowAnniversaryBanner(): void;
   detectChanges(): void;
+  isPlayerStillSelected(playerKey: string): boolean;
+  getSelectedPlayerKeys(): string[];
 }
 
 /**
@@ -47,18 +49,26 @@ export class GuardianFirstsLoadService {
       setLoadingSolo(membershipId: string, loading: boolean): void;
       setDungeonSoloFirsts(membershipId: string, data: unknown[]): void;
       detectChanges(): void;
+      isMembershipStillSelected?(membershipId: string): boolean;
     },
     membershipId: string
   ): Promise<void> {
     host.setLoadingSolo(membershipId, true);
     try {
       const data = await this.activityDb.getDungeonSoloFirsts(membershipId);
+      if (host.isMembershipStillSelected && !host.isMembershipStillSelected(membershipId)) {
+        return;
+      }
       host.setDungeonSoloFirsts(membershipId, data);
     } catch (error) {
       console.error('[SoloFirsts] Error loading dungeon solos:', error);
-      host.setDungeonSoloFirsts(membershipId, []);
+      if (!host.isMembershipStillSelected || host.isMembershipStillSelected(membershipId)) {
+        host.setDungeonSoloFirsts(membershipId, []);
+      }
     } finally {
-      host.setLoadingSolo(membershipId, false);
+      if (!host.isMembershipStillSelected || host.isMembershipStillSelected(membershipId)) {
+        host.setLoadingSolo(membershipId, false);
+      }
       host.detectChanges();
     }
   }
@@ -69,6 +79,7 @@ export class GuardianFirstsLoadService {
   ): Promise<void> {
     host.setLoadingGuardianFirsts(true);
     const game = host.isD1Player(player) ? 'D1' : 'D2';
+    const playerKeyAtStart = host.getPlayerKey(player);
     try {
       const charIds = host.getCharacterIdsForPlayer(player);
       if (environment.traceGuardianFirsts) {
@@ -89,6 +100,9 @@ export class GuardianFirstsLoadService {
       });
 
       const pKey = host.getPlayerKey(player);
+      if (!host.isPlayerStillSelected(pKey)) {
+        return;
+      }
       host.setGuardianFirstsForPlayer(pKey, sorted);
       if (environment.traceGuardianFirsts) {
         const story = sorted.filter((f) => f.type === 'story');
@@ -104,26 +118,45 @@ export class GuardianFirstsLoadService {
           })),
         });
       }
-      const aggregate = aggregateGuardianFirstsFromLists(host.getGuardianFirstsMapValues());
-      host.setAggregateGuardianFirsts(aggregate);
-      host.setGuardianFirsts(aggregate);
-      host.setFirstEverForPlayer(
-        pKey,
-        host.deriveFirstEverFromLoadedFirsts(player, sorted) ??
-          (await host.computeFirstEverActivityForPlayer(player))
+      const aggregateFromSelected = aggregateGuardianFirstsFromLists(
+        host.getGuardianFirstsMapValues()
       );
+      host.setAggregateGuardianFirsts(aggregateFromSelected);
+      host.setGuardianFirsts(aggregateFromSelected);
+      const firstEverDerived = host.deriveFirstEverFromLoadedFirsts(player, sorted);
+      const firstEver =
+        firstEverDerived ?? (await host.computeFirstEverActivityForPlayer(player));
+      if (!host.isPlayerStillSelected(pKey)) {
+        return;
+      }
+      host.setFirstEverForPlayer(pKey, firstEver);
       host.bumpFirstEverActivities();
     } catch (error) {
       console.error('[Firsts] Error loading guardian firsts:', error);
       const pKey = host.getPlayerKey(player);
+      if (!host.isPlayerStillSelected(pKey)) {
+        return;
+      }
       host.setGuardianFirstsForPlayer(pKey, []);
       host.setFirstEverForPlayer(pKey, undefined);
       host.bumpFirstEverActivities();
+      const aggregateFromSelected = aggregateGuardianFirstsFromLists(
+        host.getGuardianFirstsMapValues()
+      );
+      host.setAggregateGuardianFirsts(aggregateFromSelected);
+      host.setGuardianFirsts(aggregateFromSelected);
       host.rebuildAggregateGuardianFirstsFromMap();
     } finally {
-      host.setLoadingGuardianFirsts(false);
-      host.updatePlatformTabs();
-      host.checkAndShowAnniversaryBanner();
+      const stillSelected = host.isPlayerStillSelected(playerKeyAtStart);
+      const selectionEmpty = (host.getSelectedPlayerKeys?.() || []).length === 0;
+      // Do not clear the spinner for a newer player's in-flight Firsts load.
+      if (stillSelected || selectionEmpty) {
+        host.setLoadingGuardianFirsts(false);
+      }
+      if (stillSelected) {
+        host.updatePlatformTabs();
+        host.checkAndShowAnniversaryBanner();
+      }
       host.detectChanges();
     }
   }

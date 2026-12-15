@@ -40,6 +40,8 @@ export interface FilteredActivitiesForDateHost {
   getManifest(): ActivityTypeManifest;
   setFilteredActivitiesForDate(list: ActivityWithMembership[]): void;
   computeAccountStats(): void;
+  /** Capture at fetch start; skip writes when the lookup/date load token moved on. */
+  getCurrentLoadToken?(): number;
   getTimeStoryGroupFilter?(): string | null;
   getTimeStoryYearFilter?(): number | null;
   getTimeStoryTimeZone?(): string | undefined;
@@ -67,6 +69,11 @@ export class FilteredActivitiesForDateService {
     const yearFilter = host.getTimeStoryYearFilter?.();
     const timeZone = host.getTimeStoryTimeZone?.();
     const allowedGames = host.getTimeStoryAllowedGames?.();
+    const loadToken = host.getCurrentLoadToken?.();
+    const isStale = () =>
+      loadToken != null &&
+      host.getCurrentLoadToken != null &&
+      loadToken !== host.getCurrentLoadToken();
     const cacheKey = filteredActivitiesCacheKey(
       selectedDate,
       selectedPlayers,
@@ -100,6 +107,9 @@ export class FilteredActivitiesForDateService {
       let playerActivities = charIds.length
         ? await host.fetchActivitiesForCharacters(player.membershipId, charIds, month, day, fetchYear)
         : [];
+      if (isStale()) {
+        return [] as ActivityWithMembership[];
+      }
       playerActivities = filterStoredActivitiesByType(
         playerActivities,
         player,
@@ -120,7 +130,14 @@ export class FilteredActivitiesForDateService {
     });
 
     const allFilteredActivities = (await Promise.all(playerActivitiesPromises)).flat();
+    if (isStale()) {
+      return [];
+    }
     const dedupedActivities = dedupeAndSortFilteredActivities(allFilteredActivities);
+
+    if (isStale()) {
+      return [];
+    }
 
     if (host.isFirstFullSyncDone()) {
       host.setCacheEntry(cacheKey, { list: dedupedActivities, dirty: false });
