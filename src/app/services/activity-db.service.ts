@@ -807,54 +807,6 @@ export class ActivityDbService extends Dexie {
     }
   }
 
-  /**
-   * Clear all activities for a specific membership (all characters)
-   * This is useful when switching between different users
-   */
-  async clearActivitiesForMembership(membershipId: string) {
-    await this.initPromise;
-    try {
-      if (environment.debug) {
-        console.log(`[CLEAR] Clearing all activities for membership ${membershipId}`);
-      }
-
-      // First, count how many activities exist for this membership
-      const beforeCount = await this.activities
-        .where('membershipId')
-        .equals(membershipId)
-        .count();
-
-      // Delete all activities for this membership
-      const deletedCount = await this.activities
-        .where('membershipId')
-        .equals(membershipId)
-        .delete();
-      this.accountWriteIndex.drop(membershipId);
-      this.invalidateActivityReads([membershipId]);
-
-      // Verify the deletion worked
-      const afterCount = await this.activities
-        .where('membershipId')
-        .equals(membershipId)
-        .count();
-
-      if (environment.debug) {
-        console.log(
-          `[CLEAR] membership ${membershipId}: before=${beforeCount} deleted=${deletedCount} after=${afterCount}`
-        );
-      }
-      
-      if (afterCount > 0) {
-        console.warn(`[CLEAR] WARNING: ${afterCount} activities still exist for membership ${membershipId} after clearing!`);
-      }
-      
-      return deletedCount;
-    } catch (error) {
-      console.error('[CLEAR] Error clearing activities for membership:', error);
-      throw error;
-    }
-  }
-
   async getAllActivitiesForCharacter(
     membershipId: string,
     characterId: string,
@@ -3231,13 +3183,6 @@ export class ActivityDbService extends Dexie {
     }
   }
 
-  /** Returns how many activities we have stored for the given list of membershipIds */
-  async countActivitiesForMemberships(membershipIds: string[]): Promise<number> {
-    await this.initPromise;
-    if (!membershipIds?.length) return 0;
-    return this.activities.where('membershipId').anyOf(membershipIds).count();
-  }
-
   /**
    * Returns how many activities we have stored for a specific membershipId and game.
    * Used by Account Summary so Destiny 1 and Destiny 2 profiles on the same platform
@@ -3608,18 +3553,6 @@ export class ActivityDbService extends Dexie {
   async getFavoriteAccounts(): Promise<FavoriteAccount[]> {
     await this.initPromise;
     return this.favorites.toArray();
-  }
-
-  /**
-   * Update last sync time for a favorite account
-   */
-  async updateFavoriteLastSync(membershipId: string): Promise<void> {
-    await this.initPromise;
-    const favorite = await this.favorites.where('membershipId').equals(membershipId).first();
-    if (favorite) {
-      favorite.lastUpdated = new Date().toISOString();
-      await this.favorites.put(favorite);
-    }
   }
 
   /**
