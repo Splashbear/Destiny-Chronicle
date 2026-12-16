@@ -24,7 +24,8 @@ export class CachedActivityHydrateService {
     try {
       const cachedActivities =
         await this.activityDb.getAllActivitiesForMembershipOptimized(
-          player.membershipId
+          player.membershipId,
+          player.game === 'D1' ? 'D1' : 'D2'
         );
 
       if (cachedActivities.length === 0) {

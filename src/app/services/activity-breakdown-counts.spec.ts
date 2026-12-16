@@ -23,8 +23,13 @@ describe('ActivityBreakdownService.getActivityCounts', () => {
 
   function service(rows: StoredActivity[]): ActivityBreakdownService {
     const db = {
-      getAllActivitiesForMembershipOptimized(membershipId: string) {
-        return Promise.resolve(rows.filter(row => row.membershipId === membershipId));
+      getAllActivitiesForMembershipOptimized(membershipId: string, game: 'D1' | 'D2') {
+        return Promise.resolve(
+          rows.filter(row => row.membershipId === membershipId && (row.game || 'D2') === game)
+        );
+      },
+      getActivitiesForMembershipAndGame(membershipId: string, game: 'D1' | 'D2') {
+        return this.getAllActivitiesForMembershipOptimized(membershipId, game);
       },
     };
     const manifest = {

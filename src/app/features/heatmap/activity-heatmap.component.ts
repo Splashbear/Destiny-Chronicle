@@ -389,6 +389,8 @@ export class ActivityHeatmapComponent implements OnInit, OnChanges, OnDestroy {
   private activityByDay = new Map<string, { count: number; seconds: number }>();
 
   @Input() membershipIds: string[] = [];
+  /** membershipId + game scopes (required for shared PSN/Xbox IDs). */
+  @Input() membershipScopes: Array<{ membershipId: string; game: 'D1' | 'D2' }> = [];
   /** Header account-card filter (canonical keys). Empty = all loaded memberships. */
   @Input() accountKeys: string[] = [];
   @Input() characterMeta: Record<string, HeatmapCharacterLookup> = {};
@@ -525,9 +527,12 @@ export class ActivityHeatmapComponent implements OnInit, OnChanges, OnDestroy {
 
   async ngOnChanges(changes: SimpleChanges): Promise<void> {
     const ids = changes['membershipIds'];
-    const membershipChanged = !!ids
-      && !ids.firstChange
-      && !sameMembershipIds(ids.previousValue, ids.currentValue);
+    const scopes = changes['membershipScopes'];
+    const membershipChanged =
+      (!!ids &&
+        !ids.firstChange &&
+        !sameMembershipIds(ids.previousValue, ids.currentValue)) ||
+      (!!scopes && !scopes.firstChange && scopes.previousValue !== scopes.currentValue);
     const keys = changes['accountKeys'];
     const accountKeysChanged =
       !!keys &&
@@ -627,7 +632,14 @@ export class ActivityHeatmapComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   async loadActivities(): Promise<void> {
-    const key = (this.membershipIds || []).map(id => String(id)).filter(Boolean).join('\n');
+    const scopeKey = (this.membershipScopes || [])
+      .map(s => `${s.membershipId}|${s.game}`)
+      .filter(Boolean)
+      .sort()
+      .join('\n');
+    const key =
+      scopeKey ||
+      (this.membershipIds || []).map(id => String(id)).filter(Boolean).join('\n');
     const action = heatmapLoadAction({
       destroyed: this.destroyed,
       membershipKey: key,
@@ -644,9 +656,21 @@ export class ActivityHeatmapComponent implements OnInit, OnChanges, OnDestroy {
     const gen = ++this.loadGen;
     this.inflightKey = key;
     this.loadActivitiesCalls += 1;
-    const ids = key.split('\n');
+    const ids = (this.membershipIds || []).map(id => String(id)).filter(Boolean);
     this.inflight = (async () => {
-      const rows = await this.activityDb.activities.where('membershipId').anyOf(ids).toArray();
+      // membershipId+game — shared PSN/Xbox IDs must not mix D1/D2 rows.
+      const scopes = (this.membershipScopes || []).length
+        ? this.membershipScopes
+        : ids.map(membershipId => ({ membershipId, game: 'D2' as const }));
+      const chunks = await Promise.all(
+        scopes.map(s =>
+          this.activityDb.getActivitiesForMembershipAndGame(
+            s.membershipId,
+            s.game === 'D1' ? 'D1' : 'D2'
+          )
+        )
+      );
+      const rows = chunks.flat();
       noteIdbRead('heatmap.loadActivities', rows.length);
       if (gen !== this.loadGen || this.destroyed) {
         return;

@@ -10,11 +10,11 @@ describe('FireteamStatsService.createSession Played With API fallback', () => {
 
   function makeSvc(fetchPlayedWithStats: jasmine.Spy) {
     const activityDb = {
-      getActivityIdentityForMembership: async () =>
+      getActivityIdentityForMembership: async (_id: string, _game: 'D1' | 'D2') =>
         Array.from({ length: 3 }, (_, i) => ({
           instanceId: String(100 + i),
           period: '2024-01-01T00:00:00Z',
-          game: 'D2',
+          game: 'D2' as const,
         })),
     };
     const pgcrCache = {
@@ -47,7 +47,7 @@ describe('FireteamStatsService.createSession Played With API fallback', () => {
     (environment as { enablePlayedWith: boolean }).enablePlayedWith = true;
     const fetchPlayedWithStats = jasmine.createSpy('fetchPlayedWithStats');
     const activityDb = {
-      getActivityIdentityForMembership: async () => [],
+      getActivityIdentityForMembership: async (_id: string, _game: 'D1' | 'D2') => [],
     };
     const pgcrCache = { getBatch: async () => new Map() };
     const svc = new FireteamStatsService(activityDb as any, pgcrCache as any, {

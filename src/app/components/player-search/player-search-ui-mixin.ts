@@ -279,6 +279,13 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     this.heatmapIdCache = cache.value;
     return ids;
   }
+  /** membershipId + game for heatmap IDB reads (shared PSN/Xbox IDs). */
+  get heatmapMembershipScopes(): Array<{ membershipId: string; game: 'D1' | 'D2' }> {
+    return (this.selectedPlayers || []).map(p => ({
+      membershipId: p.membershipId,
+      game: p.game === 'D1' ? 'D1' : 'D2',
+    }));
+  }
   /**
    * Site-wide header account-card filter (canonical keys).
    * Empty = all accounts. Shared by Activities, Firsts, Breakdown, Heatmap, Played With, etc.
@@ -2287,7 +2294,8 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
           const fetched = await c.activityDb.getActivitiesInDateRange(
             scope.membershipId,
             startDate,
-            endInclusive
+            endInclusive,
+            scope.game
           );
           const player = (c.timeStorySelectedPlayers || []).find(
             p => p.membershipId === scope.membershipId && (p.game === 'D1' ? 'D1' : 'D2') === scope.game
@@ -2297,8 +2305,6 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
             : [];
           const wanted = new Set(charIds);
           for (const row of fetched) {
-            const game = row.game === 'D1' ? 'D1' : 'D2';
-            if (game !== scope.game) continue;
             if (wanted.size && row.characterId && !wanted.has(row.characterId)) continue;
             rows.push(row);
           }

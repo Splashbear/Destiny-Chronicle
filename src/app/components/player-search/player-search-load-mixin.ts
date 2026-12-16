@@ -628,15 +628,22 @@ export abstract class PlayerSearchLoadMixin extends PlayerSearchActivitiesMixin 
     );
   }
 
-  /** One date read for the account, then keep the characters the caller asked for. */
+  /** One date read for the account+game, then keep the characters the caller asked for. */
   protected async activitiesForCharacters(
     membershipId: string,
     characterIds: string[],
     month: number,
     day: number,
-    year?: number
+    year?: number,
+    game?: 'D1' | 'D2'
   ): Promise<StoredActivity[]> {
-    const rows = await this.activityDb.getActivitiesByDateForMembership(membershipId, month, day, year);
+    const rows = await this.activityDb.getActivitiesByDateForMembership(
+      membershipId,
+      month,
+      day,
+      year,
+      game
+    );
     const wanted = new Set(characterIds);
     return rows.filter(row => wanted.has(row.characterId));
   }

@@ -161,10 +161,12 @@ export class SmartCacheService {
 
         try {
           // Fetch activities for the date range
+          // Cache key historically omitted game; default D2 (Played With / recent path).
           const activities = await this.activityDb.getActivitiesInDateRange(
             membershipId,
             startDate,
-            endDate
+            endDate,
+            'D2'
           );
 
           // Cache the result

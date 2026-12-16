@@ -191,7 +191,8 @@ export class ActivityHistoryLoaderService {
           if (!keepKnownD1Rows) {
             const dbActivities = await this.activityDb.getAllActivitiesForCharacter(
               character.membershipId,
-              character.characterId
+              character.characterId,
+              character.game === 'D1' ? 'D1' : 'D2'
             );
             const dbInstanceIds = new Set(dbActivities.map(a => a.activityDetails?.instanceId));
             toValidate = validStructureActivities.filter((a: ActivityHistory) => !dbInstanceIds.has(a.activityDetails?.instanceId));
@@ -313,7 +314,8 @@ export class ActivityHistoryLoaderService {
     try {
       const dbActivities = await this.activityDb.getAllActivitiesForCharacter(
         character.membershipId,
-        character.characterId
+        character.characterId,
+        character.game === 'D1' ? 'D1' : 'D2'
       );
 
       let newActivities: StoredActivity[] = [];
