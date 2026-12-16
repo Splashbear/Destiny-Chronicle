@@ -228,6 +228,10 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
   d1MedalByAccount: Record<string, number>;
   typeCountsByAccount: Record<string, Record<string, number>>;
   breakdownByAccount: Record<string, { rowCount: number; totalCount: number }>;
+  playedWithByAccount: Record<
+    string,
+    { partnerCount: number; top10: Array<{ displayName: string; activitiesTogether: number }> }
+  >;
   playedWithProbe: AccuracyPlayedWithProbe;
 }> {
   const tabsNonEmpty: Record<AccuracyTabKey, boolean> = {
@@ -282,7 +286,17 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
     () => (c.aggregatedTitles?.length || 0) > 0 || (c.accountStats?.totalSeals || 0) > 0
   );
 
-  // Played With: wait for partner publish (probe was checking after 400ms — too early).
+  // Played With: open tab once, then fetch /played-with/stats per D2 membershipId.
+  // Do NOT reuse sortedPartners across accounts — selectAccount can keep the prior
+  // table visible (stale top10). Per-id archive POST is the snapshot source of truth.
+  // Local empty captures were proxy ECONNRESET on long /dc-archive/played-with/* — not product.
+  const playedWithByAccount: Record<
+    string,
+    { partnerCount: number; top10: Array<{ displayName: string; activitiesTogether: number }> }
+  > = {};
+  for (const acct of ACCURACY_FIXTURE_ACCOUNTS) {
+    playedWithByAccount[acct.key] = { partnerCount: 0, top10: [] };
+  }
   let playedWithProbe: AccuracyPlayedWithProbe = {
     nonEmpty: false,
     partnerCount: 0,
@@ -290,47 +304,53 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
   };
   try {
     if (typeof c.onTabChange === 'function') await Promise.resolve(c.onTabChange('playedWith'));
-    const start = Date.now();
-    let partnerCount = 0;
-    let sawDomPartners = false;
-    while (Date.now() - start < 90_000) {
-      const probe = (window as any).__dcRegression;
-      partnerCount = probe?.playedWithTop10?.length || 0;
-      if (!partnerCount) {
-        partnerCount = (c.getTyraPlayedWithPartners?.() || []).length;
+    await sleep(800);
+    const d2Accounts = ACCURACY_FIXTURE_ACCOUNTS.filter((a) => a.game === 'D2');
+    let anyPartners = 0;
+    const fetchStats = async (
+      membershipId: string
+    ): Promise<Array<{ displayName?: string; activitiesTogether?: number }>> => {
+      const start = Date.now();
+      while (Date.now() - start < 180_000) {
+        try {
+          const api = await c.pgcrApiService?.fetchPlayedWithStats?.([membershipId], {});
+          if (api?.pending) {
+            await sleep(1500);
+            continue;
+          }
+          if (api?.partners?.length) return api.partners;
+        } catch {
+          /* retry */
+        }
+        await sleep(1000);
       }
-      const domN = document.querySelectorAll(
-        '.played-with-row, [data-testid="played-with-row"], app-played-with tr, app-played-with .partner-row'
-      ).length;
-      if (domN > 0) sawDomPartners = true;
-      if (partnerCount > 0) break;
-      await sleep(500);
+      return [];
+    };
+    for (const acct of d2Accounts) {
+      const partners = await fetchStats(acct.membershipId);
+      const top10 = [...partners]
+        .map((p: any) => ({
+          displayName: String(p.displayName || p.name || ''),
+          activitiesTogether: Number(p.activitiesTogether) || 0,
+        }))
+        .filter((p) => p.displayName && p.activitiesTogether > 0)
+        .sort((a, b) => b.activitiesTogether - a.activitiesTogether)
+        .slice(0, 10);
+      playedWithByAccount[acct.key] = {
+        partnerCount: Math.max(partners.length, top10.length),
+        top10,
+      };
+      anyPartners = Math.max(anyPartners, playedWithByAccount[acct.key].partnerCount);
     }
-    const probe = (window as any).__dcRegression;
-    const top10 = probe?.playedWithTop10?.length || 0;
-    const tyraN = (c.getTyraPlayedWithPartners?.() || []).length;
-    partnerCount = Math.max(top10, tyraN, partnerCount);
-    tabsNonEmpty.playedWith = partnerCount > 0;
-    if (partnerCount > 0) {
-      playedWithProbe = {
-        nonEmpty: true,
-        partnerCount,
-        diagnosis: top10 > 0 ? 'probe-ok' : 'tyra-partners-ok',
-      };
-    } else if (sawDomPartners) {
-      playedWithProbe = {
-        nonEmpty: false,
-        partnerCount: 0,
-        diagnosis: 'probe-bug: DOM showed partners but playedWithTop10 / tyra partners stayed empty',
-      };
-    } else {
-      playedWithProbe = {
-        nonEmpty: false,
-        partnerCount: 0,
-        diagnosis:
-          'empty-after-wait: Played With tab open 90s with no partners in probe, tyra helpers, or DOM — likely session/API empty, not only a short probe wait',
-      };
-    }
+    tabsNonEmpty.playedWith = anyPartners > 0;
+    playedWithProbe = {
+      nonEmpty: anyPartners > 0,
+      partnerCount: anyPartners,
+      diagnosis:
+        anyPartners > 0
+          ? 'probe-ok: per-D2 membershipId POST /dc-archive/played-with/stats (distinct top10)'
+          : 'empty-after-wait: per-D2 /played-with/stats still empty — check /dc-archive proxy timeout to api.destinychronicle.com',
+    };
   } catch (err) {
     playedWithProbe = {
       nonEmpty: false,
@@ -447,6 +467,7 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
     d1MedalByAccount,
     typeCountsByAccount,
     breakdownByAccount,
+    playedWithByAccount,
     playedWithProbe,
   };
 }
@@ -464,6 +485,10 @@ export function getAccuracySnapshot(
     d1MedalByAccount?: Record<string, number>;
     typeCountsByAccount?: Record<string, Record<string, number>>;
     breakdownByAccount?: Record<string, { rowCount: number; totalCount: number }>;
+    playedWithByAccount?: Record<
+      string,
+      { partnerCount: number; top10: Array<{ displayName: string; activitiesTogether: number }> }
+    >;
     playedWithProbe?: AccuracyPlayedWithProbe;
   } = {}
 ): AccuracySnapshot {
@@ -489,6 +514,7 @@ export function getAccuracySnapshot(
       journalCounts[d] = meta.journalByAccount?.[key]?.[d] ?? 0;
     }
     const bd = meta.breakdownByAccount?.[key] || { rowCount: 0, totalCount: 0 };
+    const pw = meta.playedWithByAccount?.[key] || { partnerCount: 0, top10: [] };
 
     accounts.push({
       key,
@@ -510,6 +536,8 @@ export function getAccuracySnapshot(
       breakdownTotalCount: bd.totalCount,
       d1MedalCount: Number(meta.d1MedalByAccount?.[key]) || 0,
       journalCounts,
+      playedWithPartnerCount: player.game === 'D1' ? 0 : Number(pw.partnerCount) || 0,
+      playedWithTop10: player.game === 'D1' ? [] : pw.top10 || [],
     });
   }
 
@@ -520,6 +548,7 @@ export function getAccuracySnapshot(
       journalCounts[d] = meta.journalByAccount?.[fix.key]?.[d] ?? 0;
     }
     const bd = meta.breakdownByAccount?.[fix.key] || { rowCount: 0, totalCount: 0 };
+    const pw = meta.playedWithByAccount?.[fix.key] || { partnerCount: 0, top10: [] };
     accounts.push({
       key: fix.key,
       game: fix.game,
@@ -535,6 +564,8 @@ export function getAccuracySnapshot(
       breakdownTotalCount: bd.totalCount,
       d1MedalCount: Number(meta.d1MedalByAccount?.[fix.key]) || 0,
       journalCounts,
+      playedWithPartnerCount: fix.game === 'D1' ? 0 : Number(pw.partnerCount) || 0,
+      playedWithTop10: fix.game === 'D1' ? [] : pw.top10 || [],
     });
   }
 

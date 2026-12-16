@@ -9,6 +9,8 @@ export const ACCURACY_SNAPSHOT_VERSION = 2 as const;
 /** Fixed journal dates probed on every capture (UTC calendar days). */
 export const ACCURACY_JOURNAL_DATES = [
   '2015-09-15',
+  /** Dense D1 PSN Splashbear day (gap audit: 34 activities). */
+  '2017-07-24',
   '2017-09-06',
   '2018-09-14',
   '2020-11-10',
@@ -108,6 +110,25 @@ export const ACCURACY_DEFAULT_KNOWN_WRONG: AccuracyKnownWrong[] = [
     observed: 5134,
     expected: 5108,
   },
+  {
+    path: 'accounts[d2-psn-splashbear].totalActivities',
+    note:
+      'IDB/card over-counts vs breakdown unique runs — duplicate instanceId rows (see e2e/baselines/accuracy-gap-audit.json). Separate report (not a dupe): 4 Locus of Wailing Grief encounters are breakdown-exclude-encounter.',
+    observed: 17697,
+    expected: 17640,
+  },
+  {
+    path: 'accounts[d1-psn-puddlecubs].totalActivities',
+    note: 'IDB/card over-counts vs breakdown — all duplicate instanceId rows (accuracy-gap-audit.json).',
+    observed: 2519,
+    expected: 2501,
+  },
+  {
+    path: 'accounts[d1-psn-splashbear].totalActivities',
+    note: 'IDB/card over-counts vs breakdown — duplicate instanceId 6623088669 (accuracy-gap-audit.json).',
+    observed: 736,
+    expected: 735,
+  },
 ];
 
 export interface AccuracyFirstRow {
@@ -127,7 +148,7 @@ export interface AccuracyKnownWrong {
 export interface AccuracyPlayedWithProbe {
   nonEmpty: boolean;
   partnerCount: number;
-  /** probe-wait | probe-bug | empty-after-wait | skipped */
+  /** probe-ok | proxy-timeout | empty-after-wait | … */
   diagnosis: string;
 }
 
@@ -155,6 +176,10 @@ export interface AccuracyAccountSlice {
   /** D1 medal totalEarned (0 on D2 accounts). Never null. */
   d1MedalCount: number;
   journalCounts: Record<string, number>;
+  /** D2 only: partners after Played With session ready (empty on D1). */
+  playedWithPartnerCount: number;
+  /** D2 only: top 10 by activitiesTogether. */
+  playedWithTop10: Array<{ displayName: string; activitiesTogether: number }>;
 }
 
 export interface AccuracySnapshot {
@@ -254,6 +279,13 @@ export function canonicalAccuracySnapshot(
       breakdownTotalCount: Number(a.breakdownTotalCount) || 0,
       d1MedalCount: Number(a.d1MedalCount) || 0,
       journalCounts: sortJournal(a.journalCounts || {}),
+      playedWithPartnerCount: Number(a.playedWithPartnerCount) || 0,
+      playedWithTop10: (a.playedWithTop10 || [])
+        .slice(0, 10)
+        .map((p) => ({
+          displayName: String(p.displayName || ''),
+          activitiesTogether: Number(p.activitiesTogether) || 0,
+        })),
     }))
     .sort((a, b) => a.key.localeCompare(b.key));
 

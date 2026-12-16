@@ -1,0 +1,677 @@
+{
+  "gaps": [
+    {
+      "key": "d2-psn-splashbear",
+      "idbCount": 17697,
+      "breakdownRuns": 17640,
+      "gap": 57,
+      "duplicateInstanceIds": [
+        "15855482973",
+        "15831985305",
+        "15830272965",
+        "15741522384",
+        "14474141378",
+        "14468297706",
+        "12399058142",
+        "12212995233",
+        "17038824352",
+        "16856213789",
+        "16540838329",
+        "15828036793",
+        "15827941462",
+        "15546434836",
+        "15529845662",
+        "15271237111",
+        "14491076949",
+        "14491048282",
+        "14329037232",
+        "14317692225",
+        "14072128120",
+        "13247102894",
+        "12777509415",
+        "12444969306",
+        "12399446486",
+        "12247290152",
+        "12210212084",
+        "11123915687",
+        "11082501099",
+        "11082469198",
+        "11074387024",
+        "10236924264",
+        "17296000305",
+        "17295947934",
+        "17270005990",
+        "17085925506",
+        "17067216605",
+        "17038824352",
+        "17023220294",
+        "16983905708",
+        "16866276975",
+        "16355644691",
+        "16245393942",
+        "15841233868",
+        "14187231312",
+        "14034146330",
+        "13137358179",
+        "12414226450",
+        "12248347233",
+        "11947292077",
+        "11479824433",
+        "11124258240",
+        "10228829142"
+      ],
+      "duplicates": [
+        {
+          "instanceId": "15855482973",
+          "period": "2025-02-02T04:19:57Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2025-02-02T04:19:57Z"
+        },
+        {
+          "instanceId": "15831985305",
+          "period": "2025-01-15T01:04:33Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2025-01-15T01:04:33Z"
+        },
+        {
+          "instanceId": "15830272965",
+          "period": "2025-01-14T17:38:47Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2025-01-14T17:38:47Z"
+        },
+        {
+          "instanceId": "15741522384",
+          "period": "2024-12-07T05:11:25Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2024-12-07T05:11:25Z"
+        },
+        {
+          "instanceId": "14474141378",
+          "period": "2024-02-27T04:42:06Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2024-02-27T04:42:06Z"
+        },
+        {
+          "instanceId": "14468297706",
+          "period": "2024-02-25T02:27:52Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2024-02-25T02:27:52Z"
+        },
+        {
+          "instanceId": "12399058142",
+          "period": "2023-02-11T03:10:25Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2023-02-11T03:10:25Z"
+        },
+        {
+          "instanceId": "12212995233",
+          "period": "2023-01-07T18:39:34Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2023-01-07T18:39:34Z"
+        },
+        {
+          "instanceId": "17038824352",
+          "period": "2026-07-11T03:00:21Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2026-07-11T03:00:21Z"
+        },
+        {
+          "instanceId": "16856213789",
+          "period": "2026-05-31T00:54:18Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2026-05-31T00:54:18Z"
+        },
+        {
+          "instanceId": "16540838329",
+          "period": "2025-09-14T04:24:10Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2025-09-14T04:24:10Z"
+        },
+        {
+          "instanceId": "15828036793",
+          "period": "2025-01-19T04:32:40Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2025-01-19T04:32:40Z"
+        },
+        {
+          "instanceId": "15827941462",
+          "period": "2025-01-19T03:10:17Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2025-01-19T03:10:17Z"
+        },
+        {
+          "instanceId": "15546434836",
+          "period": "2024-09-29T02:19:48Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2024-09-29T02:19:48Z"
+        },
+        {
+          "instanceId": "15529845662",
+          "period": "2024-09-21T02:13:29Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2024-09-21T02:13:29Z"
+        },
+        {
+          "instanceId": "15271237111",
+          "period": "2024-05-31T02:55:28Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2024-05-31T02:55:28Z"
+        },
+        {
+          "instanceId": "14491076949",
+          "period": "2024-03-04T04:07:01Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2024-03-04T04:07:01Z"
+        },
+        {
+          "instanceId": "14491048282",
+          "period": "2024-03-04T03:16:43Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2024-03-04T03:16:43Z"
+        },
+        {
+          "instanceId": "14329037232",
+          "period": "2024-01-14T02:20:26Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2024-01-14T02:20:26Z"
+        },
+        {
+          "instanceId": "14317692225",
+          "period": "2024-01-10T22:13:49Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2024-01-10T22:13:49Z"
+        },
+        {
+          "instanceId": "14072128120",
+          "period": "2023-11-21T18:22:04Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2023-11-21T18:22:04Z"
+        },
+        {
+          "instanceId": "13247102894",
+          "period": "2023-05-20T03:10:54Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2023-05-20T03:10:54Z"
+        },
+        {
+          "instanceId": "12777509415",
+          "period": "2023-03-18T03:15:00Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2023-03-18T03:15:00Z"
+        },
+        {
+          "instanceId": "12444969306",
+          "period": "2023-02-18T01:47:10Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2023-02-18T01:47:10Z"
+        },
+        {
+          "instanceId": "12399446486",
+          "period": "2023-02-11T04:08:08Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2023-02-11T04:08:08Z"
+        },
+        {
+          "instanceId": "12247290152",
+          "period": "2023-01-13T19:22:41Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2023-01-13T19:22:41Z"
+        },
+        {
+          "instanceId": "12210212084",
+          "period": "2023-01-07T05:58:16Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2023-01-07T05:58:16Z"
+        },
+        {
+          "instanceId": "11123915687",
+          "period": "2022-07-10T00:24:22Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2022-07-10T00:24:22Z"
+        },
+        {
+          "instanceId": "11082501099",
+          "period": "2022-07-03T01:24:13Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2022-07-03T01:24:13Z"
+        },
+        {
+          "instanceId": "11082469198",
+          "period": "2022-07-03T00:57:01Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2022-07-03T00:57:01Z"
+        },
+        {
+          "instanceId": "11074387024",
+          "period": "2022-07-01T17:45:57Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2022-07-01T17:45:57Z"
+        },
+        {
+          "instanceId": "10236924264",
+          "period": "2022-02-26T17:41:23Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2022-02-26T17:41:23Z"
+        },
+        {
+          "instanceId": "17296000305",
+          "period": "2026-11-29T03:47:13Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2026-11-29T03:47:13Z"
+        },
+        {
+          "instanceId": "17295947934",
+          "period": "2026-11-29T03:14:39Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2026-11-29T03:14:39Z"
+        },
+        {
+          "instanceId": "17270005990",
+          "period": "2026-11-08T05:39:25Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2026-11-08T05:39:25Z"
+        },
+        {
+          "instanceId": "17085925506",
+          "period": "2026-07-25T03:51:16Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2026-07-25T03:51:16Z"
+        },
+        {
+          "instanceId": "17067216605",
+          "period": "2026-07-19T03:44:29Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2026-07-19T03:44:29Z"
+        },
+        {
+          "instanceId": "17038824352",
+          "period": "2026-07-11T03:00:21Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2026-07-11T03:00:21Z"
+        },
+        {
+          "instanceId": "17023220294",
+          "period": "2026-07-07T03:49:07Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2026-07-07T03:49:07Z"
+        },
+        {
+          "instanceId": "16983905708",
+          "period": "2026-06-28T03:06:30Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2026-06-28T03:06:30Z"
+        },
+        {
+          "instanceId": "16866276975",
+          "period": "2026-06-07T02:32:16Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2026-06-07T02:32:16Z"
+        },
+        {
+          "instanceId": "16355644691",
+          "period": "2025-07-26T23:56:26Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2025-07-26T23:56:26Z"
+        },
+        {
+          "instanceId": "16245393942",
+          "period": "2025-06-29T03:41:56Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2025-06-29T03:41:56Z"
+        },
+        {
+          "instanceId": "15841233868",
+          "period": "2025-01-26T03:02:36Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2025-01-26T03:02:36Z"
+        },
+        {
+          "instanceId": "14187231312",
+          "period": "2023-12-17T02:22:51Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2023-12-17T02:22:51Z"
+        },
+        {
+          "instanceId": "14034146330",
+          "period": "2023-11-03T01:21:28Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2023-11-03T01:21:28Z"
+        },
+        {
+          "instanceId": "13137358179",
+          "period": "2023-04-29T04:57:41Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2023-04-29T04:57:41Z"
+        },
+        {
+          "instanceId": "12414226450",
+          "period": "2023-02-10T22:33:33Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2023-02-10T22:33:33Z"
+        },
+        {
+          "instanceId": "12248347233",
+          "period": "2023-01-14T03:48:25Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2023-01-14T03:48:25Z"
+        },
+        {
+          "instanceId": "11947292077",
+          "period": "2022-11-19T03:11:16Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2022-11-19T03:11:16Z"
+        },
+        {
+          "instanceId": "11479824433",
+          "period": "2022-09-03T02:07:08Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2022-09-03T02:07:08Z"
+        },
+        {
+          "instanceId": "11124258240",
+          "period": "2022-07-10T01:48:09Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2022-07-10T01:48:09Z"
+        },
+        {
+          "instanceId": "10228829142",
+          "period": "2022-02-26T03:16:48Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2022-02-26T03:16:48Z"
+        }
+      ],
+      "missingReferenceId": [],
+      "excludedEncounters": [
+        {
+          "instanceId": "16757460237",
+          "period": "2026-01-25T02:57:51Z",
+          "reason": "breakdown-exclude-encounter",
+          "baseName": "Locus of Wailing Grief"
+        },
+        {
+          "instanceId": "16757443959",
+          "period": "2026-01-25T02:39:11Z",
+          "reason": "breakdown-exclude-encounter",
+          "baseName": "Locus of Wailing Grief"
+        },
+        {
+          "instanceId": "16757425548",
+          "period": "2026-01-25T02:29:33Z",
+          "reason": "breakdown-exclude-encounter",
+          "baseName": "Locus of Wailing Grief"
+        },
+        {
+          "instanceId": "16712129427",
+          "period": "2025-12-25T21:21:38Z",
+          "reason": "breakdown-exclude-encounter",
+          "baseName": "Locus of Wailing Grief"
+        }
+      ],
+      "countedAfterProbe": 17640,
+      "classification": "explained"
+    },
+    {
+      "key": "d1-psn-puddlecubs",
+      "idbCount": 2519,
+      "breakdownRuns": 2501,
+      "gap": 18,
+      "duplicateInstanceIds": [
+        "6409602411",
+        "5498096650",
+        "5319445172",
+        "6409602411",
+        "6409295983",
+        "6312196365",
+        "5498096650",
+        "5381892679",
+        "5376532099",
+        "5329911842",
+        "5319445172",
+        "5311093613",
+        "5250989772",
+        "5246581477",
+        "5244371838",
+        "5241957248",
+        "5134364542",
+        "4336011179"
+      ],
+      "duplicates": [
+        {
+          "instanceId": "6409602411",
+          "period": "2017-05-07T06:57:17Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2017-05-07T06:57:17Z"
+        },
+        {
+          "instanceId": "5498096650",
+          "period": "2016-09-19T05:09:25Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2016-09-19T05:09:25Z"
+        },
+        {
+          "instanceId": "5319445172",
+          "period": "2016-08-06T14:21:21Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2016-08-06T14:21:21Z"
+        },
+        {
+          "instanceId": "6409602411",
+          "period": "2017-05-07T06:57:17Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2017-05-07T06:57:17Z"
+        },
+        {
+          "instanceId": "6409295983",
+          "period": "2017-05-07T03:47:52Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2017-05-07T03:47:52Z"
+        },
+        {
+          "instanceId": "6312196365",
+          "period": "2017-04-07T01:45:00Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2017-04-07T01:45:00Z"
+        },
+        {
+          "instanceId": "5498096650",
+          "period": "2016-09-19T05:09:25Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2016-09-19T05:09:25Z"
+        },
+        {
+          "instanceId": "5381892679",
+          "period": "2016-08-23T04:41:48Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2016-08-23T04:41:48Z"
+        },
+        {
+          "instanceId": "5376532099",
+          "period": "2016-08-21T20:23:41Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2016-08-21T20:23:41Z"
+        },
+        {
+          "instanceId": "5329911842",
+          "period": "2016-08-09T06:08:52Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2016-08-09T06:08:52Z"
+        },
+        {
+          "instanceId": "5319445172",
+          "period": "2016-08-06T14:21:21Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2016-08-06T14:21:21Z"
+        },
+        {
+          "instanceId": "5311093613",
+          "period": "2016-08-04T03:31:46Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2016-08-04T03:31:46Z"
+        },
+        {
+          "instanceId": "5250989772",
+          "period": "2016-07-18T05:39:59Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2016-07-18T05:39:59Z"
+        },
+        {
+          "instanceId": "5246581477",
+          "period": "2016-07-17T03:24:10Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2016-07-17T03:24:10Z"
+        },
+        {
+          "instanceId": "5244371838",
+          "period": "2016-07-16T16:20:15Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2016-07-16T16:20:15Z"
+        },
+        {
+          "instanceId": "5241957248",
+          "period": "2016-07-15T23:59:18Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2016-07-15T23:59:18Z"
+        },
+        {
+          "instanceId": "5134364542",
+          "period": "2016-06-20T03:28:18Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2016-06-20T03:28:18Z"
+        },
+        {
+          "instanceId": "4336011179",
+          "period": "2015-12-13T02:38:58Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2015-12-13T02:38:58Z"
+        }
+      ],
+      "missingReferenceId": [],
+      "excludedEncounters": [],
+      "countedAfterProbe": 2501,
+      "classification": "all-duplicates"
+    },
+    {
+      "key": "d1-psn-splashbear",
+      "idbCount": 736,
+      "breakdownRuns": 735,
+      "gap": 1,
+      "duplicateInstanceIds": [
+        "6623088669"
+      ],
+      "duplicates": [
+        {
+          "instanceId": "6623088669",
+          "period": "2017-08-28T04:35:26Z",
+          "reason": "duplicate-instance",
+          "keptPeriod": "2017-08-28T04:35:26Z"
+        }
+      ],
+      "missingReferenceId": [],
+      "excludedEncounters": [],
+      "countedAfterProbe": 735,
+      "classification": "all-duplicates"
+    }
+  ],
+  "d1PsnSplashbearDates": [
+    {
+      "date": "2017-07-24",
+      "count": 34
+    },
+    {
+      "date": "2017-08-12",
+      "count": 33
+    },
+    {
+      "date": "2017-07-30",
+      "count": 25
+    },
+    {
+      "date": "2017-05-24",
+      "count": 22
+    },
+    {
+      "date": "2017-07-23",
+      "count": 22
+    },
+    {
+      "date": "2017-06-12",
+      "count": 20
+    },
+    {
+      "date": "2017-06-08",
+      "count": 18
+    },
+    {
+      "date": "2017-07-29",
+      "count": 17
+    },
+    {
+      "date": "2017-07-28",
+      "count": 16
+    },
+    {
+      "date": "2017-08-06",
+      "count": 16
+    },
+    {
+      "date": "2018-01-24",
+      "count": 16
+    },
+    {
+      "date": "2017-06-17",
+      "count": 15
+    },
+    {
+      "date": "2017-07-16",
+      "count": 15
+    },
+    {
+      "date": "2017-05-25",
+      "count": 13
+    },
+    {
+      "date": "2017-06-06",
+      "count": 13
+    },
+    {
+      "date": "2017-06-01",
+      "count": 12
+    },
+    {
+      "date": "2017-05-28",
+      "count": 11
+    },
+    {
+      "date": "2017-06-10",
+      "count": 11
+    },
+    {
+      "date": "2017-06-13",
+      "count": 11
+    },
+    {
+      "date": "2017-07-18",
+      "count": 11
+    },
+    {
+      "date": "2017-07-25",
+      "count": 11
+    },
+    {
+      "date": "2017-07-26",
+      "count": 11
+    },
+    {
+      "date": "2018-01-25",
+      "count": 11
+    },
+    {
+      "date": "2017-06-15",
+      "count": 10
+    },
+    {
+      "date": "2017-06-16",
+      "count": 10
+    }
+  ]
+}

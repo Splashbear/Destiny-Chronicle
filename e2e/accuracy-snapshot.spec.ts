@@ -45,6 +45,10 @@ type DcProbe = {
     d1MedalByAccount: Record<string, number>;
     typeCountsByAccount: Record<string, Record<string, number>>;
     breakdownByAccount: Record<string, { rowCount: number; totalCount: number }>;
+    playedWithByAccount: Record<
+      string,
+      { partnerCount: number; top10: Array<{ displayName: string; activitiesTogether: number }> }
+    >;
     playedWithProbe: AccuracySnapshot['playedWithProbe'];
   }>;
   getAccuracySnapshot: (meta: Record<string, unknown>) => AccuracySnapshot;
@@ -66,8 +70,8 @@ async function waitReady(page: import('@playwright/test').Page): Promise<void> {
 }
 
 test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
-  // Cold 6-account archive load + journal date probes can exceed 30m on a slow link.
-  test.setTimeout(45 * 60_000);
+  // Cold 6-account load + journal + medals + per-D2 Played With can exceed 45m.
+  test.setTimeout(60 * 60_000);
 
   test('capture or compare Splashbear 6-account accuracy baseline', async ({ page }) => {
     expect(ACCURACY_FIXTURE_ACCOUNTS.length).toBe(6);
@@ -133,6 +137,7 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
           d1MedalByAccount: prepared.d1MedalByAccount,
           typeCountsByAccount: prepared.typeCountsByAccount,
           breakdownByAccount: prepared.breakdownByAccount,
+          playedWithByAccount: prepared.playedWithByAccount,
           playedWithProbe: prepared.playedWithProbe,
         },
       }
@@ -155,6 +160,8 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
     for (const acct of snap.accounts.filter((a) => a.game === 'D2')) {
       expect(acct.journalCounts['2015-09-15'] ?? -1).toBe(0);
     }
+    const d1Psn = snap.accounts.find((a) => a.key === 'd1-psn-splashbear');
+    expect((d1Psn?.journalCounts?.['2017-07-24'] ?? 0) > 0).toBe(true);
     const journalVals = snap.accounts.flatMap((a) => Object.values(a.journalCounts || {}));
     expect(new Set(journalVals).size).toBeGreaterThan(1);
 
@@ -172,6 +179,15 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
       }
       const bdTotals = new Set(snap.accounts.map((a) => a.breakdownTotalCount));
       expect(bdTotals.size).toBeGreaterThan(1);
+      expect(snap.playedWithProbe.nonEmpty).toBe(true);
+      const d2Pw = snap.accounts.filter((a) => a.game === 'D2');
+      expect(d2Pw.every((a) => (a.playedWithPartnerCount || 0) > 0)).toBe(true);
+      expect(d2Pw.every((a) => (a.playedWithTop10 || []).length > 0)).toBe(true);
+      // Per-account fetch — top partner should not be identical across all D2 platforms.
+      const topNames = new Set(
+        d2Pw.map((a) => `${a.playedWithTop10?.[0]?.displayName}|${a.playedWithTop10?.[0]?.activitiesTogether}`)
+      );
+      expect(topNames.size).toBeGreaterThan(1);
       return;
     }
 

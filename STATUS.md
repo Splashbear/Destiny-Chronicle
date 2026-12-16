@@ -3,6 +3,16 @@
 > **Grokbot / handoff read this section first.**
 > Bot owns `~/agent-tools/cursor-handoff/BOT_DECISIONS.md` (Cursor does not overwrite it).
 
+## Progress (2026-12-15) — PR #188 Step 0 accuracy safety net (review only, no merge)
+
+### Website / test setup (branch `chore/step0-accuracy-safety-net`)
+- **Open:** [PR #188](https://github.com/Splashbear/Destiny-Chronicle/pull/188) — SAFE_ACCURACY Step 0. **Do not merge.**
+- Handoff: `agent-tools/cursor-handoff/STEP0_ACCURACY_SAFETY_STATUS.md`
+- **Played With local empty:** test-setup — `/dc-archive` proxy timeout (`ECONNRESET` on `POST /played-with/stats`). Fixed with 10 min proxy timeout; probe POSTs per D2 membershipId. Baseline has distinct top 10 per D2 account.
+- **IDB↔breakdown gaps:** audit `e2e/baselines/accuracy-gap-audit.json` — d2-psn (−57) dupes + 4 Locus encounter drops (reported, not fixed); puddlecubs (−18) all dupes; d1-psn (−1) dupe `6623088669`. Dupes added to `knownWrong`. Journal date **2017-07-24** added for dense D1 PSN Splashbear day.
+- **CI:** `npm run test:utils` step added to `pr-checks.yml`.
+- Baseline A recaptured (~28,932 activities).
+
 ## Progress (2026-12-07) — Anniversary "cleared alone" + chip DOM stability (review only)
 
 ### Website

@@ -3,8 +3,8 @@
   "label": "accuracy-splashbear-6",
   "source": "local-prod-archive",
   "baseUrl": "http://127.0.0.1:4200",
-  "capturedAt": "2026-12-16T01:44:24.307Z",
-  "loadTimeMs": 377166,
+  "capturedAt": "2026-12-16T02:11:49.051Z",
+  "loadTimeMs": 301525,
   "loadTimeInformational": true,
   "knownWrong": [
     {
@@ -16,12 +16,30 @@
       "note": "Includes 26 duplicate rows; true unique count is 5,108 (observed card count 5,134).",
       "observed": 5134,
       "expected": 5108
+    },
+    {
+      "path": "accounts[d2-psn-splashbear].totalActivities",
+      "note": "IDB/card over-counts vs breakdown unique runs — duplicate instanceId rows (see e2e/baselines/accuracy-gap-audit.json). Separate report (not a dupe): 4 Locus of Wailing Grief encounters are breakdown-exclude-encounter.",
+      "observed": 17697,
+      "expected": 17640
+    },
+    {
+      "path": "accounts[d1-psn-puddlecubs].totalActivities",
+      "note": "IDB/card over-counts vs breakdown — all duplicate instanceId rows (accuracy-gap-audit.json).",
+      "observed": 2519,
+      "expected": 2501
+    },
+    {
+      "path": "accounts[d1-psn-splashbear].totalActivities",
+      "note": "IDB/card over-counts vs breakdown — duplicate instanceId 6623088669 (accuracy-gap-audit.json).",
+      "observed": 736,
+      "expected": 735
     }
   ],
   "playedWithProbe": {
-    "nonEmpty": false,
-    "partnerCount": 0,
-    "diagnosis": "empty-after-wait: Played With tab open 90s with no partners in probe, tyra helpers, or DOM — likely session/API empty, not only a short probe wait"
+    "nonEmpty": true,
+    "partnerCount": 500,
+    "diagnosis": "probe-ok: per-D2 membershipId POST /dc-archive/played-with/stats (distinct top10)"
   },
   "accounts": [
     {
@@ -33,12 +51,12 @@
       "cardTotalTimeSeconds": 3953880,
       "totalSeals": 0,
       "activityTypeCounts": {
+        "raid": 217,
         "patrol": 427,
+        "nightfall": 36,
         "strike": 278,
         "story": 378,
-        "nightfall": 36,
         "crucible": 1127,
-        "raid": 217,
         "prison-of-elders": 56
       },
       "firstsCount": 12,
@@ -109,11 +127,14 @@
       "d1MedalCount": 8723,
       "journalCounts": {
         "2015-09-15": 3,
+        "2017-07-24": 0,
         "2017-09-06": 7,
         "2018-09-14": 17,
         "2020-11-10": 0,
         "2024-04-23": 0
-      }
+      },
+      "playedWithPartnerCount": 0,
+      "playedWithTop10": []
     },
     {
       "key": "d1-psn-splashbear",
@@ -124,12 +145,12 @@
       "cardTotalTimeSeconds": 1000560,
       "totalSeals": 0,
       "activityTypeCounts": {
-        "nightfall": 15,
         "patrol": 138,
-        "story": 190,
         "crucible": 274,
+        "story": 190,
         "strike": 79,
         "prison-of-elders": 6,
+        "nightfall": 15,
         "raid": 34
       },
       "firstsCount": 8,
@@ -188,11 +209,14 @@
       "d1MedalCount": 1890,
       "journalCounts": {
         "2015-09-15": 0,
+        "2017-07-24": 7,
         "2017-09-06": 0,
         "2018-09-14": 0,
         "2020-11-10": 0,
         "2024-04-23": 0
-      }
+      },
+      "playedWithPartnerCount": 0,
+      "playedWithTop10": []
     },
     {
       "key": "d1-xbox-splashbear",
@@ -279,11 +303,14 @@
       "d1MedalCount": 15100,
       "journalCounts": {
         "2015-09-15": 27,
+        "2017-07-24": 9,
         "2017-09-06": 14,
         "2018-09-14": 10,
         "2020-11-10": 2,
         "2024-04-23": 14
-      }
+      },
+      "playedWithPartnerCount": 0,
+      "playedWithTop10": []
     },
     {
       "key": "d2-psn-splashbear",
@@ -377,11 +404,55 @@
       "d1MedalCount": 0,
       "journalCounts": {
         "2015-09-15": 0,
+        "2017-07-24": 32,
         "2017-09-06": 54,
         "2018-09-14": 59,
         "2020-11-10": 37,
         "2024-04-23": 43
-      }
+      },
+      "playedWithPartnerCount": 500,
+      "playedWithTop10": [
+        {
+          "displayName": "BigCush75",
+          "activitiesTogether": 1814
+        },
+        {
+          "displayName": "TheYevinn",
+          "activitiesTogether": 1668
+        },
+        {
+          "displayName": "KaiserHughes",
+          "activitiesTogether": 1555
+        },
+        {
+          "displayName": "Aramis L",
+          "activitiesTogether": 1025
+        },
+        {
+          "displayName": "Tons of Fun Sr",
+          "activitiesTogether": 843
+        },
+        {
+          "displayName": "hollz333",
+          "activitiesTogether": 745
+        },
+        {
+          "displayName": "prancngsissy_",
+          "activitiesTogether": 617
+        },
+        {
+          "displayName": "Rocaveda",
+          "activitiesTogether": 581
+        },
+        {
+          "displayName": "hugie18",
+          "activitiesTogether": 581
+        },
+        {
+          "displayName": "Lunaef8752",
+          "activitiesTogether": 561
+        }
+      ]
     },
     {
       "key": "d2-steam-splashbear",
@@ -457,11 +528,55 @@
       "d1MedalCount": 0,
       "journalCounts": {
         "2015-09-15": 0,
+        "2017-07-24": 0,
         "2017-09-06": 1,
         "2018-09-14": 1,
         "2020-11-10": 19,
         "2024-04-23": 0
-      }
+      },
+      "playedWithPartnerCount": 500,
+      "playedWithTop10": [
+        {
+          "displayName": "Spidey",
+          "activitiesTogether": 48
+        },
+        {
+          "displayName": "Storminwerfer",
+          "activitiesTogether": 44
+        },
+        {
+          "displayName": "Stevo",
+          "activitiesTogether": 21
+        },
+        {
+          "displayName": "Archbrave",
+          "activitiesTogether": 20
+        },
+        {
+          "displayName": "Orrin Jelo",
+          "activitiesTogether": 20
+        },
+        {
+          "displayName": "Hanz",
+          "activitiesTogether": 19
+        },
+        {
+          "displayName": "Calcifer",
+          "activitiesTogether": 16
+        },
+        {
+          "displayName": "Evil",
+          "activitiesTogether": 16
+        },
+        {
+          "displayName": "Loquito Dos",
+          "activitiesTogether": 12
+        },
+        {
+          "displayName": "High Aldwyn",
+          "activitiesTogether": 12
+        }
+      ]
     },
     {
       "key": "d2-xbox-splashbear",
@@ -538,11 +653,55 @@
       "d1MedalCount": 0,
       "journalCounts": {
         "2015-09-15": 0,
+        "2017-07-24": 0,
         "2017-09-06": 6,
         "2018-09-14": 0,
         "2020-11-10": 7,
         "2024-04-23": 0
-      }
+      },
+      "playedWithPartnerCount": 500,
+      "playedWithTop10": [
+        {
+          "displayName": "Physco Squire",
+          "activitiesTogether": 175
+        },
+        {
+          "displayName": "Do Work Son 3",
+          "activitiesTogether": 44
+        },
+        {
+          "displayName": "radar3301enigma",
+          "activitiesTogether": 28
+        },
+        {
+          "displayName": "DukeSmellyphant",
+          "activitiesTogether": 27
+        },
+        {
+          "displayName": "Lunaef8752",
+          "activitiesTogether": 23
+        },
+        {
+          "displayName": "KaiserHughes",
+          "activitiesTogether": 23
+        },
+        {
+          "displayName": "AgentMikeyG",
+          "activitiesTogether": 20
+        },
+        {
+          "displayName": "Chf Smakkaho",
+          "activitiesTogether": 18
+        },
+        {
+          "displayName": "jord0r",
+          "activitiesTogether": 16
+        },
+        {
+          "displayName": "BrianFlyinLion",
+          "activitiesTogether": 16
+        }
+      ]
     }
   ],
   "aggregate": {
@@ -573,7 +732,7 @@
     "firsts": true,
     "breakdown": true,
     "titles": true,
-    "playedWith": false,
+    "playedWith": true,
     "tyra": true
   }
 }

@@ -43,6 +43,8 @@ function sample(overrides: Partial<AccuracySnapshot> = {}): AccuracySnapshot {
         breakdownTotalCount: 50,
         d1MedalCount: 0,
         journalCounts,
+        playedWithPartnerCount: 5,
+        playedWithTop10: [{ displayName: 'Partner', activitiesTogether: 10 }],
       },
     ],
     aggregate: {
@@ -69,9 +71,16 @@ describe('accuracy-snapshot', () => {
     expect(ACCURACY_FIXTURE_ACCOUNTS.length).toBe(6);
   });
 
-  it('documents knownWrong debt for time fallback and D1 Xbox dupes', () => {
+  it('documents knownWrong debt for time fallback and IDB/breakdown dupes', () => {
     expect(ACCURACY_DEFAULT_KNOWN_WRONG.some((k) => k.path.includes('timeInActivities'))).toBe(true);
     expect(ACCURACY_DEFAULT_KNOWN_WRONG.some((k) => k.expected === 5108)).toBe(true);
+    expect(ACCURACY_DEFAULT_KNOWN_WRONG.some((k) => k.path.includes('d2-psn-splashbear'))).toBe(true);
+    expect(ACCURACY_DEFAULT_KNOWN_WRONG.some((k) => k.path.includes('d1-psn-puddlecubs'))).toBe(true);
+    expect(ACCURACY_DEFAULT_KNOWN_WRONG.some((k) => k.path.includes('d1-psn-splashbear'))).toBe(true);
+  });
+
+  it('includes a dense D1 PSN Splashbear journal date', () => {
+    expect(ACCURACY_JOURNAL_DATES).toContain('2017-07-24');
   });
 
   it('canonical form ignores informational load time', () => {
