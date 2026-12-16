@@ -27,6 +27,10 @@ export function installRegressionProbe(c: any): void {
     awaitTitles: () => c.ensureTitlesForRegression(),
     getAccuracySnapshot: (meta) => c.getAccuracySnapshot(meta),
     prepareAccuracySnapshot: () => c.prepareAccuracySnapshot(),
+    /** True when every selected fixture account has IDB time-in-activities loaded. */
+    timeInActivitiesAllLoaded: () => timeInActivitiesAllLoaded(c),
+    awaitTimeInActivitiesLoaded: (timeoutMs?: number) =>
+      awaitTimeInActivitiesLoaded(c, timeoutMs),
     /** Playwright helpers — thin facade over the live host (no secrets). */
     host: () => ({
       get activeTab() {
@@ -160,6 +164,68 @@ function fixtureKeyForPlayer(p: {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+/** Per-account IDB time-in-activities loaded flags for the Splashbear fixture set. */
+export function timeInActivitiesLoadedByFixtureKey(c: any): Record<string, boolean> {
+  const platByKey = new Map<string, any>();
+  for (const row of c.perPlatformStats || []) {
+    if (row?.accountKey) platByKey.set(String(row.accountKey), row);
+  }
+  const out: Record<string, boolean> = {};
+  for (const acct of ACCURACY_FIXTURE_ACCOUNTS) {
+    const player = (c.selectedPlayers || []).find(
+      (p: any) =>
+        (p.game === 'D1' ? 'D1' : 'D2') === acct.game &&
+        String(p.membershipId) === acct.membershipId &&
+        Number(p.membershipType) === acct.membershipType
+    );
+    const plat = player
+      ? platByKey.get(canonicalAccountKey(player)) ||
+        platByKey.get(c.getPlayerKey?.(player)) ||
+        null
+      : null;
+    out[acct.key] = plat?.timeInActivitiesLoaded === true;
+  }
+  return out;
+}
+
+export function timeInActivitiesAllLoaded(c: any): boolean {
+  const flags = timeInActivitiesLoadedByFixtureKey(c);
+  return ACCURACY_FIXTURE_ACCOUNTS.every((a) => flags[a.key] === true);
+}
+
+/**
+ * Recompute account stats and wait until every fixture account has
+ * timeInActivitiesLoaded === true. Throws with the pending keys on timeout.
+ */
+export async function awaitTimeInActivitiesLoaded(
+  c: any,
+  timeoutMs = 180_000
+): Promise<void> {
+  const start = Date.now();
+  let lastFlags: Record<string, boolean> = {};
+  while (Date.now() - start < timeoutMs) {
+    try {
+      // Direct IDB recompute (not statsDebounce$ — that path is debounced + exhaustMap).
+      if (typeof c.calculateAccountStats === 'function') {
+        await c.calculateAccountStats();
+      }
+    } catch {
+      /* ignore — poll again */
+    }
+    lastFlags = timeInActivitiesLoadedByFixtureKey(c);
+    if (ACCURACY_FIXTURE_ACCOUNTS.every((a) => lastFlags[a.key] === true)) {
+      return;
+    }
+    await sleep(500);
+  }
+  const pending = ACCURACY_FIXTURE_ACCOUNTS.filter((a) => lastFlags[a.key] !== true).map(
+    (a) => a.key
+  );
+  throw new Error(
+    `[accuracy] timeInActivitiesLoaded timeout after ${timeoutMs}ms — still not loaded: ${pending.join(', ') || '(unknown)'} flags=${JSON.stringify(lastFlags)}`
+  );
 }
 
 function resolveD1MedalsService(c: any): AccomplishmentsD1Service | null {
@@ -462,6 +528,9 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
     }
   }
 
+  // Do not capture until every account's IDB time-in-activities is loaded.
+  await awaitTimeInActivitiesLoaded(c, 180_000);
+
   return {
     journalByAccount,
     tabsNonEmpty,
@@ -527,7 +596,7 @@ export function getAccuracySnapshot(
       cardTotalTimeSeconds: Math.round(Number(plat?.totalTime) || 0),
       timeInActivitiesSeconds: Math.round(Number(plat?.timeInActivitiesSeconds) || 0),
       timeInActivitiesAtLeast: !!plat?.timeInActivitiesAtLeast,
-      timeInActivitiesLoaded: plat?.timeInActivitiesLoaded !== false,
+      timeInActivitiesLoaded: plat?.timeInActivitiesLoaded === true,
       totalSeals: Number(plat?.totalSeals) || 0,
       activityTypeCounts: { ...(meta.typeCountsByAccount?.[key] || {}) },
       firstsCount: firstsList.length,

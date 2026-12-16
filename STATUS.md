@@ -5,10 +5,12 @@
 
 ## Progress (2026-12-16) — Step 2 Fix 4 D1 medals current characters only (review only, no merge)
 
-### Website (branch `fix/d1-medals-current-chars`)
+### Website (branch `fix/d1-medals-current-chars`, [PR #192](https://github.com/Splashbear/Destiny-Chronicle/pull/192))
 - D1 medal collector no longer reads `mergedDeletedCharacters`; counts **current characters only** (`deleted !== true`), max-within-char then sum-across-chars (`collectD1MedalCounts`).
 - Pre-change deleted-character medal contribution (Bungie Stats/Account, same filter as `totalEarned`): **d1-xbox-splashbear 425** (3 deleted chars), **d1-psn-splashbear 0**, **d1-psn-puddlecubs 70**.
-- Splashbear snapshot: only those two `d1MedalCount` drops (15100→14675, 8723→8653); D2 and every other gated field unchanged (one flaky timeInActivities miss on first probe, clean on re-run).
+- Splashbear snapshot: only those two `d1MedalCount` drops (15100→14675, 8723→8653); D2 and every other gated field unchanged on clean re-run.
+- Flaky first probe (pre-wait): **d2-psn-splashbear** `timeInActivitiesSeconds` **18122678** (baseline 18147287); aggregate **30413462** (baseline 30438071).
+- Accuracy probe now waits until every account’s `timeInActivitiesLoaded === true` (recompute via `calculateAccountStats`, 180s loud timeout) before capture; snapshot flag is strict `=== true`.
 - Unit: one current + one deleted character → only current medals count.
 - **Do not merge** until Travis reviews.
 
