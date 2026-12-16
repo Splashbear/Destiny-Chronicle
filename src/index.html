@@ -15,27 +15,30 @@
   <link rel="canonical" href="https://destinychronicle.com/">
   <meta name="google-site-verification" content="LDQrVMq6LWZRv2BkzldGcslTB7UD6cHp3DKNVWNQumA" />
   
-  <!-- Google Analytics — page_location is origin+path only (no query/hash; membership/character IDs scrubbed). Keep in sync with src/app/utils/ga-page-location.ts -->
+  <!-- GA page scrub (route templates + outbound collect rewrite). Keep in sync with ga-page-location.ts. Must run before gtag. -->
+  <script src="assets/ga-page-scrub.js"></script>
+  <!-- Sole gtag('config') in the app. send_page_view false — SPA page_views are manual on NavigationEnd. Also turn OFF GA admin Enhanced measurement → "Page changes based on browser history events". -->
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-C9CRM83JS2"></script>
   <script>
     window.dataLayer = window.dataLayer || [];
     function gtag(){dataLayer.push(arguments);}
     gtag('js', new Date());
     (function () {
-      function scrubIds(s) {
-        return String(s || '')
-          .replace(/4611686018\d+/g, ':membershipId')
-          .replace(/2305843009\d+/g, ':characterId');
-      }
-      var u = new URL(location.href);
-      var path = scrubIds(u.pathname || '/');
-      var pageLocation = u.origin + path;
-      var pageTitle = scrubIds(document.title || '');
+      var fields = (window.__dcGaResolvePageFields && window.__dcGaResolvePageFields(location.href)) || {
+        page_location: location.origin + '/',
+        page_path: '/',
+        page_title: 'Home'
+      };
+      gtag('set', {
+        page_location: fields.page_location,
+        page_path: fields.page_path,
+        page_title: fields.page_title
+      });
       gtag('config', 'G-C9CRM83JS2', {
-        send_page_view: true,
-        page_location: pageLocation,
-        page_path: path,
-        page_title: pageTitle
+        send_page_view: false,
+        page_location: fields.page_location,
+        page_path: fields.page_path,
+        page_title: fields.page_title
       });
     })();
   </script>

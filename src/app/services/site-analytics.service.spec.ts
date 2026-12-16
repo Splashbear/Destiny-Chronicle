@@ -1,5 +1,5 @@
 import { SiteAnalyticsService, FORBIDDEN_ANALYTICS_KEYS, ALLOWED_ANALYTICS_KEYS } from './site-analytics.service';
-import { sanitizeGaPageLocation, sanitizeGaPagePath } from '../utils/ga-page-location';
+import { resolveGaPageFields } from '../utils/ga-page-location';
 
 describe('SiteAnalyticsService', () => {
   let gtagCalls: unknown[][];
@@ -24,10 +24,13 @@ describe('SiteAnalyticsService', () => {
   }
 
   function expectSanitizedPageFields(params: Record<string, unknown> | undefined): void {
-    expect(params?.['page_location']).toBe(sanitizeGaPageLocation(window.location.href));
-    expect(params?.['page_path']).toBe(sanitizeGaPagePath(window.location.href));
+    const expected = resolveGaPageFields(window.location.href);
+    expect(params?.['page_location']).toBe(expected.page_location);
+    expect(params?.['page_path']).toBe(expected.page_path);
+    expect(params?.['page_title']).toBe(expected.page_title);
     expect(String(params?.['page_location'] || '')).not.toContain('?');
     expect(String(params?.['page_location'] || '')).not.toContain('#');
+    expect(String(params?.['page_location'] || '')).not.toMatch(/\d{10,}/);
   }
 
   it('bucketLoadMs uses coarse buckets', () => {
@@ -118,25 +121,40 @@ describe('SiteAnalyticsService', () => {
     expectSanitizedPageFields(ev?.params);
   });
 
-  it('event always sends sanitized page_location even when caller passes a dirty URL', () => {
+  it('sendPageView uses route templates and gtag set before page_view', () => {
     const svc = new SiteAnalyticsService();
     const dirty =
       'https://destinychronicle.com/date/2017-07-24/players/4611686018429785995?players=1#x';
+    svc.sendPageView(dirty);
+    const setCall = gtagCalls.find((c) => c[0] === 'set');
+    const pv = lastEvent();
+    expect(setCall?.[1]).toEqual({
+      page_location: 'https://destinychronicle.com/date/:date/players/:membershipId',
+      page_path: '/date/:date/players/:membershipId',
+      page_title: 'Date players',
+    });
+    expect(pv?.name).toBe('page_view');
+    expect(pv?.params).toEqual({
+      page_location: 'https://destinychronicle.com/date/:date/players/:membershipId',
+      page_path: '/date/:date/players/:membershipId',
+      page_title: 'Date players',
+    });
+    expect(JSON.stringify(pv?.params)).not.toMatch(/\d{10,}/);
+  });
+
+  it('ignores caller-supplied dirty page_* on custom events (uses current route template)', () => {
+    const svc = new SiteAnalyticsService();
     svc.event('feature_view', {
       feature: 'heatmap',
-      page_location: dirty,
-      page_path: '/players/4611686018429785995?x=1',
-      page_title: 'Mid 4611686018429785995'
+      page_location:
+        'https://destinychronicle.com/date/2017-07-24/players/4611686018429785995?players=1#x',
+      page_title: 'Splashbear puddlecubs 4611686018429785995',
     });
     const ev = lastEvent();
-    expect(ev?.name).toBe('feature_view');
-    expect(ev?.params['page_location']).toBe(
-      'https://destinychronicle.com/date/2017-07-24/players/:membershipId'
-    );
-    expect(ev?.params['page_path']).toBe('/players/:membershipId');
-    expect(ev?.params['page_title']).toBe('Mid :membershipId');
-    expect(String(ev?.params['page_location'])).not.toContain('4611686018429785995');
-    expect(String(ev?.params['page_location'])).not.toContain('?');
+    const expected = resolveGaPageFields(window.location.href);
+    expect(ev?.params['page_location']).toBe(expected.page_location);
+    expect(ev?.params['page_title']).toBe(expected.page_title);
+    expect(String(ev?.params['page_title']).toLowerCase()).not.toContain('splashbear');
   });
 
   it('trackLookupError allowlists error_type and rejects free-text with identifiers', () => {

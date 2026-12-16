@@ -1,56 +1,54 @@
 /**
- * Sanitize URLs/titles before they reach Google Analytics.
- * page_location = origin + path only (no query, no hash);
- * membership / character ID path pieces become placeholders.
+ * GA page fields for Destiny Chronicle.
+ *
+ * page_path / page_location use the matched Angular route *template*
+ * (never live membership/character IDs or query/hash). page_title is a
+ * fixed per-route label — never document.title.
  */
 
-/** Bungie destinyMembershipId (e.g. 4611686018429785995). */
-const MEMBERSHIP_ID_RE = /4611686018\d+/g;
-/** Bungie characterId (e.g. 2305843009217889830). */
-const CHARACTER_ID_RE = /2305843009\d+/g;
+export type GaPageFields = {
+  page_location: string;
+  page_path: string;
+  page_title: string;
+};
 
-const MEMBERSHIP_PLACEHOLDER = ':membershipId';
-const CHARACTER_PLACEHOLDER = ':characterId';
+/** Known app routes → GA template path + fixed title (order: most specific first). */
+export const GA_ROUTE_TEMPLATES: ReadonlyArray<{
+  match: RegExp;
+  page_path: string;
+  page_title: string;
+}> = [
+  {
+    match: /^\/date\/[^/]+\/players\/[^/]+\/?$/i,
+    page_path: '/date/:date/players/:membershipId',
+    page_title: 'Date players',
+  },
+  {
+    match: /^\/date\/[^/]+\/?$/i,
+    page_path: '/date/:date',
+    page_title: 'Date',
+  },
+  {
+    match: /^\/destiny-2-activity-history\/?$/i,
+    page_path: '/destiny-2-activity-history',
+    page_title: 'Destiny 2 activity history',
+  },
+  {
+    match: /^\/share\/?$/i,
+    page_path: '/share',
+    page_title: 'Share',
+  },
+  {
+    match: /^\/?$/i,
+    page_path: '/',
+    page_title: 'Home',
+  },
+];
 
-/** Replace membership / character ID substrings in a path or title string. */
-export function scrubGaIdTokens(raw: string): string {
-  return String(raw || '')
-    .replace(MEMBERSHIP_ID_RE, MEMBERSHIP_PLACEHOLDER)
-    .replace(CHARACTER_ID_RE, CHARACTER_PLACEHOLDER);
-}
+const OTHER_PATH = '/other';
+const OTHER_TITLE = 'Other';
 
-/**
- * Sanitize a full URL (or path) for GA page_location / page_path.
- * - Drops query string and hash
- * - Replaces membership / character ID tokens with placeholders
- * - Returns origin + path for absolute URLs; path-only when no origin
- */
-export function sanitizeGaPageLocation(input: string): string {
-  const raw = String(input || '').trim();
-  if (!raw) return '';
-
-  try {
-    const hasOrigin = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw);
-    const base =
-      typeof location !== 'undefined' && location?.origin
-        ? location.origin
-        : 'https://destinychronicle.com';
-    const u = hasOrigin ? new URL(raw) : new URL(raw, base);
-    const path = scrubGaIdTokens(u.pathname || '/');
-    if (hasOrigin) {
-      return `${u.origin}${path}`;
-    }
-    // Relative input → path only (callers that want origin should pass absolute).
-    return path.startsWith('/') ? path : `/${path}`;
-  } catch {
-    // Best-effort: strip ?/# then scrub IDs.
-    const noQueryHash = raw.split(/[?#]/, 1)[0] || '';
-    return scrubGaIdTokens(noQueryHash);
-  }
-}
-
-/** Path-only form of a URL (no origin, no query, no hash). */
-export function sanitizeGaPagePath(input: string): string {
+function pathnameFromInput(input: string): string {
   const raw = String(input || '').trim();
   if (!raw) return '/';
   try {
@@ -59,39 +57,76 @@ export function sanitizeGaPagePath(input: string): string {
       typeof location !== 'undefined' && location?.origin
         ? location.origin
         : 'https://destinychronicle.com';
-    const u = hasOrigin ? new URL(raw) : new URL(raw, base);
-    const path = scrubGaIdTokens(u.pathname || '/');
-    return path.startsWith('/') ? path : `/${path}`;
+    const u = hasOrigin ? new URL(raw) : new URL(raw.startsWith('/') ? raw : `/${raw}`, base);
+    let path = u.pathname || '/';
+    if (path.length > 1 && path.endsWith('/')) path = path.slice(0, -1);
+    return path || '/';
   } catch {
-    const noQueryHash = raw.split(/[?#]/, 1)[0] || '/';
-    const scrubbed = scrubGaIdTokens(noQueryHash);
-    return scrubbed.startsWith('/') ? scrubbed : `/${scrubbed}`;
+    const noQueryHash = (raw.split(/[?#]/, 1)[0] || '/').trim() || '/';
+    return noQueryHash.startsWith('/') ? noQueryHash : `/${noQueryHash}`;
   }
 }
 
-/** Scrub IDs from a document title (names are a separate allowlist concern). */
-export function sanitizeGaPageTitle(title: string): string {
-  return scrubGaIdTokens(String(title || ''));
+function originFromInput(input: string): string {
+  const raw = String(input || '').trim();
+  try {
+    const hasOrigin = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw);
+    if (hasOrigin) return new URL(raw).origin;
+  } catch {
+    /* fall through */
+  }
+  if (typeof location !== 'undefined' && location?.origin) return location.origin;
+  return 'https://destinychronicle.com';
 }
 
-/**
- * Current browser location → sanitized GA page fields.
- * Safe when `window` / `document` are missing (returns empty strings).
- */
-export function currentSanitizedGaPageFields(): {
-  page_location: string;
+/** Match a URL or path to the Angular route template used for GA. */
+export function resolveGaRouteTemplate(input: string): {
   page_path: string;
   page_title: string;
 } {
-  if (typeof window === 'undefined' || !window.location) {
-    return { page_location: '', page_path: '/', page_title: '' };
+  const pathname = pathnameFromInput(input);
+  for (const row of GA_ROUTE_TEMPLATES) {
+    if (row.match.test(pathname)) {
+      return { page_path: row.page_path, page_title: row.page_title };
+    }
   }
-  const href = window.location.href;
-  const title =
-    typeof document !== 'undefined' && document.title ? document.title : '';
+  return { page_path: OTHER_PATH, page_title: OTHER_TITLE };
+}
+
+/**
+ * Full sanitized page fields for GA.
+ * page_location = origin + route template path (no query/hash, no live IDs).
+ */
+export function resolveGaPageFields(input: string): GaPageFields {
+  const { page_path, page_title } = resolveGaRouteTemplate(input);
+  const origin = originFromInput(input);
   return {
-    page_location: sanitizeGaPageLocation(href),
-    page_path: sanitizeGaPagePath(href),
-    page_title: sanitizeGaPageTitle(title),
+    page_location: `${origin}${page_path}`,
+    page_path,
+    page_title,
   };
+}
+
+/** @deprecated Prefer resolveGaPageFields — kept as aliases for older call sites/tests. */
+export function sanitizeGaPageLocation(input: string): string {
+  return resolveGaPageFields(input).page_location;
+}
+
+export function sanitizeGaPagePath(input: string): string {
+  return resolveGaPageFields(input).page_path;
+}
+
+/** Fixed route title only — ignores document.title / free-text input. */
+export function sanitizeGaPageTitle(_title?: string, urlForRoute?: string): string {
+  const href =
+    urlForRoute ||
+    (typeof window !== 'undefined' && window.location ? window.location.href : '/');
+  return resolveGaPageFields(href).page_title;
+}
+
+export function currentSanitizedGaPageFields(): GaPageFields {
+  if (typeof window === 'undefined' || !window.location) {
+    return { page_location: '', page_path: OTHER_PATH, page_title: OTHER_TITLE };
+  }
+  return resolveGaPageFields(window.location.href);
 }

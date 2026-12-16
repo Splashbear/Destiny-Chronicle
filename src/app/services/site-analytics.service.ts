@@ -1,10 +1,11 @@
-import { Injectable } from '@angular/core';
+import { Injectable, Optional } from '@angular/core';
+import { NavigationEnd, Router } from '@angular/router';
+import { filter } from 'rxjs/operators';
 import { environment } from '../../environments/environment';
 import {
   currentSanitizedGaPageFields,
-  sanitizeGaPageLocation,
-  sanitizeGaPagePath,
-  sanitizeGaPageTitle,
+  resolveGaPageFields,
+  type GaPageFields,
 } from '../utils/ga-page-location';
 
 /** Coarse game label for account_lookup (never per-account identifiers). */
@@ -79,61 +80,83 @@ declare global {
 }
 
 /**
- * Injects and initializes Google Analytics (GA4) and Cloudflare Web Analytics,
- * and sends privacy-preserving custom events (no membership IDs, names, or
- * other account identifiers). See docs/analytics-setup.md.
+ * Privacy-preserving GA4 + Cloudflare analytics.
+ *
+ * Sole `gtag('config')` lives in `index.html` (send_page_view: false).
+ * This service never calls `gtag('config')` — it only:
+ * - sends manual `page_view` on Router NavigationEnd (after gtag('set', …))
+ * - sends allowlisted custom events with the same route-template page fields
+ *
+ * See docs/analytics-setup.md and STATUS.md (enhanced-measurement history toggle).
  */
 @Injectable({
   providedIn: 'root'
 })
 export class SiteAnalyticsService {
   private initialized = false;
+  private spaWired = false;
 
-  constructor() {
+  constructor(@Optional() private readonly router: Router | null = null) {
     this.init();
   }
 
   private init(): void {
     if (this.initialized) return;
-    if (!environment.production) return;
-
-    const config = (environment as { analytics?: { googleMeasurementId?: string; cloudflareToken?: string } }).analytics;
-    if (!config) return;
-
-    const gaId = config.googleMeasurementId?.trim();
-    const cfToken = config.cloudflareToken?.trim();
-
-    if (gaId && gaId.startsWith('G-')) {
-      this.loadGoogleAnalytics(gaId);
-    }
-    if (cfToken) {
-      this.loadCloudflareAnalytics(cfToken);
-    }
-
     this.initialized = true;
+
+    // Cloudflare only in production. GA bootstrap is index.html only.
+    if (environment.production) {
+      const config = (
+        environment as { analytics?: { cloudflareToken?: string } }
+      ).analytics;
+      const cfToken = config?.cloudflareToken?.trim();
+      if (cfToken) this.loadCloudflareAnalytics(cfToken);
+    }
+
+    this.wireSpaPageViews();
   }
 
-  private loadGoogleAnalytics(measurementId: string): void {
-    const script1 = document.createElement('script');
-    script1.async = true;
-    script1.src = `https://www.googletagmanager.com/gtag/js?id=${measurementId}`;
-    document.head.appendChild(script1);
-
-    const page = currentSanitizedGaPageFields();
-    const script2 = document.createElement('script');
-    // page_location / page_path / page_title: origin+path only, IDs scrubbed (see ga-page-location.ts).
-    script2.textContent = `
-      window.dataLayer = window.dataLayer || [];
-      function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
-      gtag('config', '${measurementId}', {
-        send_page_view: true,
-        page_location: ${JSON.stringify(page.page_location)},
-        page_path: ${JSON.stringify(page.page_path)},
-        page_title: ${JSON.stringify(page.page_title)}
+  /**
+   * Manual SPA page_views. Enhanced-measurement "browser history" PVs must stay
+   * off in GA admin — they use the raw URL and bypass our templates.
+   */
+  private wireSpaPageViews(): void {
+    if (this.spaWired) return;
+    if (!this.router) return;
+    this.spaWired = true;
+    this.router.events
+      .pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd))
+      .subscribe(() => {
+        this.sendPageView();
       });
-    `;
-    document.head.appendChild(script2);
+  }
+
+  /** gtag('set', page fields) then event page_view — never document.title / live IDs. */
+  sendPageView(href?: string): void {
+    const page = href
+      ? resolveGaPageFields(href)
+      : currentSanitizedGaPageFields();
+    this.pushPageFields(page, true);
+  }
+
+  private pushPageFields(page: GaPageFields, sendPageView: boolean): void {
+    try {
+      if (typeof window === 'undefined' || typeof window.gtag !== 'function') return;
+      window.gtag('set', {
+        page_location: page.page_location,
+        page_path: page.page_path,
+        page_title: page.page_title,
+      });
+      if (sendPageView) {
+        window.gtag('event', 'page_view', {
+          page_location: page.page_location,
+          page_path: page.page_path,
+          page_title: page.page_title,
+        });
+      }
+    } catch {
+      // Never let analytics break the app
+    }
   }
 
   private loadCloudflareAnalytics(token: string): void {
@@ -159,7 +182,9 @@ export class SiteAnalyticsService {
    * Strip forbidden keys and keep only the allowlist. Safe to call from tests.
    * Values are coerced to string | number | boolean; objects/arrays are dropped.
    */
-  static sanitizeParams(params: Record<string, unknown> | null | undefined): Record<string, string | number | boolean> {
+  static sanitizeParams(
+    params: Record<string, unknown> | null | undefined
+  ): Record<string, string | number | boolean> {
     const out: Record<string, string | number | boolean> = {};
     if (!params) return out;
 
@@ -174,9 +199,10 @@ export class SiteAnalyticsService {
       if (value == null) continue;
       const t = typeof value;
       if (t === 'string' || t === 'number' || t === 'boolean') {
-        // Canonicalize to allowlist spelling
         const canonical =
-          (ALLOWED_ANALYTICS_KEYS as readonly string[]).find(a => a === key || a === keyLower) ?? keyLower;
+          (ALLOWED_ANALYTICS_KEYS as readonly string[]).find(
+            (a) => a === key || a === keyLower
+          ) ?? keyLower;
         out[canonical] = value as string | number | boolean;
       }
     }
@@ -184,30 +210,17 @@ export class SiteAnalyticsService {
   }
 
   /**
-   * Attach sanitized page_location / page_path / page_title to every event.
-   * Callers never need to pass these; if they do, values are re-scrubbed.
+   * Attach route-template page_location / page_path / page_title to every event.
+   * Caller-supplied page_* values are ignored (always re-resolved from URL/route).
    */
   static withSanitizedPageFields(
     params?: Record<string, unknown> | null
   ): Record<string, string | number | boolean> {
     const page = currentSanitizedGaPageFields();
     const safe = SiteAnalyticsService.sanitizeParams(params);
-    // page_* are not on the custom-event allowlist — set after sanitizeParams.
-    const loc =
-      typeof params?.['page_location'] === 'string'
-        ? sanitizeGaPageLocation(params['page_location'])
-        : page.page_location;
-    const path =
-      typeof params?.['page_path'] === 'string'
-        ? sanitizeGaPagePath(params['page_path'])
-        : page.page_path;
-    const title =
-      typeof params?.['page_title'] === 'string'
-        ? sanitizeGaPageTitle(params['page_title'])
-        : page.page_title;
-    if (loc) safe['page_location'] = loc;
-    if (path) safe['page_path'] = path;
-    if (title) safe['page_title'] = title;
+    if (page.page_location) safe['page_location'] = page.page_location;
+    if (page.page_path) safe['page_path'] = page.page_path;
+    if (page.page_title) safe['page_title'] = page.page_title;
     return safe;
   }
 
@@ -217,6 +230,12 @@ export class SiteAnalyticsService {
     const safe = SiteAnalyticsService.withSanitizedPageFields(params);
     try {
       if (typeof window !== 'undefined' && typeof window.gtag === 'function') {
+        // Keep gtag's notion of "current page" aligned before custom events.
+        window.gtag('set', {
+          page_location: safe['page_location'],
+          page_path: safe['page_path'],
+          page_title: safe['page_title'],
+        });
         window.gtag('event', name.trim(), safe);
       }
     } catch {

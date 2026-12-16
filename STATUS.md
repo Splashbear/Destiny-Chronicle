@@ -5,16 +5,14 @@
 
 ## Progress (2026-12-16) — Step 2 Fix 5 GA page_location path only (review only, no merge)
 
-### Website (branch `fix/ga-page-location-path`)
-- Every GA `page_view` / custom event sends `page_location` = origin + path only (no query/hash); membership (`4611686018…`) / character (`2305843009…`) ID tokens → `:membershipId` / `:characterId`. Same for `page_path` / `page_title`.
-- Shared helper: `src/app/utils/ga-page-location.ts`. Wired in `SiteAnalyticsService.event` / `gtag('config')` and `index.html` config bootstrap.
-- **GA call sites (all through sanitizer):**
-  1. `index.html` — `gtag('config')` page_view (inline scrub, same rules)
-  2. `SiteAnalyticsService.loadGoogleAnalytics` — `gtag('config')`
-  3. `SiteAnalyticsService.event` — sole custom-event path (`withSanitizedPageFields`)
-  4. Callers → service only: `trackAccountLookup` / `trackLookupError` (player-search UI + host adapter), `trackFeatureView` (tab-change, played-with, seal-poster), `event('scroll_depth'|'first_card_visible')` (scroll-depth-beacon)
-- No other `gtag(` / `dataLayer` writers under `src/`.
-- Splashbear gated accuracy: **MATCH** (no diffs).
+### Website (branch `fix/ga-page-location-path`, [PR #193](https://github.com/Splashbear/Destiny-Chronicle/pull/193))
+- **Sole `gtag('config')`:** `src/index.html` only (`send_page_view: false`). `SiteAnalyticsService` no longer calls `config` / injects gtag.js (previously both could run in production).
+- SPA: on Router `NavigationEnd`, `gtag('set', {page_location,page_path,page_title})` then `event('page_view', …)`.
+- page fields = matched Angular **route template** (e.g. `/date/:date/players/:membershipId`); unmatched → `/other`. `page_title` = fixed label per route — **never** `document.title`.
+- Outbound collect scrub: `assets/ga-page-scrub.js` rewrites `dl`/`dp`/`dt` on google-analytics collect (covers Enhanced Measurement history PVs until admin toggle is off).
+- **GA admin:** still turn OFF Enhanced measurement → “Page changes based on browser history events” (raw URL client-side; scrubber is belt-and-suspenders).
+- Verify (`e2e/ga-page-location-verify.spec.ts`): 6-account lookup + 3+ in-app navigations; **9 collect hits**, no `dl`/`dp`/`dt` with 10+ digit runs or splashbear/puddlecubs.
+- Splashbear gated accuracy: first probe flaked (partial IDB on d2-psn/d2-xbox); **re-run MATCH** (no diffs).
 - **Do not merge** until Travis reviews.
 
 ## Progress (2026-12-16) — Step 2 Fix 4 D1 medals current characters only (merged #192)
