@@ -5,6 +5,9 @@ export interface ActivityPlatformStat {
   accountKey: string;
   platform: string;
   totalTime: number;
+  timeInActivitiesSeconds?: number;
+  timeInActivitiesAtLeast?: boolean;
+  timeInActivitiesLoaded?: boolean;
   totalActivities: number;
   totalSeals: number;
   game: 'D1' | 'D2';

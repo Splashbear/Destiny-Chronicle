@@ -11,6 +11,11 @@ export interface PlatformStats {
   timeInActivitiesSeconds?: number;
   /** True when timeInActivitiesSeconds includes a uint16-capped row. */
   timeInActivitiesAtLeast?: boolean;
+  /**
+   * False when this account has no stored rows for current characters —
+   * UI shows "not loaded", never 0h.
+   */
+  timeInActivitiesLoaded?: boolean;
   totalActivities: number;
   totalSeals: number;
   game: 'D1' | 'D2';

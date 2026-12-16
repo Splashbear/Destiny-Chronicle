@@ -19,6 +19,7 @@
                     [class.on]="ps.selectedAccountKeysForActivities.has(plat.accountKey)"
                     (click)="ps.onAccountSummaryCardToggle(plat.accountKey)">
               {{ plat.displayName || plat.platform }} · {{ plat.platform }} · {{ plat.game }}
+              · {{ activityStore.statsPending() ? '—' : (plat.timeInActivitiesLoaded ? ps.formatSecondsToHoursMinutes(plat.timeInActivitiesSeconds || 0, { atLeast: !!plat.timeInActivitiesAtLeast }) : 'not loaded') }}
             </button>
           </div>
           <p class="text-day-date">Date: <strong>{{ ps.formatSelectedDateLabel() }}</strong>

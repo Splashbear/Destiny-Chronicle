@@ -37,6 +37,7 @@ function sample(overrides: Partial<AccuracySnapshot> = {}): AccuracySnapshot {
         cardTotalTimeSeconds: 3600,
         timeInActivitiesSeconds: 3500,
         timeInActivitiesAtLeast: false,
+        timeInActivitiesLoaded: true,
         totalSeals: 2,
         activityTypeCounts: { raid: 10, strike: 20 },
         firstsCount: 3,

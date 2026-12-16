@@ -38,8 +38,24 @@ export function isStoredSocialActivity(row: any): boolean {
 }
 
 /**
+ * Keep only rows whose characterId is in the account's current character set.
+ * Deleted / transferred characters' history is excluded from Time in activities.
+ */
+export function filterStoredActivitiesByCharacterIds(
+  activities: readonly any[],
+  characterIds: readonly string[]
+): any[] {
+  const allowed = new Set(
+    characterIds.map((id) => String(id)).filter((id) => !!id && id !== 'undefined')
+  );
+  if (allowed.size === 0) return [];
+  return activities.filter((row) => allowed.has(String(row?.characterId ?? '')));
+}
+
+/**
  * Dedupe by instanceId, drop social spaces, sum durations.
- * Pure — callers pass rows already scoped to one membershipId + game.
+ * Pure — callers pass rows already scoped to one membershipId + game
+ * (and usually current characterIds via filterStoredActivitiesByCharacterIds).
  */
 export function sumStoredActivityTime(activities: readonly any[]): StoredActivityTimeSum {
   const unique = dedupeByInstanceId(activities);

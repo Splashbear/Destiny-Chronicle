@@ -14,7 +14,10 @@ import { aggregateGuardianFirstsFromLists } from '../utils/guardian-firsts-dedup
 import { collectPlayerFirstCompletions } from '../utils/collect-guardian-firsts';
 import { ActivityFirstCompletion } from '../models/guardian-firsts.model';
 import { canonicalAccountKey } from '../utils/account-key';
-import { sumStoredActivityTime } from '../utils/sum-stored-activity-time';
+import {
+  filterStoredActivitiesByCharacterIds,
+  sumStoredActivityTime,
+} from '../utils/sum-stored-activity-time';
 import { accountSummaryTimeIssue } from '../utils/account-summary-invariants';
 
 export interface AccountStatsSnapshot {
@@ -105,10 +108,14 @@ export class AccountStatsCalculatorService {
       );
 
       const activityCountByKey = new Map<string, number>();
-      const activityTimeByKey = new Map<string, { seconds: number; atLeast: boolean }>();
+      const activityTimeByKey = new Map<
+        string,
+        { seconds: number; atLeast: boolean; loaded: boolean }
+      >();
       let totalActivities = 0;
       let totalActivityTime = 0;
       let activityTimeAtLeast = false;
+      let anyActivityTimeLoaded = false;
 
       for (const pl of host.getSelectedPlayers()) {
         const game = pl.game as 'D1' | 'D2';
@@ -120,19 +127,31 @@ export class AccountStatsCalculatorService {
         activityCountByKey.set(key, count);
         totalActivities += count;
 
-        // Game-aware IDB read — D1 and D2 never mix. Sum after dedupe + social exclude.
+        const charIds = (host.getCharactersByKey()[host.getPlayerKey(pl)] || [])
+          .map(getCharacterId)
+          .filter((id): id is string => !!id);
+
+        // Game-aware IDB read — D1 and D2 never mix. Current characters only.
         const acts = await this.activityDb.getActivitiesForMembershipAndGame(
           pl.membershipId,
           game
         );
-        const sum = sumStoredActivityTime(acts);
-        activityTimeByKey.set(key, { seconds: sum.seconds, atLeast: sum.atLeast });
-        totalActivityTime += sum.seconds;
-        if (sum.atLeast) activityTimeAtLeast = true;
+        const forChars = filterStoredActivitiesByCharacterIds(acts, charIds);
+        const loaded = forChars.length > 0;
+        const sum = sumStoredActivityTime(forChars);
+        activityTimeByKey.set(key, {
+          seconds: loaded ? sum.seconds : 0,
+          atLeast: loaded ? sum.atLeast : false,
+          loaded,
+        });
+        if (loaded) {
+          anyActivityTimeLoaded = true;
+          totalActivityTime += sum.seconds;
+          if (sum.atLeast) activityTimeAtLeast = true;
+        }
       }
 
-      const totalActivityTimeLoaded = totalActivities > 0;
-      const displayActivityTime = totalActivityTimeLoaded ? totalActivityTime : 0;
+      const displayActivityTime = anyActivityTimeLoaded ? totalActivityTime : 0;
 
       const issue = accountSummaryTimeIssue({
         activityCount: totalActivities,
@@ -169,8 +188,9 @@ export class AccountStatsCalculatorService {
         if (platIssue) {
           console.warn('[AccountSummary]', plat.accountKey, platIssue);
         }
+        // Soft check only — hard gate lives in accuracy e2e / unit tests.
         if (bungieSecs > 0 && actSecs > bungieSecs + 3600) {
-          throw new Error(
+          console.warn(
             `[AccountSummary] ${plat.accountKey}: time in activities (${actSecs}s) > Bungie played (${bungieSecs}s)`
           );
         }
@@ -182,7 +202,7 @@ export class AccountStatsCalculatorService {
         totalTime: displayActivityTime,
         totalActivityTime: displayActivityTime,
         totalActivityTimeAtLeast: activityTimeAtLeast,
-        totalActivityTimeLoaded,
+        totalActivityTimeLoaded: anyActivityTimeLoaded,
         bungieTotalTime,
         totalActivityCount: totalActivities,
         totalSeals,

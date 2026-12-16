@@ -104,7 +104,10 @@ export interface PlatformRollupInput {
   aggregatedTitles: any[] | null | undefined;
   activityCountByKey: Map<string, number>; // canonical account key → count
   /** IndexedDB activity-time sum per canonical account key (optional). */
-  activityTimeByKey?: Map<string, { seconds: number; atLeast: boolean }>;
+  activityTimeByKey?: Map<
+    string,
+    { seconds: number; atLeast: boolean; loaded: boolean }
+  >;
   getPlayerKey: (p: PlayerSearchDisplay) => string;
   getClassName: (classType: number) => string;
 }
@@ -136,13 +139,15 @@ export function rollupPlatformStats(input: PlatformRollupInput): PlatformStats[]
 
     if (!platformStatsMap[key]) {
       const actTime = input.activityTimeByKey?.get(key);
+      const loaded = actTime ? !!actTime.loaded : false;
       platformStatsMap[key] = {
         accountKey: key,
         platform: platformName,
         game: pl.game as 'D1' | 'D2',
         totalTime: 0,
-        timeInActivitiesSeconds: actTime?.seconds ?? 0,
-        timeInActivitiesAtLeast: !!actTime?.atLeast,
+        timeInActivitiesSeconds: loaded ? (actTime?.seconds ?? 0) : 0,
+        timeInActivitiesAtLeast: loaded ? !!actTime?.atLeast : false,
+        timeInActivitiesLoaded: loaded,
         totalActivities: 0,
         totalSeals: 0,
       };

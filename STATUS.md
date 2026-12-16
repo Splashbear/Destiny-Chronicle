@@ -5,11 +5,11 @@
 
 ## Progress (2026-12-15) — Step 2 Fix 2 Time in activities from IDB (review only, no merge)
 
-### Website (branch `fix/time-in-activities-idb`)
-- Account Summary **Time in activities** = IndexedDB durations per `membershipId`+game (dedupe instanceId, exclude social). Never Bungie profile minutes under that label.
-- Empty history → **not loaded**; Bungie total stays its own labeled number. **at least** from Fix 1 when any uint16-capped row is included.
-- Splashbear recapture: aggregate `41834940` → `30438071` (≠ Bungie `41834940`); `timeInActivitiesAtLeast` true (d2-psn only). Counts/medals/seals/PW/journal unchanged. Dropped knownWrong time=profile-minutes entry.
-- Per account (all ≤ Bungie): puddlecubs 2,869,234; d1-psn 710,892; d1-xbox 5,961,420; d2-psn 18,147,287 (at least); d2-steam 1,003,340; d2-xbox 1,745,898.
+### Website (branch `fix/time-in-activities-idb`, [PR #190](https://github.com/Splashbear/Destiny-Chronicle/pull/190))
+- Account Summary **Time in activities** = IndexedDB durations per `membershipId`+game (dedupe instanceId, exclude social, **current characters only**). Never Bungie profile minutes under that label.
+- Empty history → **not loaded** (aggregate + per-account chips); Bungie total stays its own labeled number. **at least** from Fix 1 when any uint16-capped row is included.
+- Soft warn (no throw) if activity time > Bungie + 1h; hard gate stays in accuracy e2e / unit tests.
+- Splashbear: aggregate `30,438,071`; `timeInActivitiesAtLeast` true (d2-psn only). Character filter: **no time change** on any of the 6 accounts. Counts/medals/seals/PW/journal unchanged.
 - **Do not merge** until Travis reviews.
 
 ## Progress (2026-12-15) — Step 2 Fix 1 duration cap (merged #189)

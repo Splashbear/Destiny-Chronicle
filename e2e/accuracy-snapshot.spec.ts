@@ -181,10 +181,12 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
       );
       expect(snap.aggregate.timeInActivitiesAtLeast).toBe(true);
       for (const a of snap.accounts) {
+        expect(a.timeInActivitiesLoaded).toBe(true);
         expect(a.timeInActivitiesSeconds).toBeGreaterThan(0);
+        // Hard gate: activity time must not exceed Bungie played (+1h slack).
         expect(a.timeInActivitiesSeconds).toBeLessThanOrEqual(a.cardTotalTimeSeconds + 3600);
         console.log(
-          `[accuracy] ${a.key}: activities=${a.totalActivities} timeInActs=${a.timeInActivitiesSeconds} bungie=${a.cardTotalTimeSeconds} atLeast=${a.timeInActivitiesAtLeast}`
+          `[accuracy] ${a.key}: activities=${a.totalActivities} timeInActs=${a.timeInActivitiesSeconds} bungie=${a.cardTotalTimeSeconds} atLeast=${a.timeInActivitiesAtLeast} loaded=${a.timeInActivitiesLoaded}`
         );
       }
       const atLeastKeys = snap.accounts

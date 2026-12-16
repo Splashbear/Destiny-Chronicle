@@ -1,15 +1,20 @@
 import { ACTIVITY_DURATION_CAP_SECONDS } from './activity-duration-seconds';
 import { SOCIAL_ACTIVITY_MODE } from './activity-history-filters';
-import { sumStoredActivityTime } from './sum-stored-activity-time';
+import {
+  filterStoredActivitiesByCharacterIds,
+  sumStoredActivityTime,
+} from './sum-stored-activity-time';
 
 function row(opts: {
   instanceId?: string;
+  characterId?: string;
   mode?: number;
   referenceId?: string | number;
   seconds: number;
 }) {
   return {
     instanceId: opts.instanceId,
+    characterId: opts.characterId,
     activityDetails: {
       instanceId: opts.instanceId,
       mode: opts.mode ?? 4,
@@ -58,5 +63,15 @@ describe('sumStoredActivityTime', () => {
     expect(sum.seconds).toBe(ACTIVITY_DURATION_CAP_SECONDS + 10);
     expect(sum.atLeast).toBe(true);
     expect(sum.capped).toBe(true);
+  });
+
+  it('caller filter drops deleted-character rows before summing', () => {
+    const rows = [
+      row({ instanceId: 'live', characterId: 'char-a', seconds: 100 }),
+      row({ instanceId: 'deleted', characterId: 'char-gone', seconds: 9999 }),
+    ];
+    const scoped = filterStoredActivitiesByCharacterIds(rows, ['char-a']);
+    expect(scoped.map((r) => r.instanceId)).toEqual(['live']);
+    expect(sumStoredActivityTime(scoped).seconds).toBe(100);
   });
 });

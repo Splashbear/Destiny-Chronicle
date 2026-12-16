@@ -133,7 +133,8 @@
         "2024-04-23": 0
       },
       "playedWithPartnerCount": 0,
-      "playedWithTop10": []
+      "playedWithTop10": [],
+      "timeInActivitiesLoaded": true
     },
     {
       "key": "d1-psn-splashbear",
@@ -217,7 +218,8 @@
         "2024-04-23": 0
       },
       "playedWithPartnerCount": 0,
-      "playedWithTop10": []
+      "playedWithTop10": [],
+      "timeInActivitiesLoaded": true
     },
     {
       "key": "d1-xbox-splashbear",
@@ -313,7 +315,8 @@
         "2024-04-23": 14
       },
       "playedWithPartnerCount": 0,
-      "playedWithTop10": []
+      "playedWithTop10": [],
+      "timeInActivitiesLoaded": true
     },
     {
       "key": "d2-psn-splashbear",
@@ -457,7 +460,8 @@
           "displayName": "Lunaef8752",
           "activitiesTogether": 561
         }
-      ]
+      ],
+      "timeInActivitiesLoaded": true
     },
     {
       "key": "d2-steam-splashbear",
@@ -583,7 +587,8 @@
           "displayName": "High Aldwyn",
           "activitiesTogether": 12
         }
-      ]
+      ],
+      "timeInActivitiesLoaded": true
     },
     {
       "key": "d2-xbox-splashbear",
@@ -710,7 +715,8 @@
           "displayName": "BrianFlyinLion",
           "activitiesTogether": 16
         }
-      ]
+      ],
+      "timeInActivitiesLoaded": true
     }
   ],
   "aggregate": {

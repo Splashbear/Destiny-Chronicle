@@ -173,6 +173,8 @@ export interface AccuracyAccountSlice {
   timeInActivitiesSeconds: number;
   /** True when this account's activity-time sum includes a uint16-capped row. */
   timeInActivitiesAtLeast: boolean;
+  /** False when this account has no stored rows for current characters. */
+  timeInActivitiesLoaded: boolean;
   totalSeals: number;
   /** Per activity-type counts from IndexedDB for this membershipId+game. */
   activityTypeCounts: Record<string, number>;
@@ -286,6 +288,7 @@ export function canonicalAccuracySnapshot(
       cardTotalTimeSeconds: Math.round(Number(a.cardTotalTimeSeconds) || 0),
       timeInActivitiesSeconds: Math.round(Number(a.timeInActivitiesSeconds) || 0),
       timeInActivitiesAtLeast: !!a.timeInActivitiesAtLeast,
+      timeInActivitiesLoaded: a.timeInActivitiesLoaded !== false,
       totalSeals: Number(a.totalSeals) || 0,
       activityTypeCounts: sortTypeCounts(a.activityTypeCounts || {}),
       firstsCount: Number(a.firstsCount) || 0,
