@@ -1,12 +1,14 @@
 /** Formats a duration in seconds as Hh Mm (e.g. 7098h 08m). */
 export function formatSecondsToHoursMinutes(
-  totalSeconds: number | undefined | null
+  totalSeconds: number | undefined | null,
+  opts?: { atLeast?: boolean }
 ): string {
   const seconds = totalSeconds ?? 0;
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
   const pad = (n: number) => n.toString().padStart(2, '0');
-  return `${hours}h ${pad(minutes)}m`;
+  const body = `${hours}h ${pad(minutes)}m`;
+  return opts?.atLeast ? `at least ${body}` : body;
 }
 
 /** Class-playtime label with grouped hours (e.g. 6,156h 19m). */

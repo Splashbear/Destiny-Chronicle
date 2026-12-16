@@ -3,19 +3,20 @@
 > **Grokbot / handoff read this section first.**
 > Bot owns `~/agent-tools/cursor-handoff/BOT_DECISIONS.md` (Cursor does not overwrite it).
 
-## Progress (2026-12-15) — PR #188 Step 0 accuracy safety net (review only, no merge)
+## Progress (2026-12-15) — Step 2 Fix 1 duration cap (review only, no merge)
 
-### Website / test setup (branch `chore/step0-accuracy-safety-net`)
-- **Open:** [PR #188](https://github.com/Splashbear/Destiny-Chronicle/pull/188) — SAFE_ACCURACY Step 0. **Do not merge.**
+### Website (branch `fix/duration-cap`)
+- Shared `ACTIVITY_DURATION_CAP_SECONDS` (32767) in duration helpers; Tyra reuses it.
+- Sums expose `capped`; Account Summary **Time in activities** shows **“at least”** when the activity-duration total includes a capped row.
+- Accuracy snapshot gates `aggregate.timeInActivitiesAtLeast`.
+- **Do not merge** until Travis reviews. Fix 2 (IDB time / drop profile fallback) is next.
+
+## Progress (2026-12-15) — PR #188 Step 0 accuracy safety net (merged)
+
+### Website / test setup
+- **Merged:** [PR #188](https://github.com/Splashbear/Destiny-Chronicle/pull/188) — SAFE_ACCURACY Step 0 baseline + util CI + Played With proxy/gap audit/`knownWrong`/NY timezone pin.
 - Handoff: `agent-tools/cursor-handoff/STEP0_ACCURACY_SAFETY_STATUS.md`
-- **Played With local empty:** test-setup — `/dc-archive` proxy timeout (`ECONNRESET` on `POST /played-with/stats`). Fixed with 10 min proxy timeout; probe POSTs per D2 membershipId. Baseline has distinct top 10 per D2 account.
-- **IDB↔breakdown gaps:** audit `e2e/baselines/accuracy-gap-audit.json`
-  - d2-psn: 17,697 IDB = **17,644** unique + **53** dupes; Breakdown **17,640** also drops **4 Locus of Wailing Grief** encounters (real games) — **open product decision**. `knownWrong.expected` = 17644.
-  - puddlecubs (−18) / d1-psn (−1): all dupes → `knownWrong`.
-- **Journal 2017-07-24 = 7 (not 34):** probe is correct. Activities journal uses **local** calendar day (`matchesCalendarDay` / `getMonth`/`getDate`). The audit’s “34” was `period.slice(0,10)` **UTC** day — near-midnight rows cross the boundary. Not a filter bug; gap-audit date list now prefers local buckets.
-- **Timezone pin:** Playwright `timezoneId: America/New_York` for accuracy e2e; recorded on baseline as `timezoneId`. Host was already NY — counts unchanged, no full recapture.
-- **CI:** `test:utils` workflow line still needs a push with `workflow` OAuth scope (snippet in PR body / STEP0 handoff).
-- Baseline A ~28,932 activities.
+- Baseline A ~28,932 activities (`America/New_York`).
 
 ## Progress (2026-12-07) — Anniversary "cleared alone" + chip DOM stability (review only)
 

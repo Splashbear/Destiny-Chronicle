@@ -4,6 +4,7 @@
  * D1 and D2 never merge. Played With parts are D2 only.
  */
 
+import { ACTIVITY_DURATION_CAP_SECONDS } from './activity-duration-seconds';
 import { isSocialActivity } from './activity-history-filters';
 import {
   TIME_STORY_GROUP_LABELS,
@@ -19,8 +20,9 @@ export const TYRA_STORY_LEADER_RATIO = 1.25;
 export const TYRA_STORY_PARTNER_FLOOR = 20;
 /** Partners at or above this fraction of the leader count are "close behind". */
 export const TYRA_STORY_CLOSE_BEHIND_RATIO = 0.75;
+
 /** Bungie / archive duration uint16 cap — do not sum capped solo sessions. */
-export const TYRA_STORY_DURATION_CAP_SECONDS = 32_767;
+export const TYRA_STORY_DURATION_CAP_SECONDS = ACTIVITY_DURATION_CAP_SECONDS;
 
 /** Shattered Throne hashes — site rule: dungeon, not raid. */
 export const SHATTERED_THRONE_HASHES = new Set(['2032534090', '1347078175']);

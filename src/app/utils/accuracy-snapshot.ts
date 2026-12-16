@@ -212,6 +212,8 @@ export interface AccuracySnapshot {
     totalActivities: number;
     /** totalActivityTime from accountStats (activity durations + current fallbacks). */
     timeInActivitiesSeconds: number;
+    /** True when Time in activities includes uint16-capped rows ("at least"). */
+    timeInActivitiesAtLeast: boolean;
     bungiePlayedSeconds: number;
     sealCount: number;
     perTypeCounts: Record<string, number>;
@@ -321,6 +323,7 @@ export function canonicalAccuracySnapshot(
     aggregate: {
       totalActivities: Number(snap.aggregate?.totalActivities) || 0,
       timeInActivitiesSeconds: Math.round(Number(snap.aggregate?.timeInActivitiesSeconds) || 0),
+      timeInActivitiesAtLeast: !!snap.aggregate?.timeInActivitiesAtLeast,
       bungiePlayedSeconds: Math.round(Number(snap.aggregate?.bungiePlayedSeconds) || 0),
       sealCount: Number(snap.aggregate?.sealCount) || 0,
       perTypeCounts: sortTypeCounts(snap.aggregate?.perTypeCounts || {}),

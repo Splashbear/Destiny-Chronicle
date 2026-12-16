@@ -52,6 +52,7 @@ function sample(overrides: Partial<AccuracySnapshot> = {}): AccuracySnapshot {
     aggregate: {
       totalActivities: 100,
       timeInActivitiesSeconds: 3500,
+      timeInActivitiesAtLeast: false,
       bungiePlayedSeconds: 3600,
       sealCount: 2,
       perTypeCounts: { raid: 10, strike: 20 },

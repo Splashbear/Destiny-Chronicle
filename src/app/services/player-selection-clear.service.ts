@@ -5,6 +5,7 @@ import { AccountStatsSnapshot } from './account-stats-calculator.service';
 const EMPTY_ACCOUNT_STATS: AccountStatsSnapshot = {
   totalTime: 0,
   totalActivityTime: 0,
+  totalActivityTimeAtLeast: false,
   totalActivityCount: 0,
   totalSeals: 0,
   perType: {},

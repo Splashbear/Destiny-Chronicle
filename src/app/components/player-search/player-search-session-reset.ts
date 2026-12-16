@@ -8,6 +8,7 @@ export function resetAfterClearAllActivities(c: any): void {
   c.accountStats = {
     totalTime: 0,
     totalActivityTime: 0,
+    totalActivityTimeAtLeast: false,
     bungieTotalTime: 0,
     totalActivityCount: 0,
     totalSeals: 0,
@@ -33,6 +34,7 @@ export function resetSessionForPrimarySelect(c: any): void {
   c.accountStats = {
     totalTime: 0,
     totalActivityTime: 0,
+    totalActivityTimeAtLeast: false,
     bungieTotalTime: 0,
     totalActivityCount: 0,
     totalSeals: 0,

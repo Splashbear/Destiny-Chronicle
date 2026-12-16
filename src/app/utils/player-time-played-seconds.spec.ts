@@ -1,4 +1,9 @@
-import { ownPlayerTimePlayedSeconds, playerTimePlayedSeconds } from './player-time-played-seconds';
+import {
+  ACTIVITY_DURATION_CAP_SECONDS,
+  isPlayerTimeDurationCapped,
+  ownPlayerTimePlayedSeconds,
+  playerTimePlayedSeconds,
+} from './player-time-played-seconds';
 
 describe('playerTimePlayedSeconds', () => {
   it('prefers the player timePlayedSeconds over instance activityDurationSeconds', () => {
@@ -34,5 +39,18 @@ describe('playerTimePlayedSeconds', () => {
     expect(
       playerTimePlayedSeconds({ values: { timePlayedSeconds: { basic: { value: 100000 } } } })
     ).toBe(86400);
+  });
+
+  it('detects uint16 duration cap on player time', () => {
+    expect(
+      isPlayerTimeDurationCapped({
+        values: { timePlayedSeconds: { basic: { value: ACTIVITY_DURATION_CAP_SECONDS } } },
+      })
+    ).toBe(true);
+    expect(
+      isPlayerTimeDurationCapped({
+        values: { timePlayedSeconds: { basic: { value: 100 } } },
+      })
+    ).toBe(false);
   });
 });
