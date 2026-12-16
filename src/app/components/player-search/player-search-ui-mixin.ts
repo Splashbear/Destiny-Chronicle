@@ -355,6 +355,10 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
   protected syncActivityStore(): void {
     this.activityStore.setSelectedPlayerCount(this.selectedPlayers.length);
     this.activityStore.setProfileLoadInProgress(this.profileLoadInProgress);
+    // Sync / chunked IDB writes still running → loading `—`, never a partial number.
+    this.activityStore.setActivityDataPending(
+      !!this.timeStorySyncInProgress || !!this.activityDb.hasActivityWritesInFlight()
+    );
     this.activityStore.setLoadingStats(this.loadingAccountStats);
     this.activityStore.setFromAccountStats(this.accountStats, this.perPlatformStats);
     this.syncProfileStore();

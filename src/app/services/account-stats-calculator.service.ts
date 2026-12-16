@@ -75,6 +75,11 @@ export interface AccountStatsCalculatorHost {
   syncActivityStore(): void;
   detectChanges(): void;
   checkAndShowAnniversaryBanner(): void;
+  /**
+   * True once this account's activity history sync has finished (status complete/error,
+   * or idle recalculation with no in-progress load). False while fetching/writing.
+   */
+  isAccountActivitySyncComplete(player: PlayerSearchDisplay): boolean;
 }
 
 /**
@@ -131,13 +136,22 @@ export class AccountStatsCalculatorService {
           .map(getCharacterId)
           .filter((id): id is string => !!id);
 
+        // Await chunked write/tx completion before reading — never sum a mid-write cache.
+        if (typeof this.activityDb.whenActivityWritesIdle === 'function') {
+          await this.activityDb.whenActivityWritesIdle(pl.membershipId, game);
+        }
+
         // Game-aware IDB read — D1 and D2 never mix. Current characters only.
         const acts = await this.activityDb.getActivitiesForMembershipAndGame(
           pl.membershipId,
           game
         );
         const forChars = filterStoredActivitiesByCharacterIds(acts, charIds);
-        const loaded = forChars.length > 0;
+        // Loaded only after this account's sync finished writing to IDB (await write/tx,
+        // not fetch). Mid-sync / mid-chunk rows must not flip timeInActivitiesLoaded.
+        const syncComplete = host.isAccountActivitySyncComplete(pl);
+        const writesIdle = !this.activityDb.hasActivityWritesInFlight(pl.membershipId, game);
+        const loaded = forChars.length > 0 && syncComplete && writesIdle;
         const sum = sumStoredActivityTime(forChars);
         activityTimeByKey.set(key, {
           seconds: loaded ? sum.seconds : 0,

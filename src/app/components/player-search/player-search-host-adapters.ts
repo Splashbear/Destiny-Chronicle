@@ -402,6 +402,7 @@ export function build_asFilteredActivitiesBrowseHost(c: any) {
     },
     checkAndShowAnniversaryBanner: () => c.checkAndShowAnniversaryBanner(),
     syncScrollDepthBeacon: () => c.syncScrollDepthBeacon?.(),
+    emitStatsDebounce: () => c.statsDebounce$.next(),
   };
 }
 
@@ -447,6 +448,16 @@ export function build_asAccountStatsCalculatorHost(c: any) {
     syncActivityStore: () => c.syncActivityStore(),
     detectChanges: () => c.cdr.detectChanges(),
     checkAndShowAnniversaryBanner: () => c.checkAndShowAnniversaryBanner(),
+    isAccountActivitySyncComplete: (player) => {
+      const key = c.getPlayerKey(player);
+      const status = c.accountLoadingStatus?.get?.(key);
+      if (status) {
+        // Only after markAccountsComplete (or terminal error) — never mid-fetch.
+        return status.status === 'complete' || status.status === 'error';
+      }
+      // No status row: incomplete while a profile load is running; idle recalc OK.
+      return !c.profileLoadInProgress;
+    },
   };
 }
 

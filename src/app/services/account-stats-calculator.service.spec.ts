@@ -61,6 +61,7 @@ describe('AccountStatsCalculatorService', () => {
       syncActivityStore: () => undefined,
       detectChanges: () => undefined,
       checkAndShowAnniversaryBanner: () => undefined,
+      isAccountActivitySyncComplete: () => true,
       ...overrides,
     };
   }
@@ -88,6 +89,7 @@ describe('AccountStatsCalculatorService', () => {
     const loading: boolean[] = [];
     const platforms: any[] = [];
     const activityDb = {
+      hasActivityWritesInFlight: () => false,
       countActivitiesForMembershipAndGame: async () => 2,
       getActivitiesForMembershipAndGame: async () => [
         act({ instanceId: 'a', characterId: 'char-a', seconds: 40 }),
@@ -130,6 +132,7 @@ describe('AccountStatsCalculatorService', () => {
     const written: any[] = [];
     const platforms: any[] = [];
     const activityDb = {
+      hasActivityWritesInFlight: () => false,
       countActivitiesForMembershipAndGame: async () => 0,
       getActivitiesForMembershipAndGame: async () => [],
       getFirstCompletions: async () => ({ firstCompletions: [] }),
@@ -151,6 +154,7 @@ describe('AccountStatsCalculatorService', () => {
   it('warns (does not throw) when activity time exceeds Bungie played + 1h', async () => {
     const warnSpy = spyOn(console, 'warn');
     const activityDb = {
+      hasActivityWritesInFlight: () => false,
       countActivitiesForMembershipAndGame: async () => 1,
       getActivitiesForMembershipAndGame: async () => [
         // 10_000s activity vs 120s Bungie (2 minutes) → exceeds +3600 slack
@@ -172,5 +176,72 @@ describe('AccountStatsCalculatorService', () => {
     expect(
       warnSpy.calls.allArgs().some((args) => String(args[0]).includes('time in activities'))
     ).toBe(true);
+  });
+
+  it('keeps timeInActivitiesLoaded false until the IDB write promise resolves', async () => {
+    let writeInFlight = true;
+    const written: any[] = [];
+    const platforms: any[] = [];
+    let releaseWrite!: () => void;
+    const writeGate = new Promise<void>((resolve) => {
+      releaseWrite = resolve;
+    });
+    const activityDb = {
+      hasActivityWritesInFlight: (_membershipId?: string, _game?: 'D1' | 'D2') => writeInFlight,
+      whenActivityWritesIdle: async () => {
+        if (writeInFlight) await writeGate;
+      },
+      countActivitiesForMembershipAndGame: async () => 1,
+      getActivitiesForMembershipAndGame: async () => [
+        act({ instanceId: 'a', characterId: 'char-a', seconds: 90 }),
+      ],
+      getFirstCompletions: async () => ({ firstCompletions: [] }),
+      getStoryMilestoneFirstCompletionsForMembership: async () => [],
+    } as any;
+    const svc = new AccountStatsCalculatorService(activityDb);
+    const host = makeHost({
+      setAccountStats: (s) => written.push(s),
+      setPerPlatformStats: (rows) => {
+        platforms.length = 0;
+        platforms.push(...rows);
+      },
+    });
+
+    // First calc starts while write is in flight — await idle blocks until release.
+    const pending = svc.calculateAccountStats(host);
+    await Promise.resolve();
+    expect(written.length).toBe(0);
+
+    writeInFlight = false;
+    releaseWrite();
+    await pending;
+    expect(written[0].totalActivityTimeLoaded).toBe(true);
+    expect(written[0].totalActivityTime).toBe(90);
+    expect(platforms[0]?.timeInActivitiesLoaded).toBe(true);
+    expect(platforms[0]?.timeInActivitiesSeconds).toBe(90);
+  });
+
+  it('keeps timeInActivitiesLoaded false while account activity sync is incomplete', async () => {
+    const written: any[] = [];
+    const platforms: any[] = [];
+    const activityDb = {
+      hasActivityWritesInFlight: () => false,
+      countActivitiesForMembershipAndGame: async () => 1,
+      getActivitiesForMembershipAndGame: async () => [
+        act({ instanceId: 'a', characterId: 'char-a', seconds: 40 }),
+      ],
+      getFirstCompletions: async () => ({ firstCompletions: [] }),
+      getStoryMilestoneFirstCompletionsForMembership: async () => [],
+    } as any;
+    const svc = new AccountStatsCalculatorService(activityDb);
+    await svc.calculateAccountStats(
+      makeHost({
+        isAccountActivitySyncComplete: () => false,
+        setAccountStats: (s) => written.push(s),
+        setPerPlatformStats: (rows) => platforms.push(...rows),
+      })
+    );
+    expect(written[0].totalActivityTimeLoaded).toBe(false);
+    expect(platforms[0]?.timeInActivitiesLoaded).toBe(false);
   });
 });
