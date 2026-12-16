@@ -26,6 +26,7 @@ import { MembershipRowCache } from '../utils/membership-row-cache';
 import { fireteamNamesFromPgcr } from '../utils/firsts-fireteam';
 import { activityDurationSeconds } from '../utils/activity-duration-seconds';
 import { sumStoredActivityTime } from '../utils/sum-stored-activity-time';
+import { activityMatchesMembershipGame } from '../utils/membership-game-idb';
 import { canonicalAccountKey } from '../utils/account-key';
 import { flawlessFromPgcr, soloFromPgcr } from '../utils/solo-from-pgcr';
 import { countClearsByBaseName } from '../utils/family-clear-counts';
@@ -557,12 +558,29 @@ export class ActivityDbService extends Dexie {
     this.favorites = this.table('favorites');
   }
 
+  /** Cache / lock key — D1 and D2 share membership IDs on PSN/Xbox. */
+  private accountGameKey(membershipId: string, game: 'D1' | 'D2'): string {
+    return `${membershipId}|${game}`;
+  }
+
+  /** Row matches game; untagged legacy rows count as D1 only. */
+  private rowMatchesGame(row: StoredActivity, game: 'D1' | 'D2'): boolean {
+    return activityMatchesMembershipGame(row, game);
+  }
+
   async addActivities(activities: StoredActivity[]) {
     await this.initPromise;
     try {
       const membershipIds = [...new Set(activities.map(activity => activity.membershipId).filter(Boolean))];
-      for (const membershipId of membershipIds) {
-        await this.readAccountRows(membershipId);
+      const gamePairs = new Map<string, 'D1' | 'D2'>();
+      for (const activity of activities) {
+        if (!activity.membershipId) continue;
+        const g = activity.game === 'D1' ? 'D1' : 'D2';
+        gamePairs.set(this.accountGameKey(activity.membershipId, g), g);
+      }
+      for (const [key, game] of gamePairs) {
+        const membershipId = key.slice(0, key.lastIndexOf('|'));
+        await this.readAccountRows(membershipId, game);
       }
       const uniqueActivities = this.accountWriteIndex.plan(membershipIds, activities) as StoredActivity[];
       if (uniqueActivities.length === 0) {
@@ -580,8 +598,8 @@ export class ActivityDbService extends Dexie {
       this.accountWriteIndex.commit(uniqueActivities);
       this.rememberAccountRows(uniqueActivities);
       this.localDayCache.clear();
-      for (const membershipId of membershipIds) {
-        this.activityIdentityCache.invalidate(membershipId);
+      for (const [key] of gamePairs) {
+        this.activityIdentityCache.invalidate(key);
       }
     } catch (error) {
       console.error('[Dexie] Error adding activities:', error);
@@ -589,29 +607,44 @@ export class ActivityDbService extends Dexie {
     }
   }
 
-  /** One membership read, shared by later character and Played With calls. Drops empty-period duplicates. */
-  private async readAccountRows(membershipId: string): Promise<StoredActivity[]> {
+  /**
+   * One membership+game read (D1/D2 never mix — shared PSN/Xbox membership IDs).
+   * Shared by character, firsts, and Played With paths. Drops empty-period duplicates.
+   */
+  private async readAccountRows(
+    membershipId: string,
+    game: 'D1' | 'D2'
+  ): Promise<StoredActivity[]> {
     if (!membershipId) {
       return [];
     }
-    if (this.accountRows.has(membershipId)) {
-      return this.accountRows.get(membershipId) || [];
+    const key = this.accountGameKey(membershipId, game);
+    if (this.accountRows.has(key)) {
+      return this.accountRows.get(key) || [];
     }
-    const pending = this.accountReadLocks.get(membershipId);
+    const pending = this.accountReadLocks.get(key);
     if (pending) {
       return pending;
     }
-    const loading = this.loadAccountRows(membershipId);
-    this.accountReadLocks.set(membershipId, loading);
+    const loading = this.loadAccountRows(membershipId, game);
+    this.accountReadLocks.set(key, loading);
     try {
       return await loading;
     } finally {
-      this.accountReadLocks.delete(membershipId);
+      this.accountReadLocks.delete(key);
     }
   }
 
-  private async loadAccountRows(membershipId: string): Promise<StoredActivity[]> {
-    const rows = await this.activities.where('membershipId').equals(membershipId).toArray();
+  private async loadAccountRows(
+    membershipId: string,
+    game: 'D1' | 'D2'
+  ): Promise<StoredActivity[]> {
+    const key = this.accountGameKey(membershipId, game);
+    const rows = await this.activities
+      .where('membershipId')
+      .equals(membershipId)
+      .and(a => this.rowMatchesGame(a, game))
+      .toArray();
     noteIdbRead('accountRows', rows.length);
     const drop = placeholderIdsToDrop(rows);
     let kept = rows;
@@ -620,7 +653,7 @@ export class ActivityDbService extends Dexie {
       const dropSet = new Set(drop);
       kept = rows.filter(row => row.id == null || !dropSet.has(row.id as number));
     }
-    this.accountRows.set(membershipId, kept);
+    this.accountRows.set(key, kept);
     if (!this.accountWriteIndex.has(membershipId)) {
       this.accountWriteIndex.load(membershipId, kept);
     }
@@ -629,10 +662,13 @@ export class ActivityDbService extends Dexie {
 
   private rememberAccountRows(rows: StoredActivity[]): void {
     for (const row of rows) {
-      if (!row.membershipId || !this.accountRows.has(row.membershipId)) {
+      if (!row.membershipId) continue;
+      const game: 'D1' | 'D2' = row.game === 'D1' ? 'D1' : 'D2';
+      const key = this.accountGameKey(row.membershipId, game);
+      if (!this.accountRows.has(key)) {
         continue;
       }
-      const list = this.accountRows.get(row.membershipId) || [];
+      const list = this.accountRows.get(key) || [];
       const at = row.id == null ? -1 : list.findIndex(existing => existing.id === row.id);
       if (at >= 0) {
         list[at] = row;
@@ -653,9 +689,12 @@ export class ActivityDbService extends Dexie {
     }
     for (const membershipId of membershipIds) {
       this.accountWriteIndex.drop(membershipId);
-      this.activityIdentityCache.invalidate(membershipId);
-      this.accountRows.invalidate(membershipId);
-      this.activitiesCache.data.delete(`${membershipId}_all`);
+      for (const game of ['D1', 'D2'] as const) {
+        const key = this.accountGameKey(membershipId, game);
+        this.activityIdentityCache.invalidate(key);
+        this.accountRows.invalidate(key);
+        this.activitiesCache.data.delete(`${key}_all`);
+      }
     }
   }
 
@@ -676,7 +715,14 @@ export class ActivityDbService extends Dexie {
     return kept;
   }
 
-  async getActivitiesByDate(membershipId: string, characterId: string, month: number, day: number, year?: number): Promise<StoredActivity[]> {
+  async getActivitiesByDate(
+    membershipId: string,
+    characterId: string,
+    month: number,
+    day: number,
+    year?: number,
+    game?: 'D1' | 'D2'
+  ): Promise<StoredActivity[]> {
     await this.initPromise;
     try {
       if (!membershipId || !characterId || !month || !day) {
@@ -686,7 +732,9 @@ export class ActivityDbService extends Dexie {
       const years = scanYears(year);
       const chunks = await Promise.all(years.map(y => this.rowsOnLocalDay(y, month, day)));
       return chunks.flat().filter(activity =>
-        activity.membershipId === membershipId && activity.characterId === characterId
+        activity.membershipId === membershipId &&
+        activity.characterId === characterId &&
+        (game == null || this.rowMatchesGame(activity, game))
       );
     } catch (error) {
       console.error('[Dexie] Error getting activities by date:', error);
@@ -702,7 +750,8 @@ export class ActivityDbService extends Dexie {
     membershipId: string,
     month: number,
     day: number,
-    year?: number
+    year?: number,
+    game?: 'D1' | 'D2'
   ): Promise<StoredActivity[]> {
     await this.initPromise;
     try {
@@ -712,22 +761,29 @@ export class ActivityDbService extends Dexie {
       }
       const years = scanYears(year);
       const chunks = await Promise.all(years.map(y => this.rowsOnLocalDay(y, month, day)));
-      return chunks.flat().filter(activity => activity.membershipId === membershipId);
+      return chunks.flat().filter(
+        activity =>
+          activity.membershipId === membershipId &&
+          (game == null || this.rowMatchesGame(activity, game))
+      );
     } catch (error) {
       console.error('[Dexie] Error in getActivitiesByDateForMembership:', error);
       return [];
     }
   }
 
-  async getActivitiesByMode(membershipId: string, characterId: string, mode: number): Promise<StoredActivity[]> {
+  async getActivitiesByMode(
+    membershipId: string,
+    characterId: string,
+    mode: number,
+    game: 'D1' | 'D2'
+  ): Promise<StoredActivity[]> {
     await this.initPromise;
     try {
-      // console.log(`[Dexie] Getting activities for ${membershipId}/${characterId} with mode ${mode}`);
       const activities = await this.activities
         .where({ membershipId, characterId })
-        .filter(a => a.activityDetails.mode === mode)
+        .filter(a => a.activityDetails.mode === mode && this.rowMatchesGame(a, game))
         .toArray();
-      // console.log(`[Dexie] Found ${activities.length} activities for mode`);
       return activities;
     } catch (error) {
       console.error('[Dexie] Error getting activities by mode:', error);
@@ -751,58 +807,14 @@ export class ActivityDbService extends Dexie {
     }
   }
 
-  /**
-   * Clear all activities for a specific membership (all characters)
-   * This is useful when switching between different users
-   */
-  async clearActivitiesForMembership(membershipId: string) {
+  async getAllActivitiesForCharacter(
+    membershipId: string,
+    characterId: string,
+    game: 'D1' | 'D2'
+  ): Promise<StoredActivity[]> {
     await this.initPromise;
     try {
-      if (environment.debug) {
-        console.log(`[CLEAR] Clearing all activities for membership ${membershipId}`);
-      }
-
-      // First, count how many activities exist for this membership
-      const beforeCount = await this.activities
-        .where('membershipId')
-        .equals(membershipId)
-        .count();
-
-      // Delete all activities for this membership
-      const deletedCount = await this.activities
-        .where('membershipId')
-        .equals(membershipId)
-        .delete();
-      this.accountWriteIndex.drop(membershipId);
-      this.invalidateActivityReads([membershipId]);
-
-      // Verify the deletion worked
-      const afterCount = await this.activities
-        .where('membershipId')
-        .equals(membershipId)
-        .count();
-
-      if (environment.debug) {
-        console.log(
-          `[CLEAR] membership ${membershipId}: before=${beforeCount} deleted=${deletedCount} after=${afterCount}`
-        );
-      }
-      
-      if (afterCount > 0) {
-        console.warn(`[CLEAR] WARNING: ${afterCount} activities still exist for membership ${membershipId} after clearing!`);
-      }
-      
-      return deletedCount;
-    } catch (error) {
-      console.error('[CLEAR] Error clearing activities for membership:', error);
-      throw error;
-    }
-  }
-
-  async getAllActivitiesForCharacter(membershipId: string, characterId: string): Promise<StoredActivity[]> {
-    await this.initPromise;
-    try {
-      const rows = await this.readAccountRows(membershipId);
+      const rows = await this.readAccountRows(membershipId, game);
       return rows.filter(row => row.characterId === characterId);
     } catch (error) {
       console.error('[Dexie] Error getting all activities:', error);
@@ -814,7 +826,11 @@ export class ActivityDbService extends Dexie {
    * Gets activity metadata (counts, years) without loading full activity data.
    * This is more efficient when you only need summary information.
    */
-  async getActivityMetadataForCharacter(membershipId: string, characterId: string): Promise<{
+  async getActivityMetadataForCharacter(
+    membershipId: string,
+    characterId: string,
+    game: 'D1' | 'D2'
+  ): Promise<{
     totalCount: number;
     years: number[];
     yearsWithCounts: { [year: number]: number };
@@ -822,7 +838,7 @@ export class ActivityDbService extends Dexie {
     await this.initPromise;
     try {
       // Use a more efficient query that only gets the period field
-      const activities = await this.getAllActivitiesForCharacter(membershipId, characterId);
+      const activities = await this.getAllActivitiesForCharacter(membershipId, characterId, game);
       
       const yearsWithCounts: { [year: number]: number } = {};
       let totalCount = 0;
@@ -852,12 +868,13 @@ export class ActivityDbService extends Dexie {
    * Check if a player has any stored activities in the database
    * This is used to suggest favoriting accounts that have data
    */
-  async hasStoredActivities(membershipId: string): Promise<boolean> {
+  async hasStoredActivities(membershipId: string, game: 'D1' | 'D2'): Promise<boolean> {
     await this.initPromise;
     try {
       const count = await this.activities
         .where('membershipId')
         .equals(membershipId)
+        .and(a => this.rowMatchesGame(a, game))
         .count();
       return count > 0;
     } catch (error) {
@@ -867,17 +884,16 @@ export class ActivityDbService extends Dexie {
   }
 
   /**
-   * Get all activities for a membership across all characters
-   * This is used for smart data prioritization to show cached data immediately
+   * Get all activities for a membership + game across all characters.
+   * Used for smart data prioritization to show cached data immediately.
    */
-  async getAllActivitiesForMembership(membershipId: string): Promise<StoredActivity[]> {
+  async getAllActivitiesForMembership(
+    membershipId: string,
+    game: 'D1' | 'D2'
+  ): Promise<StoredActivity[]> {
     await this.initPromise;
     try {
-      const activities = await this.activities
-        .where('membershipId')
-        .equals(membershipId)
-        .toArray();
-      return activities;
+      return await this.readAccountRows(membershipId, game);
     } catch (error) {
       console.error('[Dexie] Error getting all activities for membership:', error);
       return [];
@@ -885,80 +901,78 @@ export class ActivityDbService extends Dexie {
   }
 
   /**
-   * Check if data for a membership needs updating based on freshness
-   * This helps determine if we should show cached data or fetch fresh data
+   * Check if data for a membership+game needs updating based on freshness.
    */
-  async needsDataUpdate(membershipId: string, maxAgeHours: number = 24): Promise<boolean> {
+  async needsDataUpdate(
+    membershipId: string,
+    game: 'D1' | 'D2',
+    maxAgeHours: number = 24
+  ): Promise<boolean> {
     await this.initPromise;
     try {
-      // Check memory cache first for faster response
-      const cacheKey = `${membershipId}_freshness`;
+      const cacheKey = `${this.accountGameKey(membershipId, game)}_freshness`;
       const cached = this.getFromCache(this.activitiesCache, cacheKey);
       if (cached && Array.isArray(cached) && cached.length > 0) {
         const mostRecent = cached[0];
         const lastActivityDate = new Date(mostRecent.period);
-        const cutoffDate = new Date(Date.now() - (maxAgeHours * 60 * 60 * 1000));
+        const cutoffDate = new Date(Date.now() - maxAgeHours * 60 * 60 * 1000);
         return lastActivityDate < cutoffDate;
       }
 
-      // Fallback to database query
       const activities = await this.activities
         .where('membershipId')
         .equals(membershipId)
-        .reverse() // Most recent first
-        .limit(1) // Only need the most recent
+        .and(a => this.rowMatchesGame(a, game))
+        .reverse()
+        .limit(1)
         .toArray();
-      
+
       if (activities.length === 0) {
-        return true; // No data, needs update
+        return true;
       }
-      
+
       const mostRecent = activities[0];
-      
-      // Check if the most recent activity is older than maxAgeHours
       const lastActivityDate = new Date(mostRecent.period);
-      const cutoffDate = new Date(Date.now() - (maxAgeHours * 60 * 60 * 1000));
-      
+      const cutoffDate = new Date(Date.now() - maxAgeHours * 60 * 60 * 1000);
+
       return lastActivityDate < cutoffDate;
     } catch (error) {
       console.error('[Dexie] Error checking data freshness:', error);
-      return true; // Assume needs update on error
+      return true;
     }
   }
 
   /**
-   * Optimized method to get activities with instant memory cache fallback
+   * Optimized method to get activities with instant memory cache fallback (membershipId + game).
    */
-  async getAllActivitiesForMembershipOptimized(membershipId: string): Promise<StoredActivity[]> {
+  async getAllActivitiesForMembershipOptimized(
+    membershipId: string,
+    game: 'D1' | 'D2'
+  ): Promise<StoredActivity[]> {
     await this.initPromise;
-    
-    // Check memory cache first for instant response
-    const cacheKey = `${membershipId}_all`;
+
+    const cacheKey = `${this.accountGameKey(membershipId, game)}_all`;
     const cached = this.getFromCache(this.activitiesCache, cacheKey);
     if (cached && Array.isArray(cached) && cached.length > 0) {
       if (environment.debug) {
-        console.log(`Cache hit for ${membershipId}: ${cached.length} activities`);
+        console.log(`Cache hit for ${cacheKey}: ${cached.length} activities`);
       }
       return cached;
     }
 
     try {
-      // Query database if not in memory cache
-      const activities = [...await this.readAccountRows(membershipId)];
-      
-      // Sort by period (most recent first) for consistent ordering
-      const sortedActivities = activities.sort((a, b) => 
-        new Date(b.period).getTime() - new Date(a.period).getTime()
+      const activities = [...(await this.readAccountRows(membershipId, game))];
+
+      const sortedActivities = activities.sort(
+        (a, b) => new Date(b.period).getTime() - new Date(a.period).getTime()
       );
 
-      // Cache in memory for next access
       this.setInCache(this.activitiesCache, cacheKey, sortedActivities);
 
       if (environment.debug) {
-        console.log(`Database query for ${membershipId}: ${sortedActivities.length} activities`);
+        console.log(`Database query for ${cacheKey}: ${sortedActivities.length} activities`);
       }
       return sortedActivities;
-      
     } catch (error) {
       console.error('[Dexie] Error retrieving activities for membership:', error);
       return [];
@@ -966,24 +980,26 @@ export class ActivityDbService extends Dexie {
   }
 
   /**
-   * Instance id, period, and game for Played With. Cached until this account is written.
-   * The stored row's other fields are not kept.
+   * Instance id, period, and game for Played With (one membershipId + game).
+   * Cached until this account+game is written.
    */
   async getActivityIdentityForMembership(
-    membershipId: string
+    membershipId: string,
+    game: 'D1' | 'D2'
   ): Promise<Array<{ instanceId: string; period: string; game?: 'D1' | 'D2' }>> {
     await this.initPromise;
-    if (this.accountRows.has(membershipId)) {
-      const cached = this.identitiesFrom(this.accountRows.get(membershipId) || []);
-      this.activityIdentityCache.set(membershipId, cached);
+    const key = this.accountGameKey(membershipId, game);
+    if (this.accountRows.has(key)) {
+      const cached = this.identitiesFrom(this.accountRows.get(key) || []);
+      this.activityIdentityCache.set(key, cached);
       return cached;
     }
-    if (this.activityIdentityCache.has(membershipId)) {
-      return this.activityIdentityCache.get(membershipId) || [];
+    if (this.activityIdentityCache.has(key)) {
+      return this.activityIdentityCache.get(key) || [];
     }
-    const rows = await this.readAccountRows(membershipId);
+    const rows = await this.readAccountRows(membershipId, game);
     const slim = this.identitiesFrom(rows);
-    this.activityIdentityCache.set(membershipId, slim);
+    this.activityIdentityCache.set(key, slim);
     return slim;
   }
 
@@ -1010,11 +1026,9 @@ export class ActivityDbService extends Dexie {
       }
 
       const preloadPromises = favorites.map(async (favorite) => {
-        // Preload activities into memory cache
-        await this.getAllActivitiesForMembershipOptimized(favorite.membershipId);
-        
-        // Preload freshness check
-        await this.needsDataUpdate(favorite.membershipId, 6); // 6 hour threshold for favorites
+        const game = favorite.game === 'D1' ? 'D1' : 'D2';
+        await this.getAllActivitiesForMembershipOptimized(favorite.membershipId, game);
+        await this.needsDataUpdate(favorite.membershipId, game, 6);
       });
       
       await Promise.allSettled(preloadPromises);
@@ -1030,21 +1044,20 @@ export class ActivityDbService extends Dexie {
    * Get the timestamp of the most recent activity for a membership
    * This helps determine data freshness for smart loading decisions
    */
-  async getLastActivityTimestamp(membershipId: string): Promise<Date | null> {
+  async getLastActivityTimestamp(
+    membershipId: string,
+    game: 'D1' | 'D2'
+  ): Promise<Date | null> {
     await this.initPromise;
     try {
-      const activities = await this.activities
-        .where('membershipId')
-        .equals(membershipId)
-        .toArray();
-      
+      const activities = await this.readAccountRows(membershipId, game);
+
       if (activities.length === 0) {
         return null;
       }
-      
-      // Sort by period (most recent first) and get the first one
-      const sortedActivities = activities.sort((a, b) => 
-        new Date(b.period).getTime() - new Date(a.period).getTime()
+
+      const sortedActivities = activities.sort(
+        (a, b) => new Date(b.period).getTime() - new Date(a.period).getTime()
       );
       const mostRecent = sortedActivities[0];
       
@@ -1209,12 +1222,16 @@ export class ActivityDbService extends Dexie {
     return { matchingActivityTypeHashOverride, highlights: { byInstanceId, byPrimaryKey } };
   }
 
-  async getUnvalidatedActivities(membershipId: string, characterId: string): Promise<StoredActivity[]> {
+  async getUnvalidatedActivities(
+    membershipId: string,
+    characterId: string,
+    game: 'D1' | 'D2'
+  ): Promise<StoredActivity[]> {
     await this.initPromise;
     try {
       return await this.activities
         .where({ membershipId, characterId })
-        .filter(activity => !activity.validated)
+        .filter(activity => !activity.validated && this.rowMatchesGame(activity, game))
         .toArray();
     } catch (error) {
       console.error('[Dexie] Error getting unvalidated activities:', error);
@@ -1615,12 +1632,11 @@ export class ActivityDbService extends Dexie {
     const traceFirsts = environment.traceGuardianFirsts;
     // Same query as getAllActivitiesForCharacter — compound [membershipId,characterId] index is not declared;
     // object form uses membershipId + characterId indexes (Dexie 4).
-    const activities = (await this.readAccountRows(membershipId)).filter(row => row.characterId === characterId);
-    const gameResolved = this.resolveFirstCompletionsGameParam(game, activities);
-    // Align with getActivitiesByGame / UI: ignore stray rows tagged with the other game.
-    const activitiesScoped = activities.filter(
-      (a) => !(a as any).game || (a as any).game === gameResolved
+    const gameResolved = this.resolveFirstCompletionsGameParam(game, []);
+    const activities = (await this.readAccountRows(membershipId, gameResolved)).filter(
+      row => row.characterId === characterId
     );
+    const activitiesScoped = activities;
     const storyGame: 'D1' | 'D2' = gameResolved;
 
     // Proof logs outside nested groups so they always show without expanding (D1 story diagnosis).
@@ -1939,8 +1955,8 @@ export class ActivityDbService extends Dexie {
     game: 'D1' | 'D2'
   ): Promise<ActivityFirstCompletion[]> {
     await this.initPromise;
-    const allForMember = await this.readAccountRows(membershipId);
-    const scoped = allForMember.filter((a) => !(a as any).game || (a as any).game === game);
+    const scoped = await this.readAccountRows(membershipId, game);
+    const allForMember = scoped;
     const storyInput =
       game === 'D1'
         ? (() => {
@@ -2243,7 +2259,11 @@ export class ActivityDbService extends Dexie {
       }
 
       // Filter out activities we already have by instanceId (allows backfilling older pages)
-      const existingForCharacter = await this.getAllActivitiesForCharacter(membershipId, characterId);
+      const existingForCharacter = await this.getAllActivitiesForCharacter(
+        membershipId,
+        characterId,
+        isD1 ? 'D1' : 'D2'
+      );
       const existingInstanceIds = new Set(
         existingForCharacter
           .map(a => a.activityDetails?.instanceId)
@@ -2402,7 +2422,13 @@ export class ActivityDbService extends Dexie {
     }
   }
 
-  async getActivitiesByModeAndDate(membershipId: string, mode: number, startDate: Date, endDate: Date): Promise<StoredActivity[]> {
+  async getActivitiesByModeAndDate(
+    membershipId: string,
+    mode: number,
+    startDate: Date,
+    endDate: Date,
+    game: 'D1' | 'D2'
+  ): Promise<StoredActivity[]> {
     await this.initPromise;
     try {
       return await this.activities
@@ -2411,6 +2437,7 @@ export class ActivityDbService extends Dexie {
           [mode, startDate.toISOString(), membershipId],
           [mode, endDate.toISOString(), membershipId]
         )
+        .and(a => this.rowMatchesGame(a, game))
         .toArray();
     } catch (error) {
       console.error('[Dexie] Error getting activities by mode and date:', error);
@@ -2418,12 +2445,18 @@ export class ActivityDbService extends Dexie {
     }
   }
 
-  async getUnvalidatedActivitiesByCharacter(membershipId: string, characterId: string): Promise<StoredActivity[]> {
+  async getUnvalidatedActivitiesByCharacter(
+    membershipId: string,
+    characterId: string,
+    game: 'D1' | 'D2'
+  ): Promise<StoredActivity[]> {
     await this.initPromise;
     try {
       return await this.activities
         .where({ membershipId, characterId })
-        .filter((activity: any) => activity.validated === false)
+        .filter(
+          (activity: any) => activity.validated === false && this.rowMatchesGame(activity, game)
+        )
         .toArray();
     } catch (error) {
       console.error('[Dexie] Error getting unvalidated activities:', error);
@@ -2800,12 +2833,8 @@ export class ActivityDbService extends Dexie {
 
   async getDungeonSoloFirsts(membershipId: string): Promise<DungeonSoloFirst[]> {
     await this.initPromise;
-    // Gather all stored activities for this player (all characters) limited to Destiny 2.
-    const activities = await this.activities
-      .where('membershipId')
-      .equals(membershipId)
-      .filter(activity => activity.game === 'D2') // Ensure we only process D2 activities
-      .toArray();
+    // D2 only — membershipId alone would also pull shared-ID D1 rows on PSN/Xbox.
+    const activities = [...(await this.readAccountRows(membershipId, 'D2'))];
 
     // Check for Shattered Throne activities for debugging if needed
     // const shatteredThroneActivities = activities.filter(activity => {
@@ -3154,13 +3183,6 @@ export class ActivityDbService extends Dexie {
     }
   }
 
-  /** Returns how many activities we have stored for the given list of membershipIds */
-  async countActivitiesForMemberships(membershipIds: string[]): Promise<number> {
-    await this.initPromise;
-    if (!membershipIds?.length) return 0;
-    return this.activities.where('membershipId').anyOf(membershipIds).count();
-  }
-
   /**
    * Returns how many activities we have stored for a specific membershipId and game.
    * Used by Account Summary so Destiny 1 and Destiny 2 profiles on the same platform
@@ -3172,7 +3194,7 @@ export class ActivityDbService extends Dexie {
     return this.activities
       .where('membershipId')
       .equals(membershipId)
-      .and(a => a.game === game)
+      .and(a => this.rowMatchesGame(a, game))
       .count();
   }
 
@@ -3215,11 +3237,7 @@ export class ActivityDbService extends Dexie {
   ): Promise<StoredActivity[]> {
     await this.initPromise;
     if (!membershipId) return [];
-    return this.activities
-      .where('membershipId')
-      .equals(membershipId)
-      .and(a => a.game === game)
-      .toArray();
+    return this.readAccountRows(membershipId, game);
   }
 
   /**
@@ -3236,17 +3254,15 @@ export class ActivityDbService extends Dexie {
    */
   async getPlayerActivitiesPaginated(
     membershipId: string,
+    game: 'D1' | 'D2',
     offset: number = 0,
     limit: number = 50
   ): Promise<StoredActivity[]> {
     await this.initPromise;
-    return this.activities
-      .where('membershipId')
-      .equals(membershipId)
-      .reverse() // Most recent first
-      .offset(offset)
-      .limit(limit)
-      .toArray();
+    const rows = await this.readAccountRows(membershipId, game);
+    return [...rows]
+      .sort((a, b) => new Date(b.period).getTime() - new Date(a.period).getTime())
+      .slice(offset, offset + limit);
   }
 
   /**
@@ -3258,22 +3274,17 @@ export class ActivityDbService extends Dexie {
     characterId: string,
     offset: number = 0,
     limit: number = 50,
-    game?: 'D1' | 'D2'
+    game: 'D1' | 'D2'
   ): Promise<StoredActivity[]> {
     await this.initPromise;
     try {
-      let query = this.activities
+      return await this.activities
         .where({ membershipId, characterId })
-        .reverse() // Most recent first
+        .reverse()
+        .filter(activity => this.rowMatchesGame(activity, game))
         .offset(offset)
-        .limit(limit);
-
-      // Apply game filter if specified
-      if (game) {
-        query = query.filter(activity => activity.game === game);
-      }
-
-      return await query.toArray();
+        .limit(limit)
+        .toArray();
     } catch (error) {
       console.error('[Dexie] Error getting character activities paginated:', error);
       return [];
@@ -3286,7 +3297,8 @@ export class ActivityDbService extends Dexie {
   async getActivitiesInDateRange(
     membershipId: string,
     startDate: Date,
-    endDate: Date
+    endDate: Date,
+    game: 'D1' | 'D2'
   ): Promise<StoredActivity[]> {
     await this.initPromise;
     const startPeriod = startDate.toISOString();
@@ -3294,7 +3306,10 @@ export class ActivityDbService extends Dexie {
     return this.activities
       .where('period')
       .between(startPeriod, endPeriod, true, true)
-      .and(activity => activity.membershipId === membershipId)
+      .and(
+        activity =>
+          activity.membershipId === membershipId && this.rowMatchesGame(activity, game)
+      )
       .toArray();
   }
 
@@ -3486,17 +3501,17 @@ export class ActivityDbService extends Dexie {
    * - totalSeals: placeholder (0). Kept for compatibility with exporters
    * - totalFirsts: count of unique raid/dungeon families with at least one completion
    */
-  async getAccountSummary(membershipId: string): Promise<{
+  async getAccountSummary(
+    membershipId: string,
+    game: 'D1' | 'D2'
+  ): Promise<{
     totalTime: number;
     totalActivities: number;
     totalSeals: number;
     totalFirsts: number;
   }> {
     await this.initPromise;
-    const acts = await this.activities
-      .where('membershipId')
-      .equals(membershipId)
-      .toArray();
+    const acts = await this.readAccountRows(membershipId, game);
 
     const totalActivities = acts.length;
     const totalTime = acts.reduce((sum, a) => sum + this.getActivityDurationSeconds(a), 0);
@@ -3538,18 +3553,6 @@ export class ActivityDbService extends Dexie {
   async getFavoriteAccounts(): Promise<FavoriteAccount[]> {
     await this.initPromise;
     return this.favorites.toArray();
-  }
-
-  /**
-   * Update last sync time for a favorite account
-   */
-  async updateFavoriteLastSync(membershipId: string): Promise<void> {
-    await this.initPromise;
-    const favorite = await this.favorites.where('membershipId').equals(membershipId).first();
-    if (favorite) {
-      favorite.lastUpdated = new Date().toISOString();
-      await this.favorites.put(favorite);
-    }
   }
 
   /**

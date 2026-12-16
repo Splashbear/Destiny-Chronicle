@@ -3,7 +3,15 @@
 > **Grokbot / handoff read this section first.**
 > Bot owns `~/agent-tools/cursor-handoff/BOT_DECISIONS.md` (Cursor does not overwrite it).
 
-## Progress (2026-12-15) — Step 2 Fix 2 Time in activities from IDB (review only, no merge)
+## Progress (2026-12-15) — Step 2 Fix 3 membershipId+game IDB reads (review only, no merge)
+
+### Website (branch `fix/idb-membership-game`)
+- Every activities / firsts / Played With / heatmap IDB read is keyed by **membershipId + game** (D1/D2 share IDs on PSN/Xbox).
+- Cache key `membershipId|game`; `readAccountRows(mid, game)` is the shared path.
+- Expected Splashbear snapshot diff: **NONE**.
+- **Do not merge** until Travis reviews.
+
+## Progress (2026-12-15) — Step 2 Fix 2 Time in activities from IDB (merged #190)
 
 ### Website (branch `fix/time-in-activities-idb`, [PR #190](https://github.com/Splashbear/Destiny-Chronicle/pull/190))
 - Account Summary **Time in activities** = IndexedDB durations per `membershipId`+game (dedupe instanceId, exclude social, **current characters only**). Never Bungie profile minutes under that label.

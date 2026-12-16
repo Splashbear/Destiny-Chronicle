@@ -35,7 +35,8 @@ export interface FilteredActivitiesForDateHost {
     characterIds: string[],
     month: number,
     day: number,
-    year?: number
+    year?: number,
+    game?: 'D1' | 'D2'
   ): Promise<StoredActivity[]>;
   getManifest(): ActivityTypeManifest;
   setFilteredActivitiesForDate(list: ActivityWithMembership[]): void;
@@ -98,7 +99,14 @@ export class FilteredActivitiesForDateService {
     const playerActivitiesPromises = scopedPlayers.map(async (player) => {
       const charIds = host.getCharacterIdsForPlayer(player);
       let playerActivities = charIds.length
-        ? await host.fetchActivitiesForCharacters(player.membershipId, charIds, month, day, fetchYear)
+        ? await host.fetchActivitiesForCharacters(
+            player.membershipId,
+            charIds,
+            month,
+            day,
+            fetchYear,
+            player.game === 'D1' ? 'D1' : 'D2'
+          )
         : [];
       playerActivities = filterStoredActivitiesByType(
         playerActivities,

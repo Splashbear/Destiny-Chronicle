@@ -258,7 +258,10 @@ export class ExportService {
       if (options.allDates) {
         for (const player of selectedPlayers) {
           // Use existing optimized membership fetch
-          const playerActivities = await activityDb.getAllActivitiesForMembershipOptimized(player.membershipId);
+          const playerActivities = await activityDb.getAllActivitiesForMembershipOptimized(
+            player.membershipId,
+            player.game === 'D1' ? 'D1' : 'D2'
+          );
           for (const activity of playerActivities) {
             const period = activity.period;
             const d = period ? new Date(period) : null;
@@ -315,7 +318,13 @@ export class ExportService {
         console.log('[ExportService] Exporting for date:', { from: options.from, month, day });
         for (const player of selectedPlayers) {
           // Gather per-membership activities for the date across all characters
-          const acts = await activityDb.getActivitiesByDateForMembership(player.membershipId, month, day);
+          const acts = await activityDb.getActivitiesByDateForMembership(
+            player.membershipId,
+            month,
+            day,
+            undefined,
+            player.game === 'D1' ? 'D1' : 'D2'
+          );
           for (const activity of acts) {
             const period = activity.period;
             const d = period ? new Date(period) : null;
@@ -460,7 +469,10 @@ export class ExportService {
       const summary: any[] = [];
       for (const player of selectedPlayers) {
         // Assume activityDb.getAccountSummary returns stats for the player
-        const stats = await activityDb.getAccountSummary(player.membershipId);
+        const stats = await activityDb.getAccountSummary(
+          player.membershipId,
+          player.game === 'D1' ? 'D1' : 'D2'
+        );
         // Derive total seals from Bungie titles (cached if possible)
         const cacheKey = canonicalAccountKey(player);
         let titlesList = titleCache.get(cacheKey);

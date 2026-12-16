@@ -500,7 +500,10 @@ export class ActivityBreakdownService {
       // Legacy D1 rows sometimes omit `game`; treat untagged rows on a D1 scope as D1.
       // Do not pull untagged into D2 (would mix games on shared membership ids).
       if (scope.game === 'D1') {
-        const all = await this.activityDb.getAllActivitiesForMembershipOptimized(scope.membershipId);
+        const all = await this.activityDb.getAllActivitiesForMembershipOptimized(
+          scope.membershipId,
+          'D1'
+        );
         const tagged = new Set(
           list.map(a => a.activityDetails?.instanceId).filter(Boolean).map(String)
         );

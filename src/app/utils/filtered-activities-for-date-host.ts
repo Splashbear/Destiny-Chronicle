@@ -20,8 +20,9 @@ export function buildFilteredActivitiesForDateHost(c: any) {
       characterIds: string[],
       month: number,
       day: number,
-      year?: number
-    ) => c.activitiesForCharacters(membershipId, characterIds, month, day, year),
+      year?: number,
+      game?: 'D1' | 'D2'
+    ) => c.activitiesForCharacters(membershipId, characterIds, month, day, year, game),
     getManifest: () => c.manifest,
     setFilteredActivitiesForDate: (list: any) => {
       c.filteredActivitiesForDate = list;

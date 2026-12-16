@@ -26,8 +26,13 @@ describe('Activity Breakdown late rows', () => {
   it('raises the total when a row is stored after the tab is open', fakeAsync(() => {
     const db = {
       rows: [stored('1', 3600)],
-      getAllActivitiesForMembershipOptimized(membershipId: string) {
-        return Promise.resolve(this.rows.filter(row => row.membershipId === membershipId));
+      getAllActivitiesForMembershipOptimized(membershipId: string, game: 'D1' | 'D2') {
+        return Promise.resolve(
+          this.rows.filter(row => row.membershipId === membershipId && (row.game || 'D2') === game)
+        );
+      },
+      getActivitiesForMembershipAndGame(membershipId: string, game: 'D1' | 'D2') {
+        return this.getAllActivitiesForMembershipOptimized(membershipId, game);
       },
     };
     const manifest = {

@@ -669,7 +669,8 @@ export class FireteamStatsService {
     const metaById = new Map<string, MissingPgcrEntry>();
 
     for (const membershipId of membershipIds) {
-      const acts = await this.activityDb.getActivityIdentityForMembership(membershipId);
+      // Played With is D2 — never pull shared-membership D1 rows.
+      const acts = await this.activityDb.getActivityIdentityForMembership(membershipId, 'D2');
       for (const a of acts) {
         const inst = a.instanceId;
         if (!inst) {
@@ -698,7 +699,7 @@ export class FireteamStatsService {
   private async collectInstanceIds(membershipIds: string[]): Promise<string[]> {
     const ids = new Set<string>();
     for (const membershipId of membershipIds) {
-      const acts = await this.activityDb.getActivityIdentityForMembership(membershipId);
+      const acts = await this.activityDb.getActivityIdentityForMembership(membershipId, 'D2');
       for (const a of acts) {
         if (a.instanceId) {
           ids.add(a.instanceId);

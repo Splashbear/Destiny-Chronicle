@@ -52,16 +52,12 @@ export class FirstActivityService {
     }
 
     try {
-      // Query all activities for membershipId, filter by game/date validity, then sort by period asc
-      let acts: StoredActivity[] = await this.db.activities
-        .where('membershipId')
-        .equals(player.membershipId)
+      // membershipId + game — D1/D2 share PSN/Xbox membership IDs.
+      const game = player.game === 'D1' ? 'D1' : 'D2';
+      let acts: StoredActivity[] = (
+        await this.db.getActivitiesForMembershipAndGame(player.membershipId, game)
+      )
         .filter(a => {
-          const g = (a as any).game as 'D1' | 'D2' | undefined;
-          // Enforce game separation when tagged; if missing, assume it matches the player's game
-          if (g && g !== player.game) {
-            return false;
-          }
           const d = new Date(a.period);
           if (!(d instanceof Date) || isNaN(d.getTime())) {
             return false;
@@ -71,7 +67,7 @@ export class FirstActivityService {
           }
           return true; // No mode/type filtering – earliest by date wins
         })
-        .sortBy('period');
+        .sort((a, b) => new Date(a.period).getTime() - new Date(b.period).getTime());
 
       // Optional: restrict to specific characterIds if provided (stringify — IDB/Bungie type drift)
       if (player.characterIds && player.characterIds.length) {

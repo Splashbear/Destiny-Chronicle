@@ -68,7 +68,8 @@ export class ArchiveHtmlReportService {
       opts.onProgress?.(progress);
 
       const activities = await this.activityDb.getAllActivitiesForMembershipOptimized(
-        player.membershipId
+        player.membershipId,
+        player.game === 'D1' ? 'D1' : 'D2'
       );
 
       const characters = opts.getCharacters(opts.getPlayerKey(player)) || [];
