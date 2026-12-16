@@ -1,21 +1,31 @@
-# Regression baselines (CODE_CLEANUP_SPEC Step 1)
+# Baselines (regression + accuracy)
+
+## Regression (CODE_CLEANUP_SPEC Step 1)
 
 Committed snapshot for Splashbear#1078 Cross Save PSN (D2 `…2437`) + Puddlecubs PSN (D1 `…4164`).
 
-## Contents
-
 - `splashbear-psn-puddlecubs-d1.json` — activity count, activity time (seconds), seal count, raid/dungeon firsts, Played With top 10
 
-Accounts are keyed by `game` + `membershipId` (+ `membershipType`), never by display name.
-
-## Commands
-
 ```bash
-# Compare against committed baseline
 npm run e2e:regression
-
-# Recapture after intentional data/behavior changes
 npm run e2e:regression:update
 ```
 
-Headless title / Played With fetches can flake; the e2e soft-skips those fields when empty and still hard-fails on activity count, time, and firsts.
+## Accuracy (SAFE_ACCURACY_FIXES Step 0)
+
+Standard **6-account** Splashbear case (D2 Xbox/PSN/Steam, D1 Xbox/PSN Splashbear, D1 Puddlecubs PSN).
+
+- `accuracy-splashbear-6.json` — per-account totals, type counts, firsts top 10, breakdown, D1 medals, journal counts for 5 fixed dates, tab non-empty flags, load time
+
+```bash
+# Capture baseline A against production (commit the JSON)
+BASE_URL=https://destinychronicle.com npm run e2e:accuracy:update
+
+# Compare current app to committed baseline
+npm run e2e:accuracy
+
+# Diff two snapshot files
+npm run accuracy:diff -- e2e/baselines/accuracy-splashbear-6.json path/to/other.json
+```
+
+Accounts are keyed by `game` + `membershipId` (+ `membershipType`), never by display name.

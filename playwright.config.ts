@@ -11,12 +11,16 @@ export default defineConfig({
     baseURL: 'http://localhost:4200',
     trace: 'on-first-retry',
   },
-  webServer: {
-    command: 'npm run start',
-    url: 'http://localhost:4200',
-    reuseExistingServer: !process.env.CI,
-    timeout: 180000,
-  },
+  // Skip local serve when pointing at production / remote (accuracy baseline A).
+  webServer:
+    process.env.BASE_URL && !/localhost|127\.0\.0\.1/i.test(process.env.BASE_URL)
+      ? undefined
+      : {
+          command: 'npm run start',
+          url: 'http://localhost:4200',
+          reuseExistingServer: !process.env.CI,
+          timeout: 180000,
+        },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
   ],

@@ -1,0 +1,166 @@
+/**
+ * SAFE_ACCURACY_FIXES Step 0 — Splashbear 6-account accuracy snapshot.
+ *
+ * Capture baseline A (production):
+ *   set UPDATE_ACCURACY_BASELINE=1
+ *   set BASE_URL=https://destinychronicle.com
+ *   npx playwright test e2e/accuracy-snapshot.spec.ts
+ *
+ * Compare against committed baseline:
+ *   npm run e2e:accuracy
+ *
+ * Diff two JSON files:
+ *   npm run accuracy:diff -- e2e/baselines/accuracy-splashbear-6.json path/to/other.json
+ */
+
+import { test, expect } from '@playwright/test';
+import * as fs from 'fs';
+import * as path from 'path';
+import {
+  ACCURACY_BASELINE_FILENAME,
+  ACCURACY_FIXTURE_ACCOUNTS,
+  accuracyFixturePlayersJson,
+  diffAccuracySnapshots,
+  type AccuracySnapshot,
+} from '../src/app/utils/accuracy-snapshot';
+
+const BASE_URL = (process.env['BASE_URL'] || 'http://localhost:4200').replace(/\/$/, '');
+const LOAD_TIMEOUT_MS = 20 * 60_000;
+const UPDATE =
+  process.env['UPDATE_ACCURACY_BASELINE'] === '1' ||
+  process.env['UPDATE_ACCURACY_BASELINE'] === 'true';
+const BASELINE_PATH = path.join(__dirname, 'baselines', ACCURACY_BASELINE_FILENAME);
+
+function shareUrl(): string {
+  const url = new URL('/share', BASE_URL);
+  url.searchParams.set('players', encodeURIComponent(accuracyFixturePlayersJson()));
+  return url.toString();
+}
+
+type DcProbe = {
+  ready: () => boolean;
+  prepareAccuracySnapshot: () => Promise<{
+    journalByAccount: Record<string, Record<string, number>>;
+    tabsNonEmpty: AccuracySnapshot['tabsNonEmpty'];
+    d1MedalCount: number | null;
+  }>;
+  getAccuracySnapshot: (meta: Record<string, unknown>) => AccuracySnapshot;
+  awaitTitles?: () => Promise<void>;
+};
+
+async function waitForProbe(page: import('@playwright/test').Page): Promise<void> {
+  await page.waitForFunction(
+    () => !!(window as unknown as { __dcRegression?: DcProbe }).__dcRegression?.getAccuracySnapshot,
+    { timeout: 60_000 }
+  );
+}
+
+async function waitReady(page: import('@playwright/test').Page): Promise<void> {
+  await page.waitForFunction(
+    () => !!(window as unknown as { __dcRegression?: DcProbe }).__dcRegression?.ready?.(),
+    { timeout: LOAD_TIMEOUT_MS }
+  );
+}
+
+test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
+  // Cold 6-account archive load + journal date probes can exceed 30m on a slow link.
+  test.setTimeout(45 * 60_000);
+
+  test('capture or compare Splashbear 6-account accuracy baseline', async ({ page }) => {
+    expect(ACCURACY_FIXTURE_ACCOUNTS.length).toBe(6);
+
+    const t0 = Date.now();
+    const url = shareUrl();
+    console.log('[accuracy] goto', url.slice(0, 140) + '…');
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90_000 });
+    await waitForProbe(page);
+
+    try {
+      await page
+        .getByText(/All Profiles Loaded|profile loaded successfully|Successfully loaded/i)
+        .waitFor({ state: 'visible', timeout: Math.min(LOAD_TIMEOUT_MS, 180_000) });
+    } catch {
+      // probe ready is authoritative
+    }
+
+    try {
+      await waitReady(page);
+    } catch (err) {
+      const diag = await page.evaluate(() => {
+        const w = window as unknown as { __dcRegression?: DcProbe };
+        return { ready: w.__dcRegression?.ready?.() ?? false, href: location.href.slice(0, 160) };
+      });
+      console.error('[accuracy] not ready', diag, err);
+      throw err;
+    }
+
+    await page.evaluate(async () => {
+      const w = window as unknown as { __dcRegression?: DcProbe };
+      await w.__dcRegression?.awaitTitles?.();
+    });
+
+    const prepared = await page.evaluate(async () => {
+      const w = window as unknown as { __dcRegression?: DcProbe };
+      return w.__dcRegression!.prepareAccuracySnapshot();
+    });
+
+    const loadTimeMs = Date.now() - t0;
+    // Live destinychronicle.com SPA lacks the probe until this PR merges.
+    // Local ng serve + /dc-archive proxy uses the same public archive API as production.
+    const source = /destinychronicle\.com/i.test(BASE_URL)
+      ? 'production'
+      : /localhost|127\.0\.0\.1/i.test(BASE_URL)
+        ? 'local-prod-archive'
+        : 'custom';
+
+    const snap = await page.evaluate(
+      ({ meta }) => {
+        const w = window as unknown as { __dcRegression?: DcProbe };
+        return w.__dcRegression!.getAccuracySnapshot(meta);
+      },
+      {
+        meta: {
+          label: 'accuracy-splashbear-6',
+          source,
+          baseUrl: BASE_URL,
+          loadTimeMs,
+          journalByAccount: prepared.journalByAccount,
+          tabsNonEmpty: prepared.tabsNonEmpty,
+          d1MedalCount: prepared.d1MedalCount,
+        },
+      }
+    );
+
+    console.log(
+      '[accuracy] accounts=',
+      snap.accounts.length,
+      'activities=',
+      snap.aggregate.totalActivities,
+      'timeInActivities=',
+      snap.aggregate.timeInActivitiesSeconds,
+      'loadMs=',
+      snap.loadTimeMs
+    );
+
+    if (UPDATE) {
+      fs.mkdirSync(path.dirname(BASELINE_PATH), { recursive: true });
+      fs.writeFileSync(BASELINE_PATH, JSON.stringify(snap, null, 2) + '\n', 'utf8');
+      console.log('[accuracy] wrote', BASELINE_PATH);
+      expect(snap.accounts.length).toBe(6);
+      expect(snap.aggregate.totalActivities).toBeGreaterThan(0);
+      return;
+    }
+
+    if (!fs.existsSync(BASELINE_PATH)) {
+      throw new Error(
+        `Missing baseline ${BASELINE_PATH}. Capture with UPDATE_ACCURACY_BASELINE=1 against production.`
+      );
+    }
+    const expected = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8')) as AccuracySnapshot;
+    const diffs = diffAccuracySnapshots(expected, snap);
+    if (diffs.length) {
+      console.error('[accuracy] diffs:\n' + diffs.map((d) => `  ${d.path}: ${JSON.stringify(d.expected)} → ${JSON.stringify(d.actual)}`).join('\n'));
+    }
+    expect(diffs).toEqual([]);
+  });
+});
