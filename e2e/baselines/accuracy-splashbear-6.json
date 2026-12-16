@@ -19,9 +19,9 @@
     },
     {
       "path": "accounts[d2-psn-splashbear].totalActivities",
-      "note": "IDB/card over-counts vs breakdown unique runs — duplicate instanceId rows (see e2e/baselines/accuracy-gap-audit.json). Separate report (not a dupe): 4 Locus of Wailing Grief encounters are breakdown-exclude-encounter.",
+      "note": "IDB/card 17,697 = 17,644 unique games + 53 duplicate instanceId rows (accuracy-gap-audit.json). Breakdown shows 17,640 because it also drops 4 Locus of Wailing Grief encounters (real games) — open product decision whether those should count in Breakdown.",
       "observed": 17697,
-      "expected": 17640
+      "expected": 17644
     },
     {
       "path": "accounts[d1-psn-puddlecubs].totalActivities",
@@ -734,5 +734,6 @@
     "titles": true,
     "playedWith": true,
     "tyra": true
-  }
+  },
+  "timezoneId": "America/New_York"
 }

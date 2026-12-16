@@ -7,6 +7,7 @@ import {
   ACCURACY_FIXTURE_ACCOUNTS,
   ACCURACY_JOURNAL_DATES,
   ACCURACY_SNAPSHOT_VERSION,
+  ACCURACY_TIMEZONE_ID,
   type AccuracyAccountSlice,
   type AccuracyPlayedWithProbe,
   type AccuracySnapshot,
@@ -478,6 +479,7 @@ export function getAccuracySnapshot(
     label?: string;
     source?: string;
     baseUrl?: string;
+    timezoneId?: string;
     loadTimeMs?: number;
     loadTimeInformational?: boolean;
     journalByAccount?: Record<string, Record<string, number>>;
@@ -599,6 +601,7 @@ export function getAccuracySnapshot(
     source: meta.source || 'unknown',
     baseUrl: meta.baseUrl || '',
     capturedAt: new Date().toISOString(),
+    timezoneId: String(meta.timezoneId || '') || ACCURACY_TIMEZONE_ID,
     loadTimeMs: Math.round(Number(meta.loadTimeMs) || 0),
     loadTimeInformational: meta.loadTimeInformational !== false,
     knownWrong: [...ACCURACY_DEFAULT_KNOWN_WRONG],

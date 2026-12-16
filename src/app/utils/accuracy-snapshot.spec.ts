@@ -3,6 +3,7 @@ import {
   ACCURACY_FIXTURE_ACCOUNTS,
   ACCURACY_JOURNAL_DATES,
   ACCURACY_SNAPSHOT_VERSION,
+  ACCURACY_TIMEZONE_ID,
   canonicalAccuracySnapshot,
   diffAccuracySnapshots,
   type AccuracySnapshot,
@@ -21,6 +22,7 @@ function sample(overrides: Partial<AccuracySnapshot> = {}): AccuracySnapshot {
     source: 'local-prod-archive',
     baseUrl: 'http://localhost:4200',
     capturedAt: '2026-12-15T00:00:00.000Z',
+    timezoneId: ACCURACY_TIMEZONE_ID,
     loadTimeMs: 12345,
     loadTimeInformational: true,
     knownWrong: [...ACCURACY_DEFAULT_KNOWN_WRONG],
@@ -81,6 +83,11 @@ describe('accuracy-snapshot', () => {
 
   it('includes a dense D1 PSN Splashbear journal date', () => {
     expect(ACCURACY_JOURNAL_DATES).toContain('2017-07-24');
+  });
+
+  it('pins America/New_York for journal calendar days', () => {
+    expect(ACCURACY_TIMEZONE_ID).toBe('America/New_York');
+    expect(canonicalAccuracySnapshot(sample()).timezoneId).toBe('America/New_York');
   });
 
   it('canonical form ignores informational load time', () => {

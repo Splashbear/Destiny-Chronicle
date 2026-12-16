@@ -19,6 +19,7 @@ import * as path from 'path';
 import {
   ACCURACY_BASELINE_FILENAME,
   ACCURACY_FIXTURE_ACCOUNTS,
+  ACCURACY_TIMEZONE_ID,
   accuracyFixturePlayersJson,
   diffAccuracySnapshots,
   type AccuracySnapshot,
@@ -72,6 +73,8 @@ async function waitReady(page: import('@playwright/test').Page): Promise<void> {
 test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
   // Cold 6-account load + journal + medals + per-D2 Played With can exceed 45m.
   test.setTimeout(60 * 60_000);
+  // Pin local calendar-day journal matching (Activities uses getMonth/getDate).
+  test.use({ timezoneId: ACCURACY_TIMEZONE_ID });
 
   test('capture or compare Splashbear 6-account accuracy baseline', async ({ page }) => {
     expect(ACCURACY_FIXTURE_ACCOUNTS.length).toBe(6);
@@ -130,6 +133,7 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
           label: 'accuracy-splashbear-6',
           source,
           baseUrl: BASE_URL,
+          timezoneId: ACCURACY_TIMEZONE_ID,
           loadTimeMs,
           loadTimeInformational: true,
           journalByAccount: prepared.journalByAccount,
@@ -152,9 +156,12 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
       snap.aggregate.timeInActivitiesSeconds,
       'loadMs=',
       snap.loadTimeMs,
+      'tz=',
+      snap.timezoneId,
       'playedWith=',
       snap.playedWithProbe?.diagnosis
     );
+    expect(snap.timezoneId).toBe(ACCURACY_TIMEZONE_ID);
 
     // Gate sanity: D2 must be 0 on 2015-09-15; journal counts must vary by date.
     for (const acct of snap.accounts.filter((a) => a.game === 'D2')) {

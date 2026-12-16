@@ -9,9 +9,13 @@
 - **Open:** [PR #188](https://github.com/Splashbear/Destiny-Chronicle/pull/188) — SAFE_ACCURACY Step 0. **Do not merge.**
 - Handoff: `agent-tools/cursor-handoff/STEP0_ACCURACY_SAFETY_STATUS.md`
 - **Played With local empty:** test-setup — `/dc-archive` proxy timeout (`ECONNRESET` on `POST /played-with/stats`). Fixed with 10 min proxy timeout; probe POSTs per D2 membershipId. Baseline has distinct top 10 per D2 account.
-- **IDB↔breakdown gaps:** audit `e2e/baselines/accuracy-gap-audit.json` — d2-psn (−57) dupes + 4 Locus encounter drops (reported, not fixed); puddlecubs (−18) all dupes; d1-psn (−1) dupe `6623088669`. Dupes added to `knownWrong`. Journal date **2017-07-24** added for dense D1 PSN Splashbear day.
+- **IDB↔breakdown gaps:** audit `e2e/baselines/accuracy-gap-audit.json`
+  - d2-psn: 17,697 IDB = **17,644** unique + **53** dupes; Breakdown **17,640** also drops **4 Locus of Wailing Grief** encounters (real games) — **open product decision**. `knownWrong.expected` = 17644.
+  - puddlecubs (−18) / d1-psn (−1): all dupes → `knownWrong`.
+- **Journal 2017-07-24 = 7 (not 34):** probe is correct. Activities journal uses **local** calendar day (`matchesCalendarDay` / `getMonth`/`getDate`). The audit’s “34” was `period.slice(0,10)` **UTC** day — near-midnight rows cross the boundary. Not a filter bug; gap-audit date list now prefers local buckets.
+- **Timezone pin:** Playwright `timezoneId: America/New_York` for accuracy e2e; recorded on baseline as `timezoneId`. Host was already NY — counts unchanged, no full recapture.
 - **CI:** `test:utils` workflow line still needs a push with `workflow` OAuth scope (snippet in PR body / STEP0 handoff).
-- Baseline A recaptured (~28,932 activities). Pushed `2470a19`.
+- Baseline A ~28,932 activities.
 
 ## Progress (2026-12-07) — Anniversary "cleared alone" + chip DOM stability (review only)
 

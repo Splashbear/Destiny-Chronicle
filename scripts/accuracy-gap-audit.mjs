@@ -145,18 +145,30 @@ const report = await page.evaluate(async (targets) => {
       counted.push(iid);
     }
 
-    // Dates with games for d1-psn-splashbear
+    // Dates with games for d1-psn-splashbear — local calendar day (same rule as Activities journal).
+    // UTC period.slice(0,10) is wrong for journal picks (timezone day boundary).
     if (acct.key === 'd1-psn-splashbear') {
-      const byDay = new Map();
+      const byLocalDay = new Map();
+      const byUtcDay = new Map();
       for (const a of raw) {
-        const day = String(a.period || '').slice(0, 10);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
-        byDay.set(day, (byDay.get(day) || 0) + 1);
+        const period = String(a.period || '');
+        const utcDay = period.slice(0, 10);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(utcDay)) {
+          byUtcDay.set(utcDay, (byUtcDay.get(utcDay) || 0) + 1);
+        }
+        const d = new Date(period);
+        if (Number.isNaN(d.getTime())) continue;
+        const localDay = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        byLocalDay.set(localDay, (byLocalDay.get(localDay) || 0) + 1);
       }
-      out.d1PsnSplashbearDates = [...byDay.entries()]
+      out.d1PsnSplashbearDates = [...byLocalDay.entries()]
         .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
         .slice(0, 25)
-        .map(([date, count]) => ({ date, count }));
+        .map(([date, count]) => ({ date, count, bucket: 'local' }));
+      out.d1PsnSplashbearDatesUtc = [...byUtcDay.entries()]
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .slice(0, 5)
+        .map(([date, count]) => ({ date, count, bucket: 'utc-slice' }));
     }
 
     const gap = idbCount - breakdownRuns;

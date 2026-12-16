@@ -9,7 +9,10 @@ export const ACCURACY_SNAPSHOT_VERSION = 2 as const;
 /** Fixed journal dates probed on every capture (UTC calendar days). */
 export const ACCURACY_JOURNAL_DATES = [
   '2015-09-15',
-  /** Dense D1 PSN Splashbear day (gap audit: 34 activities). */
+  /**
+   * Non-zero D1 PSN Splashbear journal day (local calendar; Activities tab rule).
+   * UTC period.slice(0,10) once showed 34 here — that is not the journal count.
+   */
   '2017-07-24',
   '2017-09-06',
   '2018-09-14',
@@ -95,6 +98,9 @@ export const ACCURACY_FIXTURE_ACCOUNTS: AccuracyAccountRef[] = [
 
 export const ACCURACY_BASELINE_FILENAME = 'accuracy-splashbear-6.json';
 
+/** Playwright + journal calendar-day pin for reproducible accuracy captures. */
+export const ACCURACY_TIMEZONE_ID = 'America/New_York';
+
 /**
  * Documented wrong numbers still present in the live UI / snapshot until later PRs.
  * Diff gates should treat these as expected debt, not surprise regressions.
@@ -113,9 +119,9 @@ export const ACCURACY_DEFAULT_KNOWN_WRONG: AccuracyKnownWrong[] = [
   {
     path: 'accounts[d2-psn-splashbear].totalActivities',
     note:
-      'IDB/card over-counts vs breakdown unique runs — duplicate instanceId rows (see e2e/baselines/accuracy-gap-audit.json). Separate report (not a dupe): 4 Locus of Wailing Grief encounters are breakdown-exclude-encounter.',
+      'IDB/card 17,697 = 17,644 unique games + 53 duplicate instanceId rows (accuracy-gap-audit.json). Breakdown shows 17,640 because it also drops 4 Locus of Wailing Grief encounters (real games) — open product decision whether those should count in Breakdown.',
     observed: 17697,
-    expected: 17640,
+    expected: 17644,
   },
   {
     path: 'accounts[d1-psn-puddlecubs].totalActivities',
@@ -189,6 +195,8 @@ export interface AccuracySnapshot {
   source: string;
   baseUrl: string;
   capturedAt: string;
+  /** IANA timezone used for Playwright + local journal day matching (gated). */
+  timezoneId: string;
   /**
    * Wall-clock load+probe time. Informational only when loadTimeInformational is true
    * (dev serve / cold archive) — excluded from canonical diff gates.
@@ -301,6 +309,7 @@ export function canonicalAccuracySnapshot(
   return {
     version: ACCURACY_SNAPSHOT_VERSION,
     source: snap.source || '',
+    timezoneId: String(snap.timezoneId || '') || ACCURACY_TIMEZONE_ID,
     loadTimeInformational: snap.loadTimeInformational !== false,
     knownWrong: normalizeKnownWrong(snap.knownWrong),
     playedWithProbe: {
