@@ -14,7 +14,7 @@
   3. `SiteAnalyticsService.event` — sole custom-event path (`withSanitizedPageFields`)
   4. Callers → service only: `trackAccountLookup` / `trackLookupError` (player-search UI + host adapter), `trackFeatureView` (tab-change, played-with, seal-poster), `event('scroll_depth'|'first_card_visible')` (scroll-depth-beacon)
 - No other `gtag(` / `dataLayer` writers under `src/`.
-- Expected Splashbear accuracy diff: **NONE**.
+- Splashbear gated accuracy: **MATCH** (no diffs).
 - **Do not merge** until Travis reviews.
 
 ## Progress (2026-12-16) — Step 2 Fix 4 D1 medals current characters only (merged #192)
