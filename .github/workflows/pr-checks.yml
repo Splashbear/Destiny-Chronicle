@@ -8,6 +8,7 @@ on:
       - 'api-server/**'
       - 'tsconfig*.json'
       - 'package*.json'
+      - 'scripts/run-util-specs.mjs'
       - '.github/workflows/pr-checks.yml'
 
 jobs:
@@ -30,6 +31,9 @@ jobs:
       
       - name: Type check Angular app
         run: npx tsc -p tsconfig.app.json --noEmit
+
+      - name: Util unit tests
+        run: npm run test:utils
 
   api-server-tests:
     name: API Server Tests
