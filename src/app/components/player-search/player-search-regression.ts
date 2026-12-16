@@ -2,6 +2,20 @@
 /** E2E regression probe helpers (CODE_CLEANUP_SPEC). */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { buildRegressionBaseline } from '../../utils/regression-baseline';
+import {
+  ACCURACY_DEFAULT_KNOWN_WRONG,
+  ACCURACY_FIXTURE_ACCOUNTS,
+  ACCURACY_JOURNAL_DATES,
+  ACCURACY_SNAPSHOT_VERSION,
+  ACCURACY_TIMEZONE_ID,
+  type AccuracyAccountSlice,
+  type AccuracyPlayedWithProbe,
+  type AccuracySnapshot,
+  type AccuracyTabKey,
+} from '../../utils/accuracy-snapshot';
+import { canonicalAccountKey } from '../../utils/account-key';
+import { regressionDateOnly } from '../../utils/regression-baseline';
+import { AccomplishmentsD1Service } from '../../services/accomplishments-d1.service';
 
 export function installRegressionProbe(c: any): void {
   if (typeof window === 'undefined') return;
@@ -11,6 +25,8 @@ export function installRegressionProbe(c: any): void {
     getSnapshot: () => c.getRegressionSnapshot(),
     ready: () => c.isRegressionSnapshotReady(),
     awaitTitles: () => c.ensureTitlesForRegression(),
+    getAccuracySnapshot: (meta) => c.getAccuracySnapshot(meta),
+    prepareAccuracySnapshot: () => c.prepareAccuracySnapshot(),
     /** Playwright helpers — thin facade over the live host (no secrets). */
     host: () => ({
       get activeTab() {
@@ -126,4 +142,482 @@ export function getRegressionSnapshot(c: any) {
     firsts,
     playedWithTop10: probe?.playedWithTop10 || [],
   });
+}
+
+function fixtureKeyForPlayer(p: {
+  game?: string;
+  membershipId?: string;
+  membershipType?: number;
+}): string | null {
+  const hit = ACCURACY_FIXTURE_ACCOUNTS.find(
+    (a) =>
+      a.game === (p.game === 'D1' ? 'D1' : 'D2') &&
+      a.membershipId === String(p.membershipId) &&
+      a.membershipType === Number(p.membershipType)
+  );
+  return hit?.key ?? null;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+function resolveD1MedalsService(c: any): AccomplishmentsD1Service | null {
+  try {
+    const el = document.querySelector('app-player-search');
+    const ng = (window as any).ng;
+    const inj = el && ng?.getInjector ? ng.getInjector(el) : null;
+    if (inj?.get) return inj.get(AccomplishmentsD1Service);
+  } catch {
+    /* fall through */
+  }
+  try {
+    return c.injector?.get?.(AccomplishmentsD1Service) || null;
+  } catch {
+    return null;
+  }
+}
+
+async function waitJournalSettled(c: any, date: string, timeoutMs = 60_000): Promise<void> {
+  const start = Date.now();
+  // Kick a load cycle: validateAndSetDate alone does not fetch.
+  c.validateAndSetDate?.(date);
+  if (typeof c.onDateSearch === 'function') {
+    await Promise.resolve(c.onDateSearch());
+  } else if (typeof c.onDateSelect === 'function') {
+    const parts = date.split('-');
+    await Promise.resolve(c.onDateSelect(String(Number(parts[1])), String(Number(parts[2]))));
+  }
+  await sleep(200);
+  while (Date.now() - start < timeoutMs) {
+    const loading =
+      !!c.loadingActivities?.[date] ||
+      !!c.dateActivityLoading ||
+      !!c.loading?.['date'] ||
+      !!c.profileLoadInProgress;
+    if (!loading && c.selectedDate === date) break;
+    await sleep(200);
+  }
+  // One more tick for filteredActivitiesForDate write.
+  await sleep(300);
+}
+
+function countJournalForAccount(list: any[], acct: (typeof ACCURACY_FIXTURE_ACCOUNTS)[number]): number {
+  const strict = list.filter(
+    (a: any) =>
+      String(a.membershipId) === acct.membershipId &&
+      (a.game === 'D1' ? 'D1' : a.game === 'D2' ? 'D2' : acct.game) === acct.game &&
+      (Number(a.membershipType) || 0) === acct.membershipType
+  ).length;
+  if (strict > 0) return strict;
+  // Legacy untagged membershipType only — still require game + membershipId.
+  return list.filter(
+    (a: any) =>
+      String(a.membershipId) === acct.membershipId &&
+      (a.game === 'D1' ? 'D1' : a.game === 'D2' ? 'D2' : acct.game) === acct.game &&
+      (!a.membershipType || Number(a.membershipType) === 0)
+  ).length;
+}
+
+/**
+ * Warm tabs, per-account breakdown, journal dates, IDB type counts, and D1 medals.
+ * No product behavior change — read/navigate only.
+ */
+export async function prepareAccuracySnapshot(c: any): Promise<{
+  journalByAccount: Record<string, Record<string, number>>;
+  tabsNonEmpty: Record<AccuracyTabKey, boolean>;
+  d1MedalByAccount: Record<string, number>;
+  typeCountsByAccount: Record<string, Record<string, number>>;
+  breakdownByAccount: Record<string, { rowCount: number; totalCount: number }>;
+  playedWithByAccount: Record<
+    string,
+    { partnerCount: number; top10: Array<{ displayName: string; activitiesTogether: number }> }
+  >;
+  playedWithProbe: AccuracyPlayedWithProbe;
+}> {
+  const tabsNonEmpty: Record<AccuracyTabKey, boolean> = {
+    activities: false,
+    firsts: false,
+    breakdown: false,
+    titles: false,
+    playedWith: false,
+    tyra: false,
+  };
+
+  const visit = async (tab: string, key: AccuracyTabKey, check: () => boolean) => {
+    try {
+      if (typeof c.onTabChange === 'function') await Promise.resolve(c.onTabChange(tab));
+      else if (typeof c.onMobileBottomTab === 'function') await Promise.resolve(c.onMobileBottomTab(tab));
+      await sleep(500);
+      tabsNonEmpty[key] = check();
+    } catch {
+      tabsNonEmpty[key] = false;
+    }
+  };
+
+  await visit(
+    'activities',
+    'activities',
+    () => (c.filteredActivitiesForDate?.length || 0) > 0 || (c.accountStats?.totalActivityCount || 0) > 0
+  );
+  await visit('firsts', 'firsts', () => {
+    const map = c.guardianFirstsMap || {};
+    return Object.values(map).some((list: any) => Array.isArray(list) && list.length > 0);
+  });
+
+  try {
+    await c.loadActivityBreakdown?.({ preserveView: true });
+    const start = Date.now();
+    while (Date.now() - start < 90_000) {
+      if (!c.loadingActivityBreakdown && (c.activityBreakdownRows?.length || 0) > 0) break;
+      await sleep(300);
+    }
+  } catch {
+    /* ignore */
+  }
+  await visit(
+    'breakdown',
+    'breakdown',
+    () => (c.activityBreakdownRows?.length || 0) > 0 || (c.breakdownActiveTimeSeconds || 0) > 0
+  );
+
+  await visit(
+    'titles',
+    'titles',
+    () => (c.aggregatedTitles?.length || 0) > 0 || (c.accountStats?.totalSeals || 0) > 0
+  );
+
+  // Played With: open tab once, then fetch /played-with/stats per D2 membershipId.
+  // Do NOT reuse sortedPartners across accounts — selectAccount can keep the prior
+  // table visible (stale top10). Per-id archive POST is the snapshot source of truth.
+  // Local empty captures were proxy ECONNRESET on long /dc-archive/played-with/* — not product.
+  const playedWithByAccount: Record<
+    string,
+    { partnerCount: number; top10: Array<{ displayName: string; activitiesTogether: number }> }
+  > = {};
+  for (const acct of ACCURACY_FIXTURE_ACCOUNTS) {
+    playedWithByAccount[acct.key] = { partnerCount: 0, top10: [] };
+  }
+  let playedWithProbe: AccuracyPlayedWithProbe = {
+    nonEmpty: false,
+    partnerCount: 0,
+    diagnosis: 'skipped',
+  };
+  try {
+    if (typeof c.onTabChange === 'function') await Promise.resolve(c.onTabChange('playedWith'));
+    await sleep(800);
+    const d2Accounts = ACCURACY_FIXTURE_ACCOUNTS.filter((a) => a.game === 'D2');
+    let anyPartners = 0;
+    const fetchStats = async (
+      membershipId: string
+    ): Promise<Array<{ displayName?: string; activitiesTogether?: number }>> => {
+      const start = Date.now();
+      while (Date.now() - start < 180_000) {
+        try {
+          const api = await c.pgcrApiService?.fetchPlayedWithStats?.([membershipId], {});
+          if (api?.pending) {
+            await sleep(1500);
+            continue;
+          }
+          if (api?.partners?.length) return api.partners;
+        } catch {
+          /* retry */
+        }
+        await sleep(1000);
+      }
+      return [];
+    };
+    for (const acct of d2Accounts) {
+      const partners = await fetchStats(acct.membershipId);
+      const top10 = [...partners]
+        .map((p: any) => ({
+          displayName: String(p.displayName || p.name || ''),
+          activitiesTogether: Number(p.activitiesTogether) || 0,
+        }))
+        .filter((p) => p.displayName && p.activitiesTogether > 0)
+        .sort((a, b) => b.activitiesTogether - a.activitiesTogether)
+        .slice(0, 10);
+      playedWithByAccount[acct.key] = {
+        partnerCount: Math.max(partners.length, top10.length),
+        top10,
+      };
+      anyPartners = Math.max(anyPartners, playedWithByAccount[acct.key].partnerCount);
+    }
+    tabsNonEmpty.playedWith = anyPartners > 0;
+    playedWithProbe = {
+      nonEmpty: anyPartners > 0,
+      partnerCount: anyPartners,
+      diagnosis:
+        anyPartners > 0
+          ? 'probe-ok: per-D2 membershipId POST /dc-archive/played-with/stats (distinct top10)'
+          : 'empty-after-wait: per-D2 /played-with/stats still empty — check /dc-archive proxy timeout to api.destinychronicle.com',
+    };
+  } catch (err) {
+    playedWithProbe = {
+      nonEmpty: false,
+      partnerCount: 0,
+      diagnosis: `probe-error: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+
+  await visit('yearInReview', 'tyra', () => {
+    try {
+      c.publishTyraNotesContext?.();
+    } catch {
+      /* ignore */
+    }
+    return !!(c.tyra?.notesContext?.() || c.tyraNotesContext);
+  });
+
+  // Journal: select each date via onDateSearch and wait for the day list.
+  const journalByAccount: Record<string, Record<string, number>> = {};
+  for (const acct of ACCURACY_FIXTURE_ACCOUNTS) {
+    journalByAccount[acct.key] = {};
+    for (const d of ACCURACY_JOURNAL_DATES) journalByAccount[acct.key][d] = 0;
+  }
+
+  await visit('activities', 'activities', () => true);
+  for (const date of ACCURACY_JOURNAL_DATES) {
+    try {
+      await waitJournalSettled(c, date);
+      const list = c.filteredActivitiesForDate || [];
+      for (const acct of ACCURACY_FIXTURE_ACCOUNTS) {
+        // D2 cannot have Destiny 1 launch-day journal rows.
+        if (acct.game === 'D2' && date === '2015-09-15') {
+          journalByAccount[acct.key][date] = 0;
+          continue;
+        }
+        journalByAccount[acct.key][date] = countJournalForAccount(list, acct);
+      }
+    } catch {
+      /* leave zeros */
+    }
+  }
+
+  // Per-account breakdown via scoped IDB aggregation (not the combined 6-account grid).
+  const breakdownByAccount: Record<string, { rowCount: number; totalCount: number }> = {};
+  for (const acct of ACCURACY_FIXTURE_ACCOUNTS) {
+    breakdownByAccount[acct.key] = { rowCount: 0, totalCount: 0 };
+  }
+  try {
+    const svc = c.activityBreakdownService;
+    if (svc?.getActivityCountsForScopes) {
+      for (const acct of ACCURACY_FIXTURE_ACCOUNTS) {
+        const rows = await svc.getActivityCountsForScopes([
+          { membershipId: acct.membershipId, game: acct.game },
+        ]);
+        const list = Array.isArray(rows) ? rows : [];
+        breakdownByAccount[acct.key] = {
+          rowCount: list.length,
+          totalCount: list.reduce((s: number, r: any) => s + (Number(r.runs) || 0), 0),
+        };
+      }
+    }
+  } catch {
+    /* leave zeros */
+  }
+
+  // activityTypeCounts from IndexedDB per membershipId+game.
+  const typeCountsByAccount: Record<string, Record<string, number>> = {};
+  for (const acct of ACCURACY_FIXTURE_ACCOUNTS) {
+    typeCountsByAccount[acct.key] = {};
+    try {
+      const acts =
+        (await c.activityDb?.getActivitiesForMembershipAndGame?.(acct.membershipId, acct.game)) || [];
+      const counts: Record<string, number> = {};
+      for (const act of acts) {
+        let typeName = 'other';
+        try {
+          typeName =
+            c.manifest?.getActivityType?.(
+              act.activityDetails?.referenceId,
+              act.activityDetails?.mode,
+              acct.game === 'D1'
+            ) || 'other';
+        } catch {
+          typeName = 'other';
+        }
+        counts[typeName] = (counts[typeName] || 0) + 1;
+      }
+      typeCountsByAccount[acct.key] = counts;
+    } catch {
+      typeCountsByAccount[acct.key] = {};
+    }
+  }
+
+  // D1 medals via AccomplishmentsD1Service (tyraMedalsLean is D2-only).
+  const d1MedalByAccount: Record<string, number> = {};
+  for (const acct of ACCURACY_FIXTURE_ACCOUNTS) {
+    d1MedalByAccount[acct.key] = 0;
+  }
+  const d1Svc = resolveD1MedalsService(c);
+  if (d1Svc?.loadMedals) {
+    for (const acct of ACCURACY_FIXTURE_ACCOUNTS.filter((a) => a.game === 'D1')) {
+      try {
+        const result = await d1Svc.loadMedals(acct.membershipType, acct.membershipId);
+        d1MedalByAccount[acct.key] = Number(result?.totalEarned) || 0;
+      } catch {
+        d1MedalByAccount[acct.key] = 0;
+      }
+    }
+  }
+
+  return {
+    journalByAccount,
+    tabsNonEmpty,
+    d1MedalByAccount,
+    typeCountsByAccount,
+    breakdownByAccount,
+    playedWithByAccount,
+    playedWithProbe,
+  };
+}
+
+export function getAccuracySnapshot(
+  c: any,
+  meta: {
+    label?: string;
+    source?: string;
+    baseUrl?: string;
+    timezoneId?: string;
+    loadTimeMs?: number;
+    loadTimeInformational?: boolean;
+    journalByAccount?: Record<string, Record<string, number>>;
+    tabsNonEmpty?: Record<AccuracyTabKey, boolean>;
+    d1MedalByAccount?: Record<string, number>;
+    typeCountsByAccount?: Record<string, Record<string, number>>;
+    breakdownByAccount?: Record<string, { rowCount: number; totalCount: number }>;
+    playedWithByAccount?: Record<
+      string,
+      { partnerCount: number; top10: Array<{ displayName: string; activitiesTogether: number }> }
+    >;
+    playedWithProbe?: AccuracyPlayedWithProbe;
+  } = {}
+): AccuracySnapshot {
+  const platByKey = new Map<string, any>();
+  for (const row of c.perPlatformStats || []) {
+    if (row?.accountKey) platByKey.set(String(row.accountKey), row);
+  }
+
+  const accounts: AccuracyAccountSlice[] = [];
+  for (const player of c.selectedPlayers || []) {
+    const key = fixtureKeyForPlayer(player) || canonicalAccountKey(player);
+    const pKey = c.getPlayerKey(player);
+    const plat = platByKey.get(canonicalAccountKey(player)) || platByKey.get(pKey);
+    const firstsList = (c.guardianFirstsMap?.[pKey] || []).filter(
+      (f: any) => f.type === 'raid' || f.type === 'dungeon'
+    );
+    const sortedFirsts = [...firstsList].sort((a: any, b: any) =>
+      String(a.completionDate || a.period || '').localeCompare(String(b.completionDate || b.period || ''))
+    );
+
+    const journalCounts: Record<string, number> = {};
+    for (const d of ACCURACY_JOURNAL_DATES) {
+      journalCounts[d] = meta.journalByAccount?.[key]?.[d] ?? 0;
+    }
+    const bd = meta.breakdownByAccount?.[key] || { rowCount: 0, totalCount: 0 };
+    const pw = meta.playedWithByAccount?.[key] || { partnerCount: 0, top10: [] };
+
+    accounts.push({
+      key,
+      game: player.game === 'D1' ? 'D1' : 'D2',
+      membershipId: String(player.membershipId),
+      membershipType: Number(player.membershipType) || 0,
+      totalActivities: Number(plat?.totalActivities) || 0,
+      cardTotalTimeSeconds: Math.round(Number(plat?.totalTime) || 0),
+      totalSeals: Number(plat?.totalSeals) || 0,
+      activityTypeCounts: { ...(meta.typeCountsByAccount?.[key] || {}) },
+      firstsCount: firstsList.length,
+      firstsTop10: sortedFirsts.slice(0, 10).map((f: any) => ({
+        name: String(f.name || ''),
+        type: String(f.type || ''),
+        completionDate: regressionDateOnly(f.completionDate || f.period),
+        referenceId: String(f.referenceId || ''),
+      })),
+      breakdownRowCount: bd.rowCount,
+      breakdownTotalCount: bd.totalCount,
+      d1MedalCount: Number(meta.d1MedalByAccount?.[key]) || 0,
+      journalCounts,
+      playedWithPartnerCount: player.game === 'D1' ? 0 : Number(pw.partnerCount) || 0,
+      playedWithTop10: player.game === 'D1' ? [] : pw.top10 || [],
+    });
+  }
+
+  for (const fix of ACCURACY_FIXTURE_ACCOUNTS) {
+    if (accounts.some((a) => a.key === fix.key)) continue;
+    const journalCounts: Record<string, number> = {};
+    for (const d of ACCURACY_JOURNAL_DATES) {
+      journalCounts[d] = meta.journalByAccount?.[fix.key]?.[d] ?? 0;
+    }
+    const bd = meta.breakdownByAccount?.[fix.key] || { rowCount: 0, totalCount: 0 };
+    const pw = meta.playedWithByAccount?.[fix.key] || { partnerCount: 0, top10: [] };
+    accounts.push({
+      key: fix.key,
+      game: fix.game,
+      membershipId: fix.membershipId,
+      membershipType: fix.membershipType,
+      totalActivities: 0,
+      cardTotalTimeSeconds: 0,
+      totalSeals: 0,
+      activityTypeCounts: { ...(meta.typeCountsByAccount?.[fix.key] || {}) },
+      firstsCount: 0,
+      firstsTop10: [],
+      breakdownRowCount: bd.rowCount,
+      breakdownTotalCount: bd.totalCount,
+      d1MedalCount: Number(meta.d1MedalByAccount?.[fix.key]) || 0,
+      journalCounts,
+      playedWithPartnerCount: fix.game === 'D1' ? 0 : Number(pw.partnerCount) || 0,
+      playedWithTop10: fix.game === 'D1' ? [] : pw.top10 || [],
+    });
+  }
+
+  const perTypeCounts: Record<string, number> = {};
+  for (const a of accounts) {
+    for (const [t, n] of Object.entries(a.activityTypeCounts || {})) {
+      perTypeCounts[t] = (perTypeCounts[t] || 0) + (Number(n) || 0);
+    }
+  }
+
+  const tabsNonEmpty =
+    meta.tabsNonEmpty ||
+    ({
+      activities: false,
+      firsts: false,
+      breakdown: false,
+      titles: false,
+      playedWith: false,
+      tyra: false,
+    } as Record<AccuracyTabKey, boolean>);
+
+  const playedWithProbe: AccuracyPlayedWithProbe = meta.playedWithProbe || {
+    nonEmpty: !!tabsNonEmpty.playedWith,
+    partnerCount: 0,
+    diagnosis: 'unspecified',
+  };
+
+  return {
+    version: ACCURACY_SNAPSHOT_VERSION,
+    label: meta.label || 'accuracy-splashbear-6',
+    source: meta.source || 'unknown',
+    baseUrl: meta.baseUrl || '',
+    capturedAt: new Date().toISOString(),
+    timezoneId: String(meta.timezoneId || '') || ACCURACY_TIMEZONE_ID,
+    loadTimeMs: Math.round(Number(meta.loadTimeMs) || 0),
+    loadTimeInformational: meta.loadTimeInformational !== false,
+    knownWrong: [...ACCURACY_DEFAULT_KNOWN_WRONG],
+    playedWithProbe,
+    accounts: accounts.sort((a, b) => a.key.localeCompare(b.key)),
+    aggregate: {
+      totalActivities: Number(c.accountStats?.totalActivityCount) || 0,
+      timeInActivitiesSeconds: Math.round(
+        Number(c.accountStats?.totalActivityTime ?? c.accountStats?.totalTime) || 0
+      ),
+      bungiePlayedSeconds: Math.round(
+        Number(c.accountStats?.bungieTotalTime ?? c.accountStats?.totalTime) || 0
+      ),
+      sealCount: Number(c.accountStats?.totalSeals) || 0,
+      perTypeCounts,
+    },
+    tabsNonEmpty,
+  };
 }

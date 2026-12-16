@@ -52,7 +52,9 @@ describe('discord-firsts-card', () => {
     expect(firstsKindOf(undefined, 'D2')).toBeNull();
   });
 
-  it("follows the site's families: Leviathan raids stay separate, Pantheon and unlisted raids are left out", () => {
+  it("follows the site's families: Leviathan raids stay separate, Pantheon is left out; listed raids (incl. Scourge) stay", () => {
+    // Hash 12 = Scourge of the Past — in D2_RAID_VARIANT_DEFS (Firsts tab), so it must appear.
+    // Hash 13 = Pantheon — own section, not on the raids card.
     const rows = [
       row({ instanceId: '1', period: '2018-01-01T20:00:00Z', activityHash: 7 }),
       row({ instanceId: '2', period: '2017-09-22T20:00:00Z', activityHash: 8 }),
@@ -61,7 +63,10 @@ describe('discord-firsts-card', () => {
       row({ instanceId: '5', period: '2025-08-23T20:00:00Z', activityHash: 14 }),
     ];
     expect(groupFirsts(rows, 'raids', 'D2', lookup).map((g) => g.baseName).sort()).toEqual([
-      'Leviathan', 'Leviathan, Spire of Stars', 'The Desert Perpetual',
+      'Leviathan',
+      'Leviathan, Spire of Stars',
+      'Scourge of the Past',
+      'The Desert Perpetual',
     ]);
   });
 

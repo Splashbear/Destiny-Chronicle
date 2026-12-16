@@ -2,14 +2,23 @@
 // Usage: node scripts/run-util-specs.mjs [src/app/utils/destiny-game.spec.ts ...]
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { basename, join, resolve } from 'node:path';
 
 const require = createRequire(import.meta.url);
 const files = process.argv.slice(2);
-if (files.length === 0) files.push('src/app/utils/destiny-game.spec.ts');
+if (files.length === 0) {
+  // Auto-discover utils specs (CI / Windows-safe; no shell `ls`).
+  const utilsDir = resolve('src/app/utils');
+  for (const name of readdirSync(utilsDir).sort()) {
+    if (name.endsWith('.spec.ts')) files.push(join('src/app/utils', name));
+  }
+}
+if (files.length === 0) {
+  console.error('No util specs found under src/app/utils');
+  process.exit(2);
+}
 
 const dir = mkdtempSync(join(tmpdir(), 'dc-specs-'));
 const out = join(dir, 'specs.cjs');
@@ -42,7 +51,7 @@ env.addReporter({
   },
 });
 for (const f of files) {
-  const name = f.split('/').pop().replace(/\.ts$/, '.js');
+  const name = basename(f).replace(/\.ts$/, '.js');
   require(join(dir, name));
 }
 await env.execute();

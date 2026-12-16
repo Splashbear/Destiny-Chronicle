@@ -1,0 +1,739 @@
+{
+  "version": 2,
+  "label": "accuracy-splashbear-6",
+  "source": "local-prod-archive",
+  "baseUrl": "http://127.0.0.1:4200",
+  "capturedAt": "2026-12-16T02:11:49.051Z",
+  "loadTimeMs": 301525,
+  "loadTimeInformational": true,
+  "knownWrong": [
+    {
+      "path": "aggregate.timeInActivitiesSeconds",
+      "note": "Currently Bungie profile minutes via totalActivityTimeOrFallback — Step 2 fix 2 wires IDB durations."
+    },
+    {
+      "path": "accounts[d1-xbox-splashbear].totalActivities",
+      "note": "Includes 26 duplicate rows; true unique count is 5,108 (observed card count 5,134).",
+      "observed": 5134,
+      "expected": 5108
+    },
+    {
+      "path": "accounts[d2-psn-splashbear].totalActivities",
+      "note": "IDB/card 17,697 = 17,644 unique games + 53 duplicate instanceId rows (accuracy-gap-audit.json). Breakdown shows 17,640 because it also drops 4 Locus of Wailing Grief encounters (real games) — open product decision whether those should count in Breakdown.",
+      "observed": 17697,
+      "expected": 17644
+    },
+    {
+      "path": "accounts[d1-psn-puddlecubs].totalActivities",
+      "note": "IDB/card over-counts vs breakdown — all duplicate instanceId rows (accuracy-gap-audit.json).",
+      "observed": 2519,
+      "expected": 2501
+    },
+    {
+      "path": "accounts[d1-psn-splashbear].totalActivities",
+      "note": "IDB/card over-counts vs breakdown — duplicate instanceId 6623088669 (accuracy-gap-audit.json).",
+      "observed": 736,
+      "expected": 735
+    }
+  ],
+  "playedWithProbe": {
+    "nonEmpty": true,
+    "partnerCount": 500,
+    "diagnosis": "probe-ok: per-D2 membershipId POST /dc-archive/played-with/stats (distinct top10)"
+  },
+  "accounts": [
+    {
+      "key": "d1-psn-puddlecubs",
+      "game": "D1",
+      "membershipId": "4611686018452484164",
+      "membershipType": 2,
+      "totalActivities": 2519,
+      "cardTotalTimeSeconds": 3953880,
+      "totalSeals": 0,
+      "activityTypeCounts": {
+        "raid": 217,
+        "patrol": 427,
+        "nightfall": 36,
+        "strike": 278,
+        "story": 378,
+        "crucible": 1127,
+        "prison-of-elders": 56
+      },
+      "firstsCount": 12,
+      "firstsTop10": [
+        {
+          "name": "Vault of Glass",
+          "type": "raid",
+          "completionDate": "2015-09-06",
+          "referenceId": "2659248071"
+        },
+        {
+          "name": "Crota's End",
+          "type": "raid",
+          "completionDate": "2015-09-09",
+          "referenceId": "1836893119"
+        },
+        {
+          "name": "Vault of Glass",
+          "type": "raid",
+          "completionDate": "2015-09-10",
+          "referenceId": "2659248068"
+        },
+        {
+          "name": "Crota's End",
+          "type": "raid",
+          "completionDate": "2016-03-19",
+          "referenceId": "1836893116"
+        },
+        {
+          "name": "King's Fall",
+          "type": "raid",
+          "completionDate": "2016-06-20",
+          "referenceId": "1733556769"
+        },
+        {
+          "name": "King's Fall",
+          "type": "raid",
+          "completionDate": "2016-08-02",
+          "referenceId": "3534581229"
+        },
+        {
+          "name": "Wrath of the Machine",
+          "type": "raid",
+          "completionDate": "2017-03-23",
+          "referenceId": "260765522"
+        },
+        {
+          "name": "Wrath of the Machine",
+          "type": "raid",
+          "completionDate": "2017-03-27",
+          "referenceId": "1387993552"
+        },
+        {
+          "name": "Crota's End",
+          "type": "raid",
+          "completionDate": "2017-04-01",
+          "referenceId": "4000873610"
+        },
+        {
+          "name": "Vault of Glass",
+          "type": "raid",
+          "completionDate": "2017-04-07",
+          "referenceId": "856898338"
+        }
+      ],
+      "breakdownRowCount": 362,
+      "breakdownTotalCount": 2501,
+      "d1MedalCount": 8723,
+      "journalCounts": {
+        "2015-09-15": 3,
+        "2017-07-24": 0,
+        "2017-09-06": 7,
+        "2018-09-14": 17,
+        "2020-11-10": 0,
+        "2024-04-23": 0
+      },
+      "playedWithPartnerCount": 0,
+      "playedWithTop10": []
+    },
+    {
+      "key": "d1-psn-splashbear",
+      "game": "D1",
+      "membershipId": "4611686018465122437",
+      "membershipType": 2,
+      "totalActivities": 736,
+      "cardTotalTimeSeconds": 1000560,
+      "totalSeals": 0,
+      "activityTypeCounts": {
+        "patrol": 138,
+        "crucible": 274,
+        "story": 190,
+        "strike": 79,
+        "prison-of-elders": 6,
+        "nightfall": 15,
+        "raid": 34
+      },
+      "firstsCount": 8,
+      "firstsTop10": [
+        {
+          "name": "Wrath of the Machine",
+          "type": "raid",
+          "completionDate": "2017-06-01",
+          "referenceId": "260765522"
+        },
+        {
+          "name": "Wrath of the Machine",
+          "type": "raid",
+          "completionDate": "2017-06-14",
+          "referenceId": "3356249023"
+        },
+        {
+          "name": "Vault of Glass",
+          "type": "raid",
+          "completionDate": "2017-06-21",
+          "referenceId": "2659248071"
+        },
+        {
+          "name": "Vault of Glass",
+          "type": "raid",
+          "completionDate": "2017-06-30",
+          "referenceId": "856898338"
+        },
+        {
+          "name": "Crota's End",
+          "type": "raid",
+          "completionDate": "2017-07-15",
+          "referenceId": "2324706853"
+        },
+        {
+          "name": "Crota's End",
+          "type": "raid",
+          "completionDate": "2017-07-25",
+          "referenceId": "4000873610"
+        },
+        {
+          "name": "King's Fall",
+          "type": "raid",
+          "completionDate": "2018-02-02",
+          "referenceId": "1733556769"
+        },
+        {
+          "name": "Crota's End",
+          "type": "raid",
+          "completionDate": "2019-03-22",
+          "referenceId": "1836893116"
+        }
+      ],
+      "breakdownRowCount": 260,
+      "breakdownTotalCount": 735,
+      "d1MedalCount": 1890,
+      "journalCounts": {
+        "2015-09-15": 0,
+        "2017-07-24": 7,
+        "2017-09-06": 0,
+        "2018-09-14": 0,
+        "2020-11-10": 0,
+        "2024-04-23": 0
+      },
+      "playedWithPartnerCount": 0,
+      "playedWithTop10": []
+    },
+    {
+      "key": "d1-xbox-splashbear",
+      "game": "D1",
+      "membershipId": "4611686018429785995",
+      "membershipType": 1,
+      "totalActivities": 5134,
+      "cardTotalTimeSeconds": 7984860,
+      "totalSeals": 0,
+      "activityTypeCounts": {
+        "nightfall": 36,
+        "story": 741,
+        "crucible": 2331,
+        "patrol": 930,
+        "strike": 673,
+        "raid": 304,
+        "prison-of-elders": 119
+      },
+      "firstsCount": 12,
+      "firstsTop10": [
+        {
+          "name": "Vault of Glass",
+          "type": "raid",
+          "completionDate": "2015-06-29",
+          "referenceId": "2659248071"
+        },
+        {
+          "name": "Crota's End",
+          "type": "raid",
+          "completionDate": "2015-06-30",
+          "referenceId": "1836893116"
+        },
+        {
+          "name": "Crota's End",
+          "type": "raid",
+          "completionDate": "2015-06-30",
+          "referenceId": "1836893119"
+        },
+        {
+          "name": "Vault of Glass",
+          "type": "raid",
+          "completionDate": "2015-07-10",
+          "referenceId": "2659248068"
+        },
+        {
+          "name": "King's Fall",
+          "type": "raid",
+          "completionDate": "2016-03-06",
+          "referenceId": "1733556769"
+        },
+        {
+          "name": "King's Fall",
+          "type": "raid",
+          "completionDate": "2016-06-28",
+          "referenceId": "3534581229"
+        },
+        {
+          "name": "Wrath of the Machine",
+          "type": "raid",
+          "completionDate": "2016-10-12",
+          "referenceId": "260765522"
+        },
+        {
+          "name": "Wrath of the Machine",
+          "type": "raid",
+          "completionDate": "2016-12-07",
+          "referenceId": "1387993552"
+        },
+        {
+          "name": "Crota's End",
+          "type": "raid",
+          "completionDate": "2017-04-04",
+          "referenceId": "4000873610"
+        },
+        {
+          "name": "King's Fall",
+          "type": "raid",
+          "completionDate": "2017-04-18",
+          "referenceId": "3978884648"
+        }
+      ],
+      "breakdownRowCount": 367,
+      "breakdownTotalCount": 5108,
+      "d1MedalCount": 15100,
+      "journalCounts": {
+        "2015-09-15": 27,
+        "2017-07-24": 9,
+        "2017-09-06": 14,
+        "2018-09-14": 10,
+        "2020-11-10": 2,
+        "2024-04-23": 14
+      },
+      "playedWithPartnerCount": 0,
+      "playedWithTop10": []
+    },
+    {
+      "key": "d2-psn-splashbear",
+      "game": "D2",
+      "membershipId": "4611686018465122437",
+      "membershipType": 2,
+      "totalActivities": 17697,
+      "cardTotalTimeSeconds": 25164540,
+      "totalSeals": 74,
+      "activityTypeCounts": {
+        "strike": 2178,
+        "patrol": 4508,
+        "nightfall": 212,
+        "raid": 1912,
+        "story": 2148,
+        "dungeon": 594,
+        "crucible": 3436,
+        "gambit": 1267,
+        "other": 881,
+        "exotic-mission": 220,
+        "seasonal": 82,
+        "lost-sector": 63,
+        "sparrow-racing-league": 31,
+        "seasonal-event": 165
+      },
+      "firstsCount": 72,
+      "firstsTop10": [
+        {
+          "name": "Leviathan: Normal",
+          "type": "raid",
+          "completionDate": "2017-09-23",
+          "referenceId": "2693136602"
+        },
+        {
+          "name": "Leviathan: Normal",
+          "type": "raid",
+          "completionDate": "2017-10-08",
+          "referenceId": "2693136603"
+        },
+        {
+          "name": "Leviathan: Normal",
+          "type": "raid",
+          "completionDate": "2017-10-20",
+          "referenceId": "2693136605"
+        },
+        {
+          "name": "Leviathan: Normal",
+          "type": "raid",
+          "completionDate": "2017-10-25",
+          "referenceId": "2693136601"
+        },
+        {
+          "name": "Leviathan: Normal",
+          "type": "raid",
+          "completionDate": "2018-01-04",
+          "referenceId": "2693136600"
+        },
+        {
+          "name": "Leviathan, Eater of Worlds: Normal",
+          "type": "raid",
+          "completionDate": "2018-01-29",
+          "referenceId": "3089205900"
+        },
+        {
+          "name": "Leviathan: Normal",
+          "type": "raid",
+          "completionDate": "2018-03-17",
+          "referenceId": "2693136604"
+        },
+        {
+          "name": "The Shattered Throne",
+          "type": "dungeon",
+          "completionDate": "2018-11-08",
+          "referenceId": "2032534090"
+        },
+        {
+          "name": "Last Wish: Standard",
+          "type": "raid",
+          "completionDate": "2018-11-22",
+          "referenceId": "2122313384"
+        },
+        {
+          "name": "Scourge of the Past",
+          "type": "raid",
+          "completionDate": "2019-03-11",
+          "referenceId": "548750096"
+        }
+      ],
+      "breakdownRowCount": 1359,
+      "breakdownTotalCount": 17640,
+      "d1MedalCount": 0,
+      "journalCounts": {
+        "2015-09-15": 0,
+        "2017-07-24": 32,
+        "2017-09-06": 54,
+        "2018-09-14": 59,
+        "2020-11-10": 37,
+        "2024-04-23": 43
+      },
+      "playedWithPartnerCount": 500,
+      "playedWithTop10": [
+        {
+          "displayName": "BigCush75",
+          "activitiesTogether": 1814
+        },
+        {
+          "displayName": "TheYevinn",
+          "activitiesTogether": 1668
+        },
+        {
+          "displayName": "KaiserHughes",
+          "activitiesTogether": 1555
+        },
+        {
+          "displayName": "Aramis L",
+          "activitiesTogether": 1025
+        },
+        {
+          "displayName": "Tons of Fun Sr",
+          "activitiesTogether": 843
+        },
+        {
+          "displayName": "hollz333",
+          "activitiesTogether": 745
+        },
+        {
+          "displayName": "prancngsissy_",
+          "activitiesTogether": 617
+        },
+        {
+          "displayName": "Rocaveda",
+          "activitiesTogether": 581
+        },
+        {
+          "displayName": "hugie18",
+          "activitiesTogether": 581
+        },
+        {
+          "displayName": "Lunaef8752",
+          "activitiesTogether": 561
+        }
+      ]
+    },
+    {
+      "key": "d2-steam-splashbear",
+      "game": "D2",
+      "membershipId": "4611686018467188288",
+      "membershipType": 3,
+      "totalActivities": 1097,
+      "cardTotalTimeSeconds": 1358220,
+      "totalSeals": 0,
+      "activityTypeCounts": {
+        "patrol": 506,
+        "dungeon": 12,
+        "story": 277,
+        "strike": 118,
+        "crucible": 96,
+        "gambit": 42,
+        "raid": 42,
+        "nightfall": 4
+      },
+      "firstsCount": 8,
+      "firstsTop10": [
+        {
+          "name": "Leviathan: Normal",
+          "type": "raid",
+          "completionDate": "2017-11-14",
+          "referenceId": "2693136602"
+        },
+        {
+          "name": "Leviathan: Normal",
+          "type": "raid",
+          "completionDate": "2017-11-15",
+          "referenceId": "2693136604"
+        },
+        {
+          "name": "Leviathan: Normal",
+          "type": "raid",
+          "completionDate": "2018-02-13",
+          "referenceId": "2693136603"
+        },
+        {
+          "name": "Leviathan: Normal",
+          "type": "raid",
+          "completionDate": "2018-02-16",
+          "referenceId": "2693136600"
+        },
+        {
+          "name": "Leviathan, Eater of Worlds: Normal",
+          "type": "raid",
+          "completionDate": "2018-02-22",
+          "referenceId": "3089205900"
+        },
+        {
+          "name": "Leviathan: Normal",
+          "type": "raid",
+          "completionDate": "2018-02-25",
+          "referenceId": "2693136605"
+        },
+        {
+          "name": "The Shattered Throne",
+          "type": "dungeon",
+          "completionDate": "2018-11-10",
+          "referenceId": "2032534090"
+        },
+        {
+          "name": "Last Wish: Standard",
+          "type": "raid",
+          "completionDate": "2018-11-20",
+          "referenceId": "2122313384"
+        }
+      ],
+      "breakdownRowCount": 201,
+      "breakdownTotalCount": 1097,
+      "d1MedalCount": 0,
+      "journalCounts": {
+        "2015-09-15": 0,
+        "2017-07-24": 0,
+        "2017-09-06": 1,
+        "2018-09-14": 1,
+        "2020-11-10": 19,
+        "2024-04-23": 0
+      },
+      "playedWithPartnerCount": 500,
+      "playedWithTop10": [
+        {
+          "displayName": "Spidey",
+          "activitiesTogether": 48
+        },
+        {
+          "displayName": "Storminwerfer",
+          "activitiesTogether": 44
+        },
+        {
+          "displayName": "Stevo",
+          "activitiesTogether": 21
+        },
+        {
+          "displayName": "Archbrave",
+          "activitiesTogether": 20
+        },
+        {
+          "displayName": "Orrin Jelo",
+          "activitiesTogether": 20
+        },
+        {
+          "displayName": "Hanz",
+          "activitiesTogether": 19
+        },
+        {
+          "displayName": "Calcifer",
+          "activitiesTogether": 16
+        },
+        {
+          "displayName": "Evil",
+          "activitiesTogether": 16
+        },
+        {
+          "displayName": "Loquito Dos",
+          "activitiesTogether": 12
+        },
+        {
+          "displayName": "High Aldwyn",
+          "activitiesTogether": 12
+        }
+      ]
+    },
+    {
+      "key": "d2-xbox-splashbear",
+      "game": "D2",
+      "membershipId": "4611686018429785995",
+      "membershipType": 1,
+      "totalActivities": 1749,
+      "cardTotalTimeSeconds": 2372880,
+      "totalSeals": 0,
+      "activityTypeCounts": {
+        "patrol": 763,
+        "story": 344,
+        "dungeon": 17,
+        "crucible": 219,
+        "strike": 262,
+        "raid": 49,
+        "other": 2,
+        "nightfall": 3,
+        "gambit": 90
+      },
+      "firstsCount": 8,
+      "firstsTop10": [
+        {
+          "name": "Leviathan: Normal",
+          "type": "raid",
+          "completionDate": "2017-11-11",
+          "referenceId": "2693136602"
+        },
+        {
+          "name": "Leviathan: Normal",
+          "type": "raid",
+          "completionDate": "2018-02-20",
+          "referenceId": "2693136600"
+        },
+        {
+          "name": "Leviathan: Normal",
+          "type": "raid",
+          "completionDate": "2018-06-17",
+          "referenceId": "2693136603"
+        },
+        {
+          "name": "Leviathan: Normal",
+          "type": "raid",
+          "completionDate": "2018-06-29",
+          "referenceId": "2693136605"
+        },
+        {
+          "name": "Last Wish: Standard",
+          "type": "raid",
+          "completionDate": "2018-11-18",
+          "referenceId": "2122313384"
+        },
+        {
+          "name": "The Shattered Throne",
+          "type": "dungeon",
+          "completionDate": "2018-12-24",
+          "referenceId": "2032534090"
+        },
+        {
+          "name": "Scourge of the Past",
+          "type": "raid",
+          "completionDate": "2019-03-10",
+          "referenceId": "548750096"
+        },
+        {
+          "name": "Leviathan: Normal",
+          "type": "raid",
+          "completionDate": "2019-03-30",
+          "referenceId": "2693136604"
+        }
+      ],
+      "breakdownRowCount": 263,
+      "breakdownTotalCount": 1749,
+      "d1MedalCount": 0,
+      "journalCounts": {
+        "2015-09-15": 0,
+        "2017-07-24": 0,
+        "2017-09-06": 6,
+        "2018-09-14": 0,
+        "2020-11-10": 7,
+        "2024-04-23": 0
+      },
+      "playedWithPartnerCount": 500,
+      "playedWithTop10": [
+        {
+          "displayName": "Physco Squire",
+          "activitiesTogether": 175
+        },
+        {
+          "displayName": "Do Work Son 3",
+          "activitiesTogether": 44
+        },
+        {
+          "displayName": "radar3301enigma",
+          "activitiesTogether": 28
+        },
+        {
+          "displayName": "DukeSmellyphant",
+          "activitiesTogether": 27
+        },
+        {
+          "displayName": "Lunaef8752",
+          "activitiesTogether": 23
+        },
+        {
+          "displayName": "KaiserHughes",
+          "activitiesTogether": 23
+        },
+        {
+          "displayName": "AgentMikeyG",
+          "activitiesTogether": 20
+        },
+        {
+          "displayName": "Chf Smakkaho",
+          "activitiesTogether": 18
+        },
+        {
+          "displayName": "jord0r",
+          "activitiesTogether": 16
+        },
+        {
+          "displayName": "BrianFlyinLion",
+          "activitiesTogether": 16
+        }
+      ]
+    }
+  ],
+  "aggregate": {
+    "totalActivities": 28932,
+    "timeInActivitiesSeconds": 41834940,
+    "bungiePlayedSeconds": 41834940,
+    "sealCount": 74,
+    "perTypeCounts": {
+      "patrol": 7272,
+      "story": 4078,
+      "dungeon": 623,
+      "crucible": 7483,
+      "strike": 3588,
+      "raid": 2558,
+      "other": 883,
+      "nightfall": 306,
+      "gambit": 1399,
+      "exotic-mission": 220,
+      "seasonal": 82,
+      "lost-sector": 63,
+      "sparrow-racing-league": 31,
+      "seasonal-event": 165,
+      "prison-of-elders": 181
+    }
+  },
+  "tabsNonEmpty": {
+    "activities": true,
+    "firsts": true,
+    "breakdown": true,
+    "titles": true,
+    "playedWith": true,
+    "tyra": true
+  },
+  "timezoneId": "America/New_York"
+}

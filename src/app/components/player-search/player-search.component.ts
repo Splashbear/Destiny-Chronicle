@@ -108,6 +108,8 @@ import {
   ensureTitlesForRegression as ensureTitlesForRegressionFn,
   isRegressionSnapshotReady as isRegressionSnapshotReadyFn,
   getRegressionSnapshot as getRegressionSnapshotFn,
+  prepareAccuracySnapshot as prepareAccuracySnapshotFn,
+  getAccuracySnapshot as getAccuracySnapshotFn,
 } from './player-search-regression';
 import { build_asPlayerSelectionRemoveHost } from './player-search-host-adapters';
 import { PlayerSearchUiMixin } from './player-search-ui-mixin';
@@ -315,6 +317,15 @@ export class PlayerSearchComponent extends PlayerSearchUiMixin implements OnInit
     return getRegressionSnapshotFn(this);
   }
 
+  /** Warm tabs / journal / medals for the accuracy baseline probe. */
+  async prepareAccuracySnapshot() {
+    return prepareAccuracySnapshotFn(this);
+  }
+
+  /** Splashbear 6-account accuracy snapshot (SAFE_ACCURACY_FIXES Step 0). */
+  getAccuracySnapshot(meta?: Record<string, unknown>) {
+    return getAccuracySnapshotFn(this, meta as any);
+  }
 
   /**
    * Handle ESC key press to close modals and other keyboard shortcuts

@@ -53,10 +53,24 @@ module.exports = {
   '/img': bungieProxy('https://www.bungie.net'),
   // The public archive does not send Access-Control-Allow-Origin for this
   // dev origin, and nothing is listening on :3001. Same-origin proxy.
+  // Played With /stats can take minutes on cold builds; Vite's default proxy
+  // timeout resets the socket (ECONNRESET) and the tab stays empty locally
+  // even though https://api.destinychronicle.com/played-with/* works live.
   '/dc-archive': {
     target: 'https://api.destinychronicle.com',
     secure: true,
     changeOrigin: true,
-    pathRewrite: { '^/dc-archive': '' }
+    pathRewrite: { '^/dc-archive': '' },
+    timeout: 10 * 60 * 1000,
+    proxyTimeout: 10 * 60 * 1000,
+    configure: (proxy) => {
+      proxy.on('error', (err, req) => {
+        console.error(
+          '[dc-archive proxy]',
+          err && err.code ? err.code : err,
+          req && req.url ? req.url : ''
+        );
+      });
+    }
   }
 };

@@ -101,8 +101,11 @@ export function buildDossierHeaderStats(input: DossierHeaderStatsInput): Dossier
     }
   }
 
+  // Seals come from titles / account rollup, not activity-history sync.
+  // Only blank them while account stats or an explicit sealsPending flag is set —
+  // historySyncInProgress alone must not hide seals (see sealsPending / test e).
   let sealCountLabel = String(seals);
-  if (input.accountStatsPending || historyPending || input.sealsPending) {
+  if (input.accountStatsPending || input.sealsPending) {
     sealCountLabel = '—';
   }
 

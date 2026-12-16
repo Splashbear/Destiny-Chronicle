@@ -1,0 +1,387 @@
+/**
+ * Splashbear 6-account accuracy baseline (SAFE_ACCURACY_FIXES Step 0).
+ * Per-account numbers for diffing before/after data merges and accuracy PRs.
+ * Read-side only — does not change how the app computes stats.
+ */
+
+export const ACCURACY_SNAPSHOT_VERSION = 2 as const;
+
+/** Fixed journal dates probed on every capture (UTC calendar days). */
+export const ACCURACY_JOURNAL_DATES = [
+  '2015-09-15',
+  /**
+   * Non-zero D1 PSN Splashbear journal day (local calendar; Activities tab rule).
+   * UTC period.slice(0,10) once showed 34 here — that is not the journal count.
+   */
+  '2017-07-24',
+  '2017-09-06',
+  '2018-09-14',
+  '2020-11-10',
+  '2024-04-23',
+] as const;
+
+export type AccuracyTabKey =
+  | 'activities'
+  | 'firsts'
+  | 'breakdown'
+  | 'titles'
+  | 'playedWith'
+  | 'tyra';
+
+export interface AccuracyAccountRef {
+  key: string;
+  label: string;
+  game: 'D1' | 'D2';
+  membershipId: string;
+  membershipType: number;
+  platform: string;
+  displayName: string;
+}
+
+/** Standard 6-account Splashbear test case (D2 Xbox/PSN/Steam, D1 Xbox/PSN Splashbear, D1 Puddlecubs PSN). */
+export const ACCURACY_FIXTURE_ACCOUNTS: AccuracyAccountRef[] = [
+  {
+    key: 'd2-xbox-splashbear',
+    label: 'D2 Xbox Splashbear',
+    game: 'D2',
+    membershipId: '4611686018429785995',
+    membershipType: 1,
+    platform: 'Xbox',
+    displayName: 'Splashbear#1078',
+  },
+  {
+    key: 'd2-psn-splashbear',
+    label: 'D2 PSN Splashbear',
+    game: 'D2',
+    membershipId: '4611686018465122437',
+    membershipType: 2,
+    platform: 'PlayStation',
+    displayName: 'Splashbear#1078',
+  },
+  {
+    key: 'd2-steam-splashbear',
+    label: 'D2 Steam Splashbear',
+    game: 'D2',
+    membershipId: '4611686018467188288',
+    membershipType: 3,
+    platform: 'Steam',
+    displayName: 'Splashbear#1078',
+  },
+  {
+    key: 'd1-xbox-splashbear',
+    label: 'D1 Xbox Splashbear',
+    game: 'D1',
+    membershipId: '4611686018429785995',
+    membershipType: 1,
+    platform: 'Xbox',
+    displayName: 'Splashbear',
+  },
+  {
+    key: 'd1-psn-splashbear',
+    label: 'D1 PSN Splashbear',
+    game: 'D1',
+    membershipId: '4611686018465122437',
+    membershipType: 2,
+    platform: 'PlayStation',
+    displayName: 'Splashbear',
+  },
+  {
+    key: 'd1-psn-puddlecubs',
+    label: 'D1 PSN Puddlecubs',
+    game: 'D1',
+    membershipId: '4611686018452484164',
+    membershipType: 2,
+    platform: 'PlayStation',
+    displayName: 'puddlecubs',
+  },
+];
+
+export const ACCURACY_BASELINE_FILENAME = 'accuracy-splashbear-6.json';
+
+/** Playwright + journal calendar-day pin for reproducible accuracy captures. */
+export const ACCURACY_TIMEZONE_ID = 'America/New_York';
+
+/**
+ * Documented wrong numbers still present in the live UI / snapshot until later PRs.
+ * Diff gates should treat these as expected debt, not surprise regressions.
+ */
+export const ACCURACY_DEFAULT_KNOWN_WRONG: AccuracyKnownWrong[] = [
+  {
+    path: 'aggregate.timeInActivitiesSeconds',
+    note: 'Currently Bungie profile minutes via totalActivityTimeOrFallback — Step 2 fix 2 wires IDB durations.',
+  },
+  {
+    path: 'accounts[d1-xbox-splashbear].totalActivities',
+    note: 'Includes 26 duplicate rows; true unique count is 5,108 (observed card count 5,134).',
+    observed: 5134,
+    expected: 5108,
+  },
+  {
+    path: 'accounts[d2-psn-splashbear].totalActivities',
+    note:
+      'IDB/card 17,697 = 17,644 unique games + 53 duplicate instanceId rows (accuracy-gap-audit.json). Breakdown shows 17,640 because it also drops 4 Locus of Wailing Grief encounters (real games) — open product decision whether those should count in Breakdown.',
+    observed: 17697,
+    expected: 17644,
+  },
+  {
+    path: 'accounts[d1-psn-puddlecubs].totalActivities',
+    note: 'IDB/card over-counts vs breakdown — all duplicate instanceId rows (accuracy-gap-audit.json).',
+    observed: 2519,
+    expected: 2501,
+  },
+  {
+    path: 'accounts[d1-psn-splashbear].totalActivities',
+    note: 'IDB/card over-counts vs breakdown — duplicate instanceId 6623088669 (accuracy-gap-audit.json).',
+    observed: 736,
+    expected: 735,
+  },
+];
+
+export interface AccuracyFirstRow {
+  name: string;
+  type: string;
+  completionDate: string;
+  referenceId: string;
+}
+
+export interface AccuracyKnownWrong {
+  path: string;
+  note: string;
+  observed?: number;
+  expected?: number;
+}
+
+export interface AccuracyPlayedWithProbe {
+  nonEmpty: boolean;
+  partnerCount: number;
+  /** probe-ok | proxy-timeout | empty-after-wait | … */
+  diagnosis: string;
+}
+
+export interface AccuracyAccountSlice {
+  key: string;
+  game: 'D1' | 'D2';
+  membershipId: string;
+  membershipType: number;
+  /** Account Summary card: Total Activities (IndexedDB count when wired). */
+  totalActivities: number;
+  /**
+   * Account Summary card totalTime (seconds). Today this is often Bungie character
+   * minutes — labeled in the snapshot so Step 2 diffs stay honest.
+   */
+  cardTotalTimeSeconds: number;
+  totalSeals: number;
+  /** Per activity-type counts from IndexedDB for this membershipId+game. */
+  activityTypeCounts: Record<string, number>;
+  firstsCount: number;
+  firstsTop10: AccuracyFirstRow[];
+  /** Breakdown rows for this account scope only. */
+  breakdownRowCount: number;
+  /** Sum of breakdown `runs` for this account scope. */
+  breakdownTotalCount: number;
+  /** D1 medal totalEarned (0 on D2 accounts). Never null. */
+  d1MedalCount: number;
+  journalCounts: Record<string, number>;
+  /** D2 only: partners after Played With session ready (empty on D1). */
+  playedWithPartnerCount: number;
+  /** D2 only: top 10 by activitiesTogether. */
+  playedWithTop10: Array<{ displayName: string; activitiesTogether: number }>;
+}
+
+export interface AccuracySnapshot {
+  version: typeof ACCURACY_SNAPSHOT_VERSION;
+  label: string;
+  /** production | local-prod-archive | custom */
+  source: string;
+  baseUrl: string;
+  capturedAt: string;
+  /** IANA timezone used for Playwright + local journal day matching (gated). */
+  timezoneId: string;
+  /**
+   * Wall-clock load+probe time. Informational only when loadTimeInformational is true
+   * (dev serve / cold archive) — excluded from canonical diff gates.
+   */
+  loadTimeMs: number;
+  /** When true, loadTimeMs is not part of the gated canonical form. */
+  loadTimeInformational: boolean;
+  knownWrong: AccuracyKnownWrong[];
+  playedWithProbe: AccuracyPlayedWithProbe;
+  accounts: AccuracyAccountSlice[];
+  /** Combined Account Summary rollup (all selected). */
+  aggregate: {
+    totalActivities: number;
+    /** totalActivityTime from accountStats (activity durations + current fallbacks). */
+    timeInActivitiesSeconds: number;
+    bungiePlayedSeconds: number;
+    sealCount: number;
+    perTypeCounts: Record<string, number>;
+  };
+  tabsNonEmpty: Record<AccuracyTabKey, boolean>;
+}
+
+export interface AccuracyDiff {
+  path: string;
+  expected: unknown;
+  actual: unknown;
+}
+
+function asGame(game: string | undefined): 'D1' | 'D2' {
+  return game === 'D1' ? 'D1' : 'D2';
+}
+
+function sortTypeCounts(counts: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const k of Object.keys(counts).sort()) {
+    out[k] = Number(counts[k]) || 0;
+  }
+  return out;
+}
+
+function sortJournal(counts: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const d of ACCURACY_JOURNAL_DATES) {
+    out[d] = Number(counts[d]) || 0;
+  }
+  return out;
+}
+
+function normalizeFirsts(rows: AccuracyFirstRow[]): AccuracyFirstRow[] {
+  return rows
+    .map((r) => ({
+      name: String(r.name || ''),
+      type: String(r.type || ''),
+      completionDate: String(r.completionDate || '').slice(0, 10),
+      referenceId: String(r.referenceId || ''),
+    }))
+    .slice(0, 10);
+}
+
+function normalizeKnownWrong(list: AccuracyKnownWrong[] | undefined): AccuracyKnownWrong[] {
+  return [...(list || [])]
+    .map((k) => ({
+      path: String(k.path || ''),
+      note: String(k.note || ''),
+      ...(k.observed != null ? { observed: Number(k.observed) } : {}),
+      ...(k.expected != null ? { expected: Number(k.expected) } : {}),
+    }))
+    .sort((a, b) => a.path.localeCompare(b.path) || a.note.localeCompare(b.note));
+}
+
+/** Canonical form for equality (drops label / capturedAt / baseUrl / informational load time). */
+export function canonicalAccuracySnapshot(
+  snap: AccuracySnapshot
+): Omit<AccuracySnapshot, 'label' | 'capturedAt' | 'loadTimeMs' | 'baseUrl'> {
+  const accounts = [...snap.accounts]
+    .map((a) => ({
+      key: a.key,
+      game: asGame(a.game),
+      membershipId: String(a.membershipId),
+      membershipType: Number(a.membershipType) || 0,
+      totalActivities: Number(a.totalActivities) || 0,
+      cardTotalTimeSeconds: Math.round(Number(a.cardTotalTimeSeconds) || 0),
+      totalSeals: Number(a.totalSeals) || 0,
+      activityTypeCounts: sortTypeCounts(a.activityTypeCounts || {}),
+      firstsCount: Number(a.firstsCount) || 0,
+      firstsTop10: normalizeFirsts(a.firstsTop10 || []),
+      breakdownRowCount: Number(a.breakdownRowCount) || 0,
+      breakdownTotalCount: Number(a.breakdownTotalCount) || 0,
+      d1MedalCount: Number(a.d1MedalCount) || 0,
+      journalCounts: sortJournal(a.journalCounts || {}),
+      playedWithPartnerCount: Number(a.playedWithPartnerCount) || 0,
+      playedWithTop10: (a.playedWithTop10 || [])
+        .slice(0, 10)
+        .map((p) => ({
+          displayName: String(p.displayName || ''),
+          activitiesTogether: Number(p.activitiesTogether) || 0,
+        })),
+    }))
+    .sort((a, b) => a.key.localeCompare(b.key));
+
+  const tabsNonEmpty: Record<AccuracyTabKey, boolean> = {
+    activities: !!snap.tabsNonEmpty?.activities,
+    firsts: !!snap.tabsNonEmpty?.firsts,
+    breakdown: !!snap.tabsNonEmpty?.breakdown,
+    titles: !!snap.tabsNonEmpty?.titles,
+    playedWith: !!snap.tabsNonEmpty?.playedWith,
+    tyra: !!snap.tabsNonEmpty?.tyra,
+  };
+
+  return {
+    version: ACCURACY_SNAPSHOT_VERSION,
+    source: snap.source || '',
+    timezoneId: String(snap.timezoneId || '') || ACCURACY_TIMEZONE_ID,
+    loadTimeInformational: snap.loadTimeInformational !== false,
+    knownWrong: normalizeKnownWrong(snap.knownWrong),
+    playedWithProbe: {
+      nonEmpty: !!snap.playedWithProbe?.nonEmpty,
+      partnerCount: Number(snap.playedWithProbe?.partnerCount) || 0,
+      diagnosis: String(snap.playedWithProbe?.diagnosis || ''),
+    },
+    accounts,
+    aggregate: {
+      totalActivities: Number(snap.aggregate?.totalActivities) || 0,
+      timeInActivitiesSeconds: Math.round(Number(snap.aggregate?.timeInActivitiesSeconds) || 0),
+      bungiePlayedSeconds: Math.round(Number(snap.aggregate?.bungiePlayedSeconds) || 0),
+      sealCount: Number(snap.aggregate?.sealCount) || 0,
+      perTypeCounts: sortTypeCounts(snap.aggregate?.perTypeCounts || {}),
+    },
+    tabsNonEmpty,
+  };
+}
+
+/** Deep-diff of two snapshots (canonical). Empty = match. */
+export function diffAccuracySnapshots(
+  expected: AccuracySnapshot,
+  actual: AccuracySnapshot
+): AccuracyDiff[] {
+  const a = canonicalAccuracySnapshot(expected) as Record<string, unknown>;
+  const b = canonicalAccuracySnapshot(actual) as Record<string, unknown>;
+  const diffs: AccuracyDiff[] = [];
+
+  function walk(exp: unknown, act: unknown, path: string): void {
+    if (Array.isArray(exp) || Array.isArray(act)) {
+      const ea = Array.isArray(exp) ? exp : [];
+      const aa = Array.isArray(act) ? act : [];
+      if (ea.length !== aa.length) {
+        diffs.push({ path: `${path}.length`, expected: ea.length, actual: aa.length });
+      }
+      const n = Math.max(ea.length, aa.length);
+      for (let i = 0; i < n; i++) {
+        walk(ea[i], aa[i], `${path}[${i}]`);
+      }
+      return;
+    }
+    if (exp !== null && typeof exp === 'object' && act !== null && typeof act === 'object') {
+      const keys = Array.from(
+        new Set([...Object.keys(exp as object), ...Object.keys(act as object)])
+      ).sort();
+      for (const k of keys) {
+        walk(
+          (exp as Record<string, unknown>)[k],
+          (act as Record<string, unknown>)[k],
+          path ? `${path}.${k}` : k
+        );
+      }
+      return;
+    }
+    if (exp !== act) {
+      diffs.push({ path: path || '(root)', expected: exp, actual: act });
+    }
+  }
+
+  walk(a, b, '');
+  return diffs;
+}
+
+/** Share `players` JSON for the 6-account fixture. */
+export function accuracyFixturePlayersJson(): string {
+  return JSON.stringify(
+    ACCURACY_FIXTURE_ACCOUNTS.map((a) => ({
+      displayName: a.displayName,
+      membershipId: a.membershipId,
+      membershipType: a.membershipType,
+      game: a.game,
+      platform: a.platform,
+    }))
+  );
+}
