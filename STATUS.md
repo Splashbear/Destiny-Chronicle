@@ -5,10 +5,13 @@
 
 ## Progress (2026-12-15) — Step 2 Fix 1 duration cap (review only, no merge)
 
-### Website (branch `fix/duration-cap`)
+### Website (branch `fix/duration-cap`, [PR #189](https://github.com/Splashbear/Destiny-Chronicle/pull/189))
 - Shared `ACTIVITY_DURATION_CAP_SECONDS` (32767) in duration helpers; Tyra reuses it.
 - Sums expose `capped`; Account Summary **Time in activities** shows **“at least”** when the activity-duration total includes a capped row.
-- Accuracy snapshot gates `aggregate.timeInActivitiesAtLeast`.
+- Accuracy snapshot gates `aggregate.timeInActivitiesAtLeast`. Splashbear gated diff vs baseline A: MATCH.
+- Parity: `e2e/baselines/duration-parity.json` — legacy vs delegated duration over all IDB rows for the 6 accounts (expect 0 diffs + per-account capped counts).
+- **Not in this PR (follow-up):** Time Story, exports, and breakdown time do **not** yet show “at least”.
+- Cold accuracy load ~3 → ~19 min: local setup (ng serve + cold `/dc-archive` + journal/PW probes), not a real product regression.
 - **Do not merge** until Travis reviews. Fix 2 (IDB time / drop profile fallback) is next.
 
 ## Progress (2026-12-15) — PR #188 Step 0 accuracy safety net (merged)
