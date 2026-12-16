@@ -10,8 +10,8 @@
 - Handoff: `agent-tools/cursor-handoff/STEP0_ACCURACY_SAFETY_STATUS.md`
 - **Played With local empty:** test-setup — `/dc-archive` proxy timeout (`ECONNRESET` on `POST /played-with/stats`). Fixed with 10 min proxy timeout; probe POSTs per D2 membershipId. Baseline has distinct top 10 per D2 account.
 - **IDB↔breakdown gaps:** audit `e2e/baselines/accuracy-gap-audit.json` — d2-psn (−57) dupes + 4 Locus encounter drops (reported, not fixed); puddlecubs (−18) all dupes; d1-psn (−1) dupe `6623088669`. Dupes added to `knownWrong`. Journal date **2017-07-24** added for dense D1 PSN Splashbear day.
-- **CI:** `npm run test:utils` step added to `pr-checks.yml`.
-- Baseline A recaptured (~28,932 activities).
+- **CI:** `test:utils` workflow line still needs a push with `workflow` OAuth scope (snippet in PR body / STEP0 handoff).
+- Baseline A recaptured (~28,932 activities). Pushed `2470a19`.
 
 ## Progress (2026-12-07) — Anniversary "cleared alone" + chip DOM stability (review only)
 
