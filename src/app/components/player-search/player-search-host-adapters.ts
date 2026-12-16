@@ -452,11 +452,16 @@ export function build_asAccountStatsCalculatorHost(c: any) {
       const key = c.getPlayerKey(player);
       const status = c.accountLoadingStatus?.get?.(key);
       if (status) {
-        // Only after markAccountsComplete (or terminal error) — never mid-fetch.
-        return status.status === 'complete' || status.status === 'error';
+        // Only markAccountsComplete — never mid-fetch, never terminal error.
+        return status.status === 'complete';
       }
       // No status row: incomplete while a profile load is running; idle recalc OK.
       return !c.profileLoadInProgress;
+    },
+    isAccountActivitySyncFailed: (player) => {
+      const key = c.getPlayerKey(player);
+      const status = c.accountLoadingStatus?.get?.(key);
+      return status?.status === 'error';
     },
   };
 }

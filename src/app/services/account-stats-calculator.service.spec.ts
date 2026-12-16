@@ -62,6 +62,7 @@ describe('AccountStatsCalculatorService', () => {
       detectChanges: () => undefined,
       checkAndShowAnniversaryBanner: () => undefined,
       isAccountActivitySyncComplete: () => true,
+      isAccountActivitySyncFailed: () => false,
       ...overrides,
     };
   }
@@ -243,5 +244,32 @@ describe('AccountStatsCalculatorService', () => {
     );
     expect(written[0].totalActivityTimeLoaded).toBe(false);
     expect(platforms[0]?.timeInActivitiesLoaded).toBe(false);
+  });
+
+  it('error status → timeInActivitiesLoaded false and incomplete shown', async () => {
+    const written: any[] = [];
+    const platforms: any[] = [];
+    const activityDb = {
+      hasActivityWritesInFlight: () => false,
+      countActivitiesForMembershipAndGame: async () => 1,
+      getActivitiesForMembershipAndGame: async () => [
+        act({ instanceId: 'a', characterId: 'char-a', seconds: 40 }),
+      ],
+      getFirstCompletions: async () => ({ firstCompletions: [] }),
+      getStoryMilestoneFirstCompletionsForMembership: async () => [],
+    } as any;
+    const svc = new AccountStatsCalculatorService(activityDb);
+    await svc.calculateAccountStats(
+      makeHost({
+        isAccountActivitySyncComplete: () => false,
+        isAccountActivitySyncFailed: () => true,
+        setAccountStats: (s) => written.push(s),
+        setPerPlatformStats: (rows) => platforms.push(...rows),
+      })
+    );
+    expect(written[0].totalActivityTimeLoaded).toBe(false);
+    expect(platforms[0]?.timeInActivitiesLoaded).toBe(false);
+    expect(platforms[0]?.timeInActivitiesIncomplete).toBe(true);
+    expect(platforms[0]?.timeInActivitiesSeconds).toBe(0);
   });
 });

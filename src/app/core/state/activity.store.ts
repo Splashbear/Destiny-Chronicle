@@ -8,6 +8,7 @@ export interface ActivityPlatformStat {
   timeInActivitiesSeconds?: number;
   timeInActivitiesAtLeast?: boolean;
   timeInActivitiesLoaded?: boolean;
+  timeInActivitiesIncomplete?: boolean;
   totalActivities: number;
   totalSeals: number;
   game: 'D1' | 'D2';

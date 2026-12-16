@@ -106,7 +106,7 @@ export interface PlatformRollupInput {
   /** IndexedDB activity-time sum per canonical account key (optional). */
   activityTimeByKey?: Map<
     string,
-    { seconds: number; atLeast: boolean; loaded: boolean }
+    { seconds: number; atLeast: boolean; loaded: boolean; incomplete?: boolean }
   >;
   getPlayerKey: (p: PlayerSearchDisplay) => string;
   getClassName: (classType: number) => string;
@@ -139,7 +139,8 @@ export function rollupPlatformStats(input: PlatformRollupInput): PlatformStats[]
 
     if (!platformStatsMap[key]) {
       const actTime = input.activityTimeByKey?.get(key);
-      const loaded = actTime ? !!actTime.loaded : false;
+      const incomplete = !!actTime?.incomplete;
+      const loaded = !incomplete && !!actTime?.loaded;
       platformStatsMap[key] = {
         accountKey: key,
         platform: platformName,
@@ -148,6 +149,7 @@ export function rollupPlatformStats(input: PlatformRollupInput): PlatformStats[]
         timeInActivitiesSeconds: loaded ? (actTime?.seconds ?? 0) : 0,
         timeInActivitiesAtLeast: loaded ? !!actTime?.atLeast : false,
         timeInActivitiesLoaded: loaded,
+        timeInActivitiesIncomplete: incomplete,
         totalActivities: 0,
         totalSeals: 0,
       };
@@ -173,6 +175,9 @@ export function rollupPlatformStats(input: PlatformRollupInput): PlatformStats[]
   }
 
   return Object.values(platformStatsMap).filter(
-    s => (s.totalTime || 0) > 0 || (s.totalActivities || 0) > 0
+    s =>
+      (s.totalTime || 0) > 0 ||
+      (s.totalActivities || 0) > 0 ||
+      !!s.timeInActivitiesIncomplete
   );
 }
