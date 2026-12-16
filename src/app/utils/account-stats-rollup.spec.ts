@@ -3,7 +3,6 @@ import {
   countSealsForPlatform,
   rollupPlatformStats,
   sumPlaytimeSecondsFromCharacters,
-  totalActivityTimeOrFallback,
 } from './account-stats-rollup';
 import { PlayerSearchDisplay } from '../models/player-search-display.model';
 import { ActivityHistory } from '../models/activity-history.model';
@@ -26,7 +25,7 @@ describe('account-stats-rollup', () => {
     expect(capped).toBe(false);
   });
 
-  it('sums playtime and falls back activity time', () => {
+  it('sums Bungie character playtime separately from activity durations', () => {
     const players = [
       { membershipId: '1', game: 'D2', displayName: 'P', membershipType: 2, platform: 'PS' },
     ] as PlayerSearchDisplay[];
@@ -35,11 +34,6 @@ describe('account-stats-rollup', () => {
     };
     const total = sumPlaytimeSecondsFromCharacters(players, chars, p => `${p.game}|${p.membershipId}`);
     expect(total).toBe(120);
-    expect(totalActivityTimeOrFallback({}, total)).toEqual({ seconds: 120, atLeast: false });
-    expect(totalActivityTimeOrFallback({ raid: { count: 1, time: 30 } }, total, true)).toEqual({
-      seconds: 30,
-      atLeast: true,
-    });
   });
 
   it('counts seals per platform holders', () => {

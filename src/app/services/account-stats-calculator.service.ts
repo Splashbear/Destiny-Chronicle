@@ -8,22 +8,38 @@ import {
   aggregatePerTypeFromActivities,
   rollupPlatformStats,
   sumPlaytimeSecondsFromCharacters,
-  totalActivityTimeOrFallback,
   type PerTypeStats,
 } from '../utils/account-stats-rollup';
 import { aggregateGuardianFirstsFromLists } from '../utils/guardian-firsts-dedupe';
 import { collectPlayerFirstCompletions } from '../utils/collect-guardian-firsts';
 import { ActivityFirstCompletion } from '../models/guardian-firsts.model';
 import { canonicalAccountKey } from '../utils/account-key';
+import {
+  filterStoredActivitiesByCharacterIds,
+  sumStoredActivityTime,
+} from '../utils/sum-stored-activity-time';
+import { accountSummaryTimeIssue } from '../utils/account-summary-invariants';
 
 export interface AccountStatsSnapshot {
+  /**
+   * Primary display seconds for activity time (same as totalActivityTime when loaded).
+   * Never Bungie profile minutes.
+   */
   totalTime: number;
+  /** Sum of IndexedDB activity durations (deduped, social excluded). */
   totalActivityTime: number;
   /**
    * True when totalActivityTime is a lower bound (includes uint16-capped rows).
    * UI shows "at least" before the formatted duration.
    */
   totalActivityTimeAtLeast: boolean;
+  /**
+   * False when stored history is empty / not synced — UI shows "not loaded",
+   * never Bungie minutes under "Time in activities".
+   */
+  totalActivityTimeLoaded: boolean;
+  /** Bungie character minutesPlayedTotal (seconds) — includes orbit/Tower/social. */
+  bungieTotalTime: number;
   totalActivityCount: number;
   totalSeals: number;
   perType: PerTypeStats;
@@ -63,8 +79,7 @@ export interface AccountStatsCalculatorHost {
 
 /**
  * Account Summary totals + Guardian Firsts refresh (CODE_CLEANUP_SPEC).
- * Extracted from PlayerSearchComponent.calculateAccountStats — behavior identical
- * aside from dropping unused D1-raid debug IDB scans.
+ * "Time in activities" = IndexedDB durations per membershipId+game (deduped, no social).
  */
 @Injectable({ providedIn: 'root' })
 export class AccountStatsCalculatorService {
@@ -80,28 +95,71 @@ export class AccountStatsCalculatorService {
       await this.refreshGuardianFirsts(host);
       host.detectChanges();
 
-      const { perType, capped: activityTimeCapped } = aggregatePerTypeFromActivities(
+      const { perType } = aggregatePerTypeFromActivities(
         host.getActivitiesByKey(),
         (ref, mode) => host.getActivityType(ref, mode),
         act => host.getActivityDurationSeconds(act)
       );
 
-      const totalTime = sumPlaytimeSecondsFromCharacters(
+      const bungieTotalTime = sumPlaytimeSecondsFromCharacters(
         host.getSelectedPlayers(),
         host.getCharactersByKey(),
         p => host.getPlayerKey(p)
       );
-      const activityTime = totalActivityTimeOrFallback(perType, totalTime, activityTimeCapped);
 
       const activityCountByKey = new Map<string, number>();
+      const activityTimeByKey = new Map<
+        string,
+        { seconds: number; atLeast: boolean; loaded: boolean }
+      >();
       let totalActivities = 0;
+      let totalActivityTime = 0;
+      let activityTimeAtLeast = false;
+      let anyActivityTimeLoaded = false;
+
       for (const pl of host.getSelectedPlayers()) {
+        const game = pl.game as 'D1' | 'D2';
+        const key = canonicalAccountKey(pl);
         const count = await this.activityDb.countActivitiesForMembershipAndGame(
           pl.membershipId,
-          pl.game as 'D1' | 'D2'
+          game
         );
-        activityCountByKey.set(canonicalAccountKey(pl), count);
+        activityCountByKey.set(key, count);
         totalActivities += count;
+
+        const charIds = (host.getCharactersByKey()[host.getPlayerKey(pl)] || [])
+          .map(getCharacterId)
+          .filter((id): id is string => !!id);
+
+        // Game-aware IDB read — D1 and D2 never mix. Current characters only.
+        const acts = await this.activityDb.getActivitiesForMembershipAndGame(
+          pl.membershipId,
+          game
+        );
+        const forChars = filterStoredActivitiesByCharacterIds(acts, charIds);
+        const loaded = forChars.length > 0;
+        const sum = sumStoredActivityTime(forChars);
+        activityTimeByKey.set(key, {
+          seconds: loaded ? sum.seconds : 0,
+          atLeast: loaded ? sum.atLeast : false,
+          loaded,
+        });
+        if (loaded) {
+          anyActivityTimeLoaded = true;
+          totalActivityTime += sum.seconds;
+          if (sum.atLeast) activityTimeAtLeast = true;
+        }
+      }
+
+      const displayActivityTime = anyActivityTimeLoaded ? totalActivityTime : 0;
+
+      const issue = accountSummaryTimeIssue({
+        activityCount: totalActivities,
+        timeInActivitiesSeconds: displayActivityTime,
+        timeInGameSeconds: bungieTotalTime,
+      });
+      if (issue) {
+        console.warn('[AccountSummary]', issue);
       }
 
       const totalSeals =
@@ -114,15 +172,38 @@ export class AccountStatsCalculatorService {
         charactersByKey: host.getCharactersByKey(),
         aggregatedTitles: host.getAggregatedTitles(),
         activityCountByKey,
+        activityTimeByKey,
         getPlayerKey: p => host.getPlayerKey(p),
         getClassName: ct => host.getClassName(ct),
       });
+
+      for (const plat of platformStats) {
+        const actSecs = Number(plat.timeInActivitiesSeconds) || 0;
+        const bungieSecs = Number(plat.totalTime) || 0;
+        const platIssue = accountSummaryTimeIssue({
+          activityCount: Number(plat.totalActivities) || 0,
+          timeInActivitiesSeconds: actSecs,
+          timeInGameSeconds: bungieSecs,
+        });
+        if (platIssue) {
+          console.warn('[AccountSummary]', plat.accountKey, platIssue);
+        }
+        // Soft check only — hard gate lives in accuracy e2e / unit tests.
+        if (bungieSecs > 0 && actSecs > bungieSecs + 3600) {
+          console.warn(
+            `[AccountSummary] ${plat.accountKey}: time in activities (${actSecs}s) > Bungie played (${bungieSecs}s)`
+          );
+        }
+      }
+
       host.setPerPlatformStats(platformStats);
 
       host.setAccountStats({
-        totalTime,
-        totalActivityTime: activityTime.seconds,
-        totalActivityTimeAtLeast: activityTime.atLeast,
+        totalTime: displayActivityTime,
+        totalActivityTime: displayActivityTime,
+        totalActivityTimeAtLeast: activityTimeAtLeast,
+        totalActivityTimeLoaded: anyActivityTimeLoaded,
+        bungieTotalTime,
         totalActivityCount: totalActivities,
         totalSeals,
         perType: { ...perType },

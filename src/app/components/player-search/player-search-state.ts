@@ -115,6 +115,8 @@ export abstract class PlayerSearchState {
     totalActivityTime: number;
     /** True when totalActivityTime includes uint16-capped rows ("at least"). */
     totalActivityTimeAtLeast: boolean;
+    /** False → UI shows "not loaded" (never Bungie minutes under Time in activities). */
+    totalActivityTimeLoaded: boolean;
     /** Bungie character minutesPlayed (includes orbit/Tower/social). */
     bungieTotalTime: number;
     totalActivityCount: number;
@@ -124,6 +126,7 @@ export abstract class PlayerSearchState {
     totalTime: 0,
     totalActivityTime: 0,
     totalActivityTimeAtLeast: false,
+    totalActivityTimeLoaded: false,
     bungieTotalTime: 0,
     totalActivityCount: 0,
     totalSeals: 0,

@@ -3,7 +3,16 @@
 > **Grokbot / handoff read this section first.**
 > Bot owns `~/agent-tools/cursor-handoff/BOT_DECISIONS.md` (Cursor does not overwrite it).
 
-## Progress (2026-12-15) — Step 2 Fix 1 duration cap (review only, no merge)
+## Progress (2026-12-15) — Step 2 Fix 2 Time in activities from IDB (review only, no merge)
+
+### Website (branch `fix/time-in-activities-idb`, [PR #190](https://github.com/Splashbear/Destiny-Chronicle/pull/190))
+- Account Summary **Time in activities** = IndexedDB durations per `membershipId`+game (dedupe instanceId, exclude social, **current characters only**). Never Bungie profile minutes under that label.
+- Empty history → **not loaded** (aggregate + per-account chips); Bungie total stays its own labeled number. **at least** from Fix 1 when any uint16-capped row is included.
+- Soft warn (no throw) if activity time > Bungie + 1h; hard gate stays in accuracy e2e / unit tests.
+- Splashbear: aggregate `30,438,071`; `timeInActivitiesAtLeast` true (d2-psn only). Character filter: **no time change** on any of the 6 accounts. Counts/medals/seals/PW/journal unchanged.
+- **Do not merge** until Travis reviews.
+
+## Progress (2026-12-15) — Step 2 Fix 1 duration cap (merged #189)
 
 ### Website (branch `fix/duration-cap`, [PR #189](https://github.com/Splashbear/Destiny-Chronicle/pull/189))
 - Shared `ACTIVITY_DURATION_CAP_SECONDS` (32767) in duration helpers; Tyra reuses it.
@@ -12,7 +21,7 @@
 - Parity: `e2e/baselines/duration-parity.json` — legacy vs delegated duration over all IDB rows for the 6 accounts (expect 0 diffs + per-account capped counts).
 - **Not in this PR (follow-up):** Time Story, exports, and breakdown time do **not** yet show “at least”.
 - Cold accuracy load ~3 → ~19 min: local setup (ng serve + cold `/dc-archive` + journal/PW probes), not a real product regression.
-- **Do not merge** until Travis reviews. Fix 2 (IDB time / drop profile fallback) is next.
+- **Merged** into master; Fix 2 is next.
 
 ## Progress (2026-12-15) — PR #188 Step 0 accuracy safety net (merged)
 

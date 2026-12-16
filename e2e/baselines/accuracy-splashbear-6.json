@@ -3,15 +3,11 @@
   "label": "accuracy-splashbear-6",
   "source": "local-prod-archive",
   "baseUrl": "http://127.0.0.1:4200",
-  "capturedAt": "2026-12-16T03:48:32.432Z",
+  "capturedAt": "2026-12-16T04:30:10.589Z",
   "timezoneId": "America/New_York",
-  "loadTimeMs": 1134038,
+  "loadTimeMs": 304453,
   "loadTimeInformational": true,
   "knownWrong": [
-    {
-      "path": "aggregate.timeInActivitiesSeconds",
-      "note": "Currently Bungie profile minutes via totalActivityTimeOrFallback — Step 2 fix 2 wires IDB durations."
-    },
     {
       "path": "accounts[d1-xbox-splashbear].totalActivities",
       "note": "Includes 26 duplicate rows; true unique count is 5,108 (observed card count 5,134).",
@@ -50,14 +46,16 @@
       "membershipType": 2,
       "totalActivities": 2519,
       "cardTotalTimeSeconds": 3953880,
+      "timeInActivitiesSeconds": 2869234,
+      "timeInActivitiesAtLeast": false,
       "totalSeals": 0,
       "activityTypeCounts": {
-        "raid": 217,
         "patrol": 427,
-        "nightfall": 36,
         "strike": 278,
         "story": 378,
+        "nightfall": 36,
         "crucible": 1127,
+        "raid": 217,
         "prison-of-elders": 56
       },
       "firstsCount": 12,
@@ -135,7 +133,8 @@
         "2024-04-23": 0
       },
       "playedWithPartnerCount": 0,
-      "playedWithTop10": []
+      "playedWithTop10": [],
+      "timeInActivitiesLoaded": true
     },
     {
       "key": "d1-psn-splashbear",
@@ -144,6 +143,8 @@
       "membershipType": 2,
       "totalActivities": 736,
       "cardTotalTimeSeconds": 1000560,
+      "timeInActivitiesSeconds": 710892,
+      "timeInActivitiesAtLeast": false,
       "totalSeals": 0,
       "activityTypeCounts": {
         "patrol": 138,
@@ -217,7 +218,8 @@
         "2024-04-23": 0
       },
       "playedWithPartnerCount": 0,
-      "playedWithTop10": []
+      "playedWithTop10": [],
+      "timeInActivitiesLoaded": true
     },
     {
       "key": "d1-xbox-splashbear",
@@ -226,6 +228,8 @@
       "membershipType": 1,
       "totalActivities": 5134,
       "cardTotalTimeSeconds": 7984860,
+      "timeInActivitiesSeconds": 5961420,
+      "timeInActivitiesAtLeast": false,
       "totalSeals": 0,
       "activityTypeCounts": {
         "nightfall": 36,
@@ -311,7 +315,8 @@
         "2024-04-23": 14
       },
       "playedWithPartnerCount": 0,
-      "playedWithTop10": []
+      "playedWithTop10": [],
+      "timeInActivitiesLoaded": true
     },
     {
       "key": "d2-psn-splashbear",
@@ -320,6 +325,8 @@
       "membershipType": 2,
       "totalActivities": 17697,
       "cardTotalTimeSeconds": 25164540,
+      "timeInActivitiesSeconds": 18147287,
+      "timeInActivitiesAtLeast": true,
       "totalSeals": 74,
       "activityTypeCounts": {
         "strike": 2178,
@@ -453,7 +460,8 @@
           "displayName": "Lunaef8752",
           "activitiesTogether": 561
         }
-      ]
+      ],
+      "timeInActivitiesLoaded": true
     },
     {
       "key": "d2-steam-splashbear",
@@ -462,6 +470,8 @@
       "membershipType": 3,
       "totalActivities": 1097,
       "cardTotalTimeSeconds": 1358220,
+      "timeInActivitiesSeconds": 1003340,
+      "timeInActivitiesAtLeast": false,
       "totalSeals": 0,
       "activityTypeCounts": {
         "patrol": 506,
@@ -577,7 +587,8 @@
           "displayName": "High Aldwyn",
           "activitiesTogether": 12
         }
-      ]
+      ],
+      "timeInActivitiesLoaded": true
     },
     {
       "key": "d2-xbox-splashbear",
@@ -586,6 +597,8 @@
       "membershipType": 1,
       "totalActivities": 1749,
       "cardTotalTimeSeconds": 2372880,
+      "timeInActivitiesSeconds": 1745898,
+      "timeInActivitiesAtLeast": false,
       "totalSeals": 0,
       "activityTypeCounts": {
         "patrol": 763,
@@ -702,13 +715,14 @@
           "displayName": "BrianFlyinLion",
           "activitiesTogether": 16
         }
-      ]
+      ],
+      "timeInActivitiesLoaded": true
     }
   ],
   "aggregate": {
     "totalActivities": 28932,
-    "timeInActivitiesSeconds": 41834940,
-    "timeInActivitiesAtLeast": false,
+    "timeInActivitiesSeconds": 30438071,
+    "timeInActivitiesAtLeast": true,
     "bungiePlayedSeconds": 41834940,
     "sealCount": 74,
     "perTypeCounts": {

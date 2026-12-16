@@ -173,6 +173,29 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
     expect(new Set(journalVals).size).toBeGreaterThan(1);
 
     if (UPDATE) {
+      // Fix 2 gates: IDB activity time ≠ Bungie profile minutes; every account ≤ Bungie.
+      expect(snap.aggregate.timeInActivitiesSeconds).toBeGreaterThan(0);
+      expect(snap.aggregate.timeInActivitiesSeconds).not.toBe(snap.aggregate.bungiePlayedSeconds);
+      expect(snap.aggregate.timeInActivitiesSeconds).toBeLessThanOrEqual(
+        snap.aggregate.bungiePlayedSeconds
+      );
+      expect(snap.aggregate.timeInActivitiesAtLeast).toBe(true);
+      for (const a of snap.accounts) {
+        expect(a.timeInActivitiesLoaded).toBe(true);
+        expect(a.timeInActivitiesSeconds).toBeGreaterThan(0);
+        // Hard gate: activity time must not exceed Bungie played (+1h slack).
+        expect(a.timeInActivitiesSeconds).toBeLessThanOrEqual(a.cardTotalTimeSeconds + 3600);
+        console.log(
+          `[accuracy] ${a.key}: activities=${a.totalActivities} timeInActs=${a.timeInActivitiesSeconds} bungie=${a.cardTotalTimeSeconds} atLeast=${a.timeInActivitiesAtLeast} loaded=${a.timeInActivitiesLoaded}`
+        );
+      }
+      const atLeastKeys = snap.accounts
+        .filter((a) => a.timeInActivitiesAtLeast)
+        .map((a) => a.key)
+        .sort();
+      expect(atLeastKeys).toEqual(['d2-psn-splashbear']);
+      expect(snap.knownWrong?.some((k) => k.path.includes('timeInActivities'))).toBe(false);
+
       fs.mkdirSync(path.dirname(BASELINE_PATH), { recursive: true });
       fs.writeFileSync(BASELINE_PATH, JSON.stringify(snap, null, 2) + '\n', 'utf8');
       console.log('[accuracy] wrote', BASELINE_PATH);

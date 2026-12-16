@@ -24,10 +24,8 @@ import { localDayWindow, matchesCalendarDay, parseLocalCalendarDate, scanYears, 
 import { noteIdbRead } from '../utils/idb-read-log';
 import { MembershipRowCache } from '../utils/membership-row-cache';
 import { fireteamNamesFromPgcr } from '../utils/firsts-fireteam';
-import {
-  activityDurationSeconds,
-  sumActivityDurationSecondsDetailed,
-} from '../utils/activity-duration-seconds';
+import { activityDurationSeconds } from '../utils/activity-duration-seconds';
+import { sumStoredActivityTime } from '../utils/sum-stored-activity-time';
 import { canonicalAccountKey } from '../utils/account-key';
 import { flawlessFromPgcr, soloFromPgcr } from '../utils/solo-from-pgcr';
 import { countClearsByBaseName } from '../utils/family-clear-counts';
@@ -3193,19 +3191,19 @@ export class ActivityDbService extends Dexie {
     return detailed.seconds;
   }
 
-  /** Same as sumActivityDurationForMembershipAndGame plus uint16-cap flag. */
+  /**
+   * Same as sumActivityDurationForMembershipAndGame plus uint16-cap flag.
+   * Dedupes instanceId and excludes social spaces — Account Summary path.
+   */
   async sumActivityDurationForMembershipAndGameDetailed(
     membershipId: string,
     game: 'D1' | 'D2'
-  ): Promise<{ seconds: number; capped: boolean }> {
+  ): Promise<{ seconds: number; capped: boolean; atLeast: boolean }> {
     await this.initPromise;
-    if (!membershipId) return { seconds: 0, capped: false };
-    const acts = await this.activities
-      .where('membershipId')
-      .equals(membershipId)
-      .and(a => a.game === game)
-      .toArray();
-    return sumActivityDurationSecondsDetailed(acts);
+    if (!membershipId) return { seconds: 0, capped: false, atLeast: false };
+    const acts = await this.getActivitiesForMembershipAndGame(membershipId, game);
+    const sum = sumStoredActivityTime(acts);
+    return { seconds: sum.seconds, capped: sum.capped, atLeast: sum.atLeast };
   }
 
   /**

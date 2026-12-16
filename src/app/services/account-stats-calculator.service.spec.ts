@@ -22,7 +22,15 @@ describe('AccountStatsCalculatorService', () => {
       getPlayerKey: (p) => `${p.game}|${p.membershipId}`,
       isD1Player: () => false,
       getCharactersByKey: () => ({
-        'D2|1': [{ minutesPlayedTotal: 2, dateLastPlayed: '2024-01-01', classType: 1, light: 10 }],
+        'D2|1': [
+          {
+            characterId: 'char-a',
+            minutesPlayedTotal: 2,
+            dateLastPlayed: '2024-01-01',
+            classType: 1,
+            light: 10,
+          },
+        ],
       }),
       getActivitiesByKey: () => ({
         'D2|1': [
@@ -57,11 +65,37 @@ describe('AccountStatsCalculatorService', () => {
     };
   }
 
-  it('writes account stats and clears loading for matching token', async () => {
+  function act(opts: {
+    instanceId: string;
+    characterId: string;
+    mode?: number;
+    seconds: number;
+  }) {
+    return {
+      instanceId: opts.instanceId,
+      characterId: opts.characterId,
+      activityDetails: {
+        instanceId: opts.instanceId,
+        mode: opts.mode ?? 4,
+        referenceId: 1,
+      },
+      values: { timePlayedSeconds: { basic: { value: opts.seconds } } },
+    };
+  }
+
+  it('writes IDB activity time (not Bungie minutes) and clears loading for matching token', async () => {
     const written: any[] = [];
     const loading: boolean[] = [];
+    const platforms: any[] = [];
     const activityDb = {
-      countActivitiesForMembershipAndGame: async () => 7,
+      countActivitiesForMembershipAndGame: async () => 2,
+      getActivitiesForMembershipAndGame: async () => [
+        act({ instanceId: 'a', characterId: 'char-a', seconds: 40 }),
+        act({ instanceId: 'a', characterId: 'char-a', seconds: 40 }),
+        act({ instanceId: 'social', characterId: 'char-a', mode: 40, seconds: 999 }),
+        act({ instanceId: 'b', characterId: 'char-a', seconds: 20 }),
+        act({ instanceId: 'deleted', characterId: 'char-gone', seconds: 5000 }),
+      ],
       getFirstCompletions: async () => ({ firstCompletions: [] }),
       getStoryMilestoneFirstCompletionsForMembership: async () => [],
     } as any;
@@ -70,17 +104,73 @@ describe('AccountStatsCalculatorService', () => {
       setAccountStats: (s) => written.push(s),
       setLoadingAccountStats: (v) => loading.push(v),
       setPerPlatformStats: (rows) => {
+        platforms.push(...rows);
         expect(rows.length).toBe(1);
-        expect(rows[0].totalActivities).toBe(7);
+        expect(rows[0].totalActivities).toBe(2);
       },
     });
 
     await svc.calculateAccountStats(host);
     expect(written.length).toBe(1);
-    expect(written[0].totalActivityCount).toBe(7);
-    expect(written[0].totalTime).toBe(120);
+    expect(written[0].totalActivityCount).toBe(2);
+    // Bungie character minutes stay labeled separately — never under Time in activities.
+    expect(written[0].bungieTotalTime).toBe(120);
+    expect(written[0].totalActivityTime).toBe(60);
+    expect(written[0].totalTime).toBe(60);
+    expect(written[0].totalActivityTimeLoaded).toBe(true);
+    expect(written[0].totalActivityTimeAtLeast).toBe(false);
+    expect(platforms[0].timeInActivitiesLoaded).toBe(true);
+    expect(platforms[0].timeInActivitiesSeconds).toBe(60);
     expect(written[0].perType.raid.count).toBe(1);
     expect(loading[0]).toBe(true);
     expect(loading[loading.length - 1]).toBe(false);
+  });
+
+  it('shows not-loaded (0 activity time) when IDB has no rows — no profile-minute fallback', async () => {
+    const written: any[] = [];
+    const platforms: any[] = [];
+    const activityDb = {
+      countActivitiesForMembershipAndGame: async () => 0,
+      getActivitiesForMembershipAndGame: async () => [],
+      getFirstCompletions: async () => ({ firstCompletions: [] }),
+      getStoryMilestoneFirstCompletionsForMembership: async () => [],
+    } as any;
+    const svc = new AccountStatsCalculatorService(activityDb);
+    await svc.calculateAccountStats(
+      makeHost({
+        setAccountStats: (s) => written.push(s),
+        setPerPlatformStats: (rows) => platforms.push(...rows),
+      })
+    );
+    expect(written[0].bungieTotalTime).toBe(120);
+    expect(written[0].totalActivityTime).toBe(0);
+    expect(written[0].totalActivityTimeLoaded).toBe(false);
+    expect(platforms[0]?.timeInActivitiesLoaded).toBe(false);
+  });
+
+  it('warns (does not throw) when activity time exceeds Bungie played + 1h', async () => {
+    const warnSpy = spyOn(console, 'warn');
+    const activityDb = {
+      countActivitiesForMembershipAndGame: async () => 1,
+      getActivitiesForMembershipAndGame: async () => [
+        // 10_000s activity vs 120s Bungie (2 minutes) → exceeds +3600 slack
+        act({ instanceId: 'x', characterId: 'char-a', seconds: 10_000 }),
+      ],
+      getFirstCompletions: async () => ({ firstCompletions: [] }),
+      getStoryMilestoneFirstCompletionsForMembership: async () => [],
+    } as any;
+    const svc = new AccountStatsCalculatorService(activityDb);
+    const written: any[] = [];
+    await svc.calculateAccountStats(
+      makeHost({
+        setAccountStats: (s) => written.push(s),
+        setPerPlatformStats: () => undefined,
+      })
+    );
+    expect(written.length).toBe(1);
+    expect(written[0].totalActivityTime).toBe(10_000);
+    expect(
+      warnSpy.calls.allArgs().some((args) => String(args[0]).includes('time in activities'))
+    ).toBe(true);
   });
 });

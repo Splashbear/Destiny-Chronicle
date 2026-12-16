@@ -5,6 +5,9 @@ export interface ActivityPlatformStat {
   accountKey: string;
   platform: string;
   totalTime: number;
+  timeInActivitiesSeconds?: number;
+  timeInActivitiesAtLeast?: boolean;
+  timeInActivitiesLoaded?: boolean;
   totalActivities: number;
   totalSeals: number;
   game: 'D1' | 'D2';
@@ -32,6 +35,8 @@ export interface ActivityStatsSnapshot {
   totalTime: number;
   totalActivityTime: number;
   totalActivityTimeAtLeast: boolean;
+  /** False → UI shows "not loaded" (never Bungie minutes under this label). */
+  totalActivityTimeLoaded: boolean;
   bungieTotalTime: number;
   totalActivityCount: number;
   totalSeals: number;
@@ -97,6 +102,8 @@ export class ActivityStore {
       totalTime: a.timeInLoadedActivities,
       totalActivityTime: a.timeInLoadedActivities,
       totalActivityTimeAtLeast: a.timeInLoadedActivitiesAtLeast,
+      // Loaded once we have any IDB activity rows (or explicit flag from setFromAccountStats).
+      totalActivityTimeLoaded: a.totalActivities > 0,
       bungieTotalTime: a.timeFromBungie,
       totalActivityCount: a.totalActivities,
       totalSeals: a.totalSeals,
@@ -136,6 +143,7 @@ export class ActivityStore {
       totalTime?: number;
       totalActivityTime?: number;
       totalActivityTimeAtLeast?: boolean;
+      totalActivityTimeLoaded?: boolean;
       bungieTotalTime?: number;
       totalActivityCount?: number;
       totalSeals?: number;
@@ -143,9 +151,12 @@ export class ActivityStore {
     },
     perPlatform: ActivityPlatformStat[] = []
   ): void {
-    const timeInLoaded = stats.totalActivityTime ?? stats.totalTime ?? 0;
+    const count = stats.totalActivityCount ?? 0;
+    const loaded = stats.totalActivityTimeLoaded ?? count > 0;
+    // Never fall back to Bungie profile minutes for activity time.
+    const timeInLoaded = loaded ? (stats.totalActivityTime ?? 0) : 0;
     this._aggregates.set({
-      totalActivities: stats.totalActivityCount ?? 0,
+      totalActivities: count,
       timeInLoadedActivities: timeInLoaded,
       timeInLoadedActivitiesAtLeast: !!stats.totalActivityTimeAtLeast,
       timeFromBungie: stats.bungieTotalTime ?? 0,

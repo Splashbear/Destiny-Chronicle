@@ -2,7 +2,20 @@
 export interface PlatformStats {
   accountKey: string;
   platform: string;
+  /** Bungie character minutesPlayed (seconds) — includes orbit/Tower/social. */
   totalTime: number;
+  /**
+   * IndexedDB activity durations for this membershipId+game (deduped, social excluded).
+   * Source for Account Summary "Time in activities" rollup — never profile minutes.
+   */
+  timeInActivitiesSeconds?: number;
+  /** True when timeInActivitiesSeconds includes a uint16-capped row. */
+  timeInActivitiesAtLeast?: boolean;
+  /**
+   * False when this account has no stored rows for current characters —
+   * UI shows "not loaded", never 0h.
+   */
+  timeInActivitiesLoaded?: boolean;
   totalActivities: number;
   totalSeals: number;
   game: 'D1' | 'D2';

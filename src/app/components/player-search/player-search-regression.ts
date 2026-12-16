@@ -525,6 +525,9 @@ export function getAccuracySnapshot(
       membershipType: Number(player.membershipType) || 0,
       totalActivities: Number(plat?.totalActivities) || 0,
       cardTotalTimeSeconds: Math.round(Number(plat?.totalTime) || 0),
+      timeInActivitiesSeconds: Math.round(Number(plat?.timeInActivitiesSeconds) || 0),
+      timeInActivitiesAtLeast: !!plat?.timeInActivitiesAtLeast,
+      timeInActivitiesLoaded: plat?.timeInActivitiesLoaded !== false,
       totalSeals: Number(plat?.totalSeals) || 0,
       activityTypeCounts: { ...(meta.typeCountsByAccount?.[key] || {}) },
       firstsCount: firstsList.length,
@@ -558,6 +561,9 @@ export function getAccuracySnapshot(
       membershipType: fix.membershipType,
       totalActivities: 0,
       cardTotalTimeSeconds: 0,
+      timeInActivitiesSeconds: 0,
+      timeInActivitiesAtLeast: false,
+      timeInActivitiesLoaded: false,
       totalSeals: 0,
       activityTypeCounts: { ...(meta.typeCountsByAccount?.[fix.key] || {}) },
       firstsCount: 0,
@@ -610,11 +616,11 @@ export function getAccuracySnapshot(
     aggregate: {
       totalActivities: Number(c.accountStats?.totalActivityCount) || 0,
       timeInActivitiesSeconds: Math.round(
-        Number(c.accountStats?.totalActivityTime ?? c.accountStats?.totalTime) || 0
+        Number(c.accountStats?.totalActivityTime) || 0
       ),
       timeInActivitiesAtLeast: !!c.accountStats?.totalActivityTimeAtLeast,
       bungiePlayedSeconds: Math.round(
-        Number(c.accountStats?.bungieTotalTime ?? c.accountStats?.totalTime) || 0
+        Number(c.accountStats?.bungieTotalTime) || 0
       ),
       sealCount: Number(c.accountStats?.totalSeals) || 0,
       perTypeCounts,

@@ -35,6 +35,9 @@ function sample(overrides: Partial<AccuracySnapshot> = {}): AccuracySnapshot {
         membershipType: account.membershipType,
         totalActivities: 100,
         cardTotalTimeSeconds: 3600,
+        timeInActivitiesSeconds: 3500,
+        timeInActivitiesAtLeast: false,
+        timeInActivitiesLoaded: true,
         totalSeals: 2,
         activityTypeCounts: { raid: 10, strike: 20 },
         firstsCount: 3,
@@ -74,8 +77,9 @@ describe('accuracy-snapshot', () => {
     expect(ACCURACY_FIXTURE_ACCOUNTS.length).toBe(6);
   });
 
-  it('documents knownWrong debt for time fallback and IDB/breakdown dupes', () => {
-    expect(ACCURACY_DEFAULT_KNOWN_WRONG.some((k) => k.path.includes('timeInActivities'))).toBe(true);
+  it('documents knownWrong debt for IDB/breakdown duplicate counts only', () => {
+    expect(ACCURACY_DEFAULT_KNOWN_WRONG.some((k) => k.path.includes('timeInActivities'))).toBe(false);
+    expect(ACCURACY_DEFAULT_KNOWN_WRONG.some((k) => k.path.includes('totalActivities'))).toBe(true);
     expect(ACCURACY_DEFAULT_KNOWN_WRONG.some((k) => k.expected === 5108)).toBe(true);
     expect(ACCURACY_DEFAULT_KNOWN_WRONG.some((k) => k.path.includes('d2-psn-splashbear'))).toBe(true);
     expect(ACCURACY_DEFAULT_KNOWN_WRONG.some((k) => k.path.includes('d1-psn-puddlecubs'))).toBe(true);

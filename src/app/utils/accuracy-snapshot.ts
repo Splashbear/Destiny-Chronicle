@@ -107,10 +107,6 @@ export const ACCURACY_TIMEZONE_ID = 'America/New_York';
  */
 export const ACCURACY_DEFAULT_KNOWN_WRONG: AccuracyKnownWrong[] = [
   {
-    path: 'aggregate.timeInActivitiesSeconds',
-    note: 'Currently Bungie profile minutes via totalActivityTimeOrFallback — Step 2 fix 2 wires IDB durations.',
-  },
-  {
     path: 'accounts[d1-xbox-splashbear].totalActivities',
     note: 'Includes 26 duplicate rows; true unique count is 5,108 (observed card count 5,134).',
     observed: 5134,
@@ -166,10 +162,19 @@ export interface AccuracyAccountSlice {
   /** Account Summary card: Total Activities (IndexedDB count when wired). */
   totalActivities: number;
   /**
-   * Account Summary card totalTime (seconds). Today this is often Bungie character
-   * minutes — labeled in the snapshot so Step 2 diffs stay honest.
+   * Account Summary card totalTime (seconds) — Bungie character minutesPlayed
+   * (includes orbit / Tower / social).
    */
   cardTotalTimeSeconds: number;
+  /**
+   * IndexedDB activity durations for this membershipId+game (deduped, social excluded).
+   * Must be ≤ cardTotalTimeSeconds (with small slack).
+   */
+  timeInActivitiesSeconds: number;
+  /** True when this account's activity-time sum includes a uint16-capped row. */
+  timeInActivitiesAtLeast: boolean;
+  /** False when this account has no stored rows for current characters. */
+  timeInActivitiesLoaded: boolean;
   totalSeals: number;
   /** Per activity-type counts from IndexedDB for this membershipId+game. */
   activityTypeCounts: Record<string, number>;
@@ -210,7 +215,7 @@ export interface AccuracySnapshot {
   /** Combined Account Summary rollup (all selected). */
   aggregate: {
     totalActivities: number;
-    /** totalActivityTime from accountStats (activity durations + current fallbacks). */
+    /** totalActivityTime from accountStats (IndexedDB durations, deduped, no social). */
     timeInActivitiesSeconds: number;
     /** True when Time in activities includes uint16-capped rows ("at least"). */
     timeInActivitiesAtLeast: boolean;
@@ -281,6 +286,9 @@ export function canonicalAccuracySnapshot(
       membershipType: Number(a.membershipType) || 0,
       totalActivities: Number(a.totalActivities) || 0,
       cardTotalTimeSeconds: Math.round(Number(a.cardTotalTimeSeconds) || 0),
+      timeInActivitiesSeconds: Math.round(Number(a.timeInActivitiesSeconds) || 0),
+      timeInActivitiesAtLeast: !!a.timeInActivitiesAtLeast,
+      timeInActivitiesLoaded: a.timeInActivitiesLoaded !== false,
       totalSeals: Number(a.totalSeals) || 0,
       activityTypeCounts: sortTypeCounts(a.activityTypeCounts || {}),
       firstsCount: Number(a.firstsCount) || 0,
