@@ -3,13 +3,22 @@
 > **Grokbot / handoff read this section first.**
 > Bot owns `~/agent-tools/cursor-handoff/BOT_DECISIONS.md` (Cursor does not overwrite it).
 
-## Progress (2026-12-15) — Step 2 Fix 3 membershipId+game IDB reads (review only, no merge)
+## Progress (2026-12-16) — Step 2 Fix 4 D1 medals current characters only (review only, no merge)
 
-### Website (branch `fix/idb-membership-game`)
+### Website (branch `fix/d1-medals-current-chars`)
+- D1 medal collector no longer reads `mergedDeletedCharacters`; counts **current characters only** (`deleted !== true`), max-within-char then sum-across-chars (`collectD1MedalCounts`).
+- Pre-change deleted-character medal contribution (Bungie Stats/Account, same filter as `totalEarned`): **d1-xbox-splashbear 425** (3 deleted chars), **d1-psn-splashbear 0**, **d1-psn-puddlecubs 70**.
+- Splashbear snapshot: only those two `d1MedalCount` drops (15100→14675, 8723→8653); D2 and every other gated field unchanged (one flaky timeInActivities miss on first probe, clean on re-run).
+- Unit: one current + one deleted character → only current medals count.
+- **Do not merge** until Travis reviews.
+
+## Progress (2026-12-15) — Step 2 Fix 3 membershipId+game IDB reads (merged #191)
+
+### Website (branch `fix/idb-membership-game`, [PR #191](https://github.com/Splashbear/Destiny-Chronicle/pull/191))
 - Every activities / firsts / Played With / heatmap IDB read is keyed by **membershipId + game** (D1/D2 share IDs on PSN/Xbox).
 - Cache key `membershipId|game`; `readAccountRows(mid, game)` is the shared path.
 - Expected Splashbear snapshot diff: **NONE**.
-- **Do not merge** until Travis reviews.
+- **Merged** into master.
 
 ## Progress (2026-12-15) — Step 2 Fix 2 Time in activities from IDB (merged #190)
 
