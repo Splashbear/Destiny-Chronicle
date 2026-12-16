@@ -4,6 +4,13 @@
  * fall through to instance/archive activityDurationSeconds when a player-time
  * field is present (those can be the fireteam clock if a raid was left open).
  */
+import {
+  ACTIVITY_DURATION_CAP_SECONDS,
+  isDurationCappedSeconds,
+} from './activity-duration-seconds';
+
+export { ACTIVITY_DURATION_CAP_SECONDS, isDurationCappedSeconds };
+
 function numericSeconds(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return value;
   return null;
@@ -46,4 +53,9 @@ export function playerTimePlayedSeconds(activity: any): number {
     numericSeconds(activity?.activityDurationSeconds) ??
     0;
   return capSeconds(fallback);
+}
+
+/** True when the resolved player/instance duration is the uint16 cap. */
+export function isPlayerTimeDurationCapped(activity: any): boolean {
+  return isDurationCappedSeconds(playerTimePlayedSeconds(activity));
 }

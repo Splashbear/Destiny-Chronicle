@@ -3,8 +3,9 @@
   "label": "accuracy-splashbear-6",
   "source": "local-prod-archive",
   "baseUrl": "http://127.0.0.1:4200",
-  "capturedAt": "2026-12-16T02:11:49.051Z",
-  "loadTimeMs": 301525,
+  "capturedAt": "2026-12-16T03:48:32.432Z",
+  "timezoneId": "America/New_York",
+  "loadTimeMs": 1134038,
   "loadTimeInformational": true,
   "knownWrong": [
     {
@@ -707,6 +708,7 @@
   "aggregate": {
     "totalActivities": 28932,
     "timeInActivitiesSeconds": 41834940,
+    "timeInActivitiesAtLeast": false,
     "bungiePlayedSeconds": 41834940,
     "sealCount": 74,
     "perTypeCounts": {
@@ -734,6 +736,5 @@
     "titles": true,
     "playedWith": true,
     "tyra": true
-  },
-  "timezoneId": "America/New_York"
+  }
 }

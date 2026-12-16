@@ -113,6 +113,8 @@ export abstract class PlayerSearchState {
     /** Primary display: sum of activity durations (excludes orbit/social). */
     totalTime: number;
     totalActivityTime: number;
+    /** True when totalActivityTime includes uint16-capped rows ("at least"). */
+    totalActivityTimeAtLeast: boolean;
     /** Bungie character minutesPlayed (includes orbit/Tower/social). */
     bungieTotalTime: number;
     totalActivityCount: number;
@@ -121,6 +123,7 @@ export abstract class PlayerSearchState {
   } = {
     totalTime: 0,
     totalActivityTime: 0,
+    totalActivityTimeAtLeast: false,
     bungieTotalTime: 0,
     totalActivityCount: 0,
     totalSeals: 0,

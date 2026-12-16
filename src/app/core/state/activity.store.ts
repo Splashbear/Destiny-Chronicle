@@ -20,6 +20,8 @@ export interface ActivityAggregates {
   totalActivities: number;
   /** Sum of activity durations — excludes orbit / Tower / social. */
   timeInLoadedActivities: number;
+  /** True when timeInLoadedActivities includes uint16-capped rows. */
+  timeInLoadedActivitiesAtLeast: boolean;
   /** Bungie character minutesPlayed (seconds) — includes orbit. */
   timeFromBungie: number;
   totalSeals: number;
@@ -29,6 +31,7 @@ export interface ActivityAggregates {
 export interface ActivityStatsSnapshot {
   totalTime: number;
   totalActivityTime: number;
+  totalActivityTimeAtLeast: boolean;
   bungieTotalTime: number;
   totalActivityCount: number;
   totalSeals: number;
@@ -38,6 +41,7 @@ export interface ActivityStatsSnapshot {
 const EMPTY_AGGREGATES: ActivityAggregates = {
   totalActivities: 0,
   timeInLoadedActivities: 0,
+  timeInLoadedActivitiesAtLeast: false,
   timeFromBungie: 0,
   totalSeals: 0,
   perType: {}
@@ -92,6 +96,7 @@ export class ActivityStore {
     return {
       totalTime: a.timeInLoadedActivities,
       totalActivityTime: a.timeInLoadedActivities,
+      totalActivityTimeAtLeast: a.timeInLoadedActivitiesAtLeast,
       bungieTotalTime: a.timeFromBungie,
       totalActivityCount: a.totalActivities,
       totalSeals: a.totalSeals,
@@ -130,6 +135,7 @@ export class ActivityStore {
     stats: {
       totalTime?: number;
       totalActivityTime?: number;
+      totalActivityTimeAtLeast?: boolean;
       bungieTotalTime?: number;
       totalActivityCount?: number;
       totalSeals?: number;
@@ -141,6 +147,7 @@ export class ActivityStore {
     this._aggregates.set({
       totalActivities: stats.totalActivityCount ?? 0,
       timeInLoadedActivities: timeInLoaded,
+      timeInLoadedActivitiesAtLeast: !!stats.totalActivityTimeAtLeast,
       timeFromBungie: stats.bungieTotalTime ?? 0,
       totalSeals: stats.totalSeals ?? 0,
       perType: stats.perType ? { ...stats.perType } : {}

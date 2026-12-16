@@ -19,6 +19,11 @@ import { canonicalAccountKey } from '../utils/account-key';
 export interface AccountStatsSnapshot {
   totalTime: number;
   totalActivityTime: number;
+  /**
+   * True when totalActivityTime is a lower bound (includes uint16-capped rows).
+   * UI shows "at least" before the formatted duration.
+   */
+  totalActivityTimeAtLeast: boolean;
   totalActivityCount: number;
   totalSeals: number;
   perType: PerTypeStats;
@@ -75,7 +80,7 @@ export class AccountStatsCalculatorService {
       await this.refreshGuardianFirsts(host);
       host.detectChanges();
 
-      const perType = aggregatePerTypeFromActivities(
+      const { perType, capped: activityTimeCapped } = aggregatePerTypeFromActivities(
         host.getActivitiesByKey(),
         (ref, mode) => host.getActivityType(ref, mode),
         act => host.getActivityDurationSeconds(act)
@@ -86,7 +91,7 @@ export class AccountStatsCalculatorService {
         host.getCharactersByKey(),
         p => host.getPlayerKey(p)
       );
-      const totalActivityTime = totalActivityTimeOrFallback(perType, totalTime);
+      const activityTime = totalActivityTimeOrFallback(perType, totalTime, activityTimeCapped);
 
       const activityCountByKey = new Map<string, number>();
       let totalActivities = 0;
@@ -116,7 +121,8 @@ export class AccountStatsCalculatorService {
 
       host.setAccountStats({
         totalTime,
-        totalActivityTime,
+        totalActivityTime: activityTime.seconds,
+        totalActivityTimeAtLeast: activityTime.atLeast,
         totalActivityCount: totalActivities,
         totalSeals,
         perType: { ...perType },

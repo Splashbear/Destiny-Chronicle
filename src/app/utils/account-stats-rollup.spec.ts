@@ -16,13 +16,14 @@ describe('account-stats-rollup', () => {
         values: { timePlayedSeconds: { basic: { value: secs } } },
       }) as unknown as ActivityHistory;
 
-    const perType = aggregatePerTypeFromActivities(
+    const { perType, capped } = aggregatePerTypeFromActivities(
       { a: [act(1, 10), act(2, 5)] },
       (ref) => (ref === 1 ? 'raid' : 'weird'),
       (a) => Number((a as any).values.timePlayedSeconds.basic.value)
     );
     expect(perType['raid']).toEqual({ count: 1, time: 10 });
     expect(perType['other']).toEqual({ count: 1, time: 5 });
+    expect(capped).toBe(false);
   });
 
   it('sums playtime and falls back activity time', () => {
@@ -34,8 +35,11 @@ describe('account-stats-rollup', () => {
     };
     const total = sumPlaytimeSecondsFromCharacters(players, chars, p => `${p.game}|${p.membershipId}`);
     expect(total).toBe(120);
-    expect(totalActivityTimeOrFallback({}, total)).toBe(120);
-    expect(totalActivityTimeOrFallback({ raid: { count: 1, time: 30 } }, total)).toBe(30);
+    expect(totalActivityTimeOrFallback({}, total)).toEqual({ seconds: 120, atLeast: false });
+    expect(totalActivityTimeOrFallback({ raid: { count: 1, time: 30 } }, total, true)).toEqual({
+      seconds: 30,
+      atLeast: true,
+    });
   });
 
   it('counts seals per platform holders', () => {

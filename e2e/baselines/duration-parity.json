@@ -1,0 +1,68 @@
+{
+  "label": "duration-parity-splashbear-6",
+  "capturedAt": "2026-12-16T03:59:58.974Z",
+  "baseUrl": "http://127.0.0.1:4200",
+  "note": "legacy = pre-PR getActivityDurationSeconds; next = current host getActivityDurationSeconds (delegates to activityDurationSeconds)",
+  "totals": {
+    "accounts": 6,
+    "rows": 28932,
+    "diffs": 0,
+    "cappedRows": 2
+  },
+  "accounts": [
+    {
+      "key": "d2-xbox-splashbear",
+      "game": "D2",
+      "membershipId": "4611686018429785995",
+      "rowCount": 1749,
+      "cappedRows": 0,
+      "diffCount": 0,
+      "diffs": []
+    },
+    {
+      "key": "d2-psn-splashbear",
+      "game": "D2",
+      "membershipId": "4611686018465122437",
+      "rowCount": 17697,
+      "cappedRows": 2,
+      "diffCount": 0,
+      "diffs": []
+    },
+    {
+      "key": "d2-steam-splashbear",
+      "game": "D2",
+      "membershipId": "4611686018467188288",
+      "rowCount": 1097,
+      "cappedRows": 0,
+      "diffCount": 0,
+      "diffs": []
+    },
+    {
+      "key": "d1-xbox-splashbear",
+      "game": "D1",
+      "membershipId": "4611686018429785995",
+      "rowCount": 5134,
+      "cappedRows": 0,
+      "diffCount": 0,
+      "diffs": []
+    },
+    {
+      "key": "d1-psn-splashbear",
+      "game": "D1",
+      "membershipId": "4611686018465122437",
+      "rowCount": 736,
+      "cappedRows": 0,
+      "diffCount": 0,
+      "diffs": []
+    },
+    {
+      "key": "d1-psn-puddlecubs",
+      "game": "D1",
+      "membershipId": "4611686018452484164",
+      "rowCount": 2519,
+      "cappedRows": 0,
+      "diffCount": 0,
+      "diffs": []
+    }
+  ]
+}

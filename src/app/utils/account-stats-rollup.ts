@@ -3,6 +3,7 @@ import { PlatformStats } from '../models/platform-stats.model';
 import { PlayerSearchDisplay } from '../models/player-search-display.model';
 import { ActivityHistory } from '../models/activity-history.model';
 import { canonicalAccountKey } from './account-key';
+import { isDurationCappedSeconds } from './activity-duration-seconds';
 
 const ALLOWED_PER_TYPES = [
   'raid',
@@ -17,13 +18,20 @@ const ALLOWED_PER_TYPES = [
 
 export type PerTypeStats = { [type: string]: { count: number; time: number } };
 
+export interface PerTypeAggregateResult {
+  perType: PerTypeStats;
+  /** True if any row's duration hit the uint16 cap (32767s). */
+  capped: boolean;
+}
+
 /** Bucket in-memory activities into per-type count/time for Account Summary. */
 export function aggregatePerTypeFromActivities(
   activitiesByKey: { [key: string]: ActivityHistory[] | undefined },
   getActivityType: (referenceId: any, mode: any) => string,
   getDurationSeconds: (act: ActivityHistory) => number
-): PerTypeStats {
+): PerTypeAggregateResult {
   const perType: PerTypeStats = {};
+  let capped = false;
   for (const key of Object.keys(activitiesByKey)) {
     const list = activitiesByKey[key] || [];
     for (const act of list) {
@@ -32,11 +40,13 @@ export function aggregatePerTypeFromActivities(
         ? typeName
         : 'other';
       if (!perType[safeType]) perType[safeType] = { count: 0, time: 0 };
+      const seconds = getDurationSeconds(act);
+      if (isDurationCappedSeconds(seconds)) capped = true;
       perType[safeType].count++;
-      perType[safeType].time += getDurationSeconds(act);
+      perType[safeType].time += seconds;
     }
   }
-  return perType;
+  return { perType, capped };
 }
 
 export function sumPlaytimeSecondsFromCharacters(
@@ -56,9 +66,26 @@ export function sumPlaytimeSecondsFromCharacters(
   return totalTime;
 }
 
-export function totalActivityTimeOrFallback(perType: PerTypeStats, totalTime: number): number {
+export interface ActivityTimeOrFallback {
+  seconds: number;
+  /**
+   * True when the displayed total comes from summed activity durations that
+   * include at least one uint16-capped row (show "at least").
+   * False when falling back to Bungie profile minutes.
+   */
+  atLeast: boolean;
+}
+
+export function totalActivityTimeOrFallback(
+  perType: PerTypeStats,
+  totalTime: number,
+  activityTimeCapped = false
+): ActivityTimeOrFallback {
   const fromActivities = Object.values(perType).reduce((sum, s) => sum + s.time, 0);
-  return fromActivities || totalTime;
+  if (fromActivities > 0) {
+    return { seconds: fromActivities, atLeast: activityTimeCapped };
+  }
+  return { seconds: totalTime, atLeast: false };
 }
 
 export function countSealsForPlatform(

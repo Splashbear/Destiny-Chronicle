@@ -44,8 +44,11 @@ import {
 import { PlayerSearchActivitiesMixin } from './player-search-activities-mixin';
 
 export abstract class PlayerSearchLoadMixin extends PlayerSearchActivitiesMixin {
-  formatSecondsToHoursMinutes(totalSeconds: number | undefined | null): string {
-    return formatDurationHm(totalSeconds);
+  formatSecondsToHoursMinutes(
+    totalSeconds: number | undefined | null,
+    opts?: { atLeast?: boolean }
+  ): string {
+    return formatDurationHm(totalSeconds, opts);
   }
 
   protected updatePlatformTabs() {

@@ -612,6 +612,7 @@ export function getAccuracySnapshot(
       timeInActivitiesSeconds: Math.round(
         Number(c.accountStats?.totalActivityTime ?? c.accountStats?.totalTime) || 0
       ),
+      timeInActivitiesAtLeast: !!c.accountStats?.totalActivityTimeAtLeast,
       bungiePlayedSeconds: Math.round(
         Number(c.accountStats?.bungieTotalTime ?? c.accountStats?.totalTime) || 0
       ),

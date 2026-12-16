@@ -26,7 +26,7 @@ import { MembershipRowCache } from '../utils/membership-row-cache';
 import { fireteamNamesFromPgcr } from '../utils/firsts-fireteam';
 import {
   activityDurationSeconds,
-  sumActivityDurationSeconds,
+  sumActivityDurationSecondsDetailed,
 } from '../utils/activity-duration-seconds';
 import { canonicalAccountKey } from '../utils/account-key';
 import { flawlessFromPgcr, soloFromPgcr } from '../utils/solo-from-pgcr';
@@ -3186,14 +3186,26 @@ export class ActivityDbService extends Dexie {
     membershipId: string,
     game: 'D1' | 'D2'
   ): Promise<number> {
+    const detailed = await this.sumActivityDurationForMembershipAndGameDetailed(
+      membershipId,
+      game
+    );
+    return detailed.seconds;
+  }
+
+  /** Same as sumActivityDurationForMembershipAndGame plus uint16-cap flag. */
+  async sumActivityDurationForMembershipAndGameDetailed(
+    membershipId: string,
+    game: 'D1' | 'D2'
+  ): Promise<{ seconds: number; capped: boolean }> {
     await this.initPromise;
-    if (!membershipId) return 0;
+    if (!membershipId) return { seconds: 0, capped: false };
     const acts = await this.activities
       .where('membershipId')
       .equals(membershipId)
       .and(a => a.game === game)
       .toArray();
-    return sumActivityDurationSeconds(acts);
+    return sumActivityDurationSecondsDetailed(acts);
   }
 
   /**
