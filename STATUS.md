@@ -3,7 +3,21 @@
 > **Grokbot / handoff read this section first.**
 > Bot owns `~/agent-tools/cursor-handoff/BOT_DECISIONS.md` (Cursor does not overwrite it).
 
-## Progress (2026-12-16) — Step 2 Fix 4 D1 medals current characters only (review only, no merge)
+## Progress (2026-12-16) — Step 2 Fix 5 GA page_location path only (review only, no merge)
+
+### Website (branch `fix/ga-page-location-path`)
+- Every GA `page_view` / custom event sends `page_location` = origin + path only (no query/hash); membership (`4611686018…`) / character (`2305843009…`) ID tokens → `:membershipId` / `:characterId`. Same for `page_path` / `page_title`.
+- Shared helper: `src/app/utils/ga-page-location.ts`. Wired in `SiteAnalyticsService.event` / `gtag('config')` and `index.html` config bootstrap.
+- **GA call sites (all through sanitizer):**
+  1. `index.html` — `gtag('config')` page_view (inline scrub, same rules)
+  2. `SiteAnalyticsService.loadGoogleAnalytics` — `gtag('config')`
+  3. `SiteAnalyticsService.event` — sole custom-event path (`withSanitizedPageFields`)
+  4. Callers → service only: `trackAccountLookup` / `trackLookupError` (player-search UI + host adapter), `trackFeatureView` (tab-change, played-with, seal-poster), `event('scroll_depth'|'first_card_visible')` (scroll-depth-beacon)
+- No other `gtag(` / `dataLayer` writers under `src/`.
+- Expected Splashbear accuracy diff: **NONE**.
+- **Do not merge** until Travis reviews.
+
+## Progress (2026-12-16) — Step 2 Fix 4 D1 medals current characters only (merged #192)
 
 ### Website (branch `fix/d1-medals-current-chars`, [PR #192](https://github.com/Splashbear/Destiny-Chronicle/pull/192))
 - D1 medal collector no longer reads `mergedDeletedCharacters`; counts **current characters only** (`deleted !== true`), max-within-char then sum-across-chars (`collectD1MedalCounts`).
@@ -13,7 +27,7 @@
 - Accuracy probe now waits until every account’s `timeInActivitiesLoaded === true` (recompute via `calculateAccountStats`, 180s loud timeout) before capture; snapshot flag is strict `=== true`.
 - Triple gated capture (back-to-back): run-1/2/3 **MATCH** each other and committed baseline (`30438071` aggregate; d2-psn `18147287`).
 - Unit: one current + one deleted character → only current medals count.
-- **Do not merge** until Travis reviews.
+- **Merged** into master.
 
 ## Progress (2026-12-15) — Step 2 Fix 3 membershipId+game IDB reads (merged #191)
 

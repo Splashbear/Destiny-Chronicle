@@ -15,13 +15,29 @@
   <link rel="canonical" href="https://destinychronicle.com/">
   <meta name="google-site-verification" content="LDQrVMq6LWZRv2BkzldGcslTB7UD6cHp3DKNVWNQumA" />
   
-  <!-- Google Analytics -->
+  <!-- Google Analytics — page_location is origin+path only (no query/hash; membership/character IDs scrubbed). Keep in sync with src/app/utils/ga-page-location.ts -->
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-C9CRM83JS2"></script>
   <script>
     window.dataLayer = window.dataLayer || [];
     function gtag(){dataLayer.push(arguments);}
     gtag('js', new Date());
-    gtag('config', 'G-C9CRM83JS2');
+    (function () {
+      function scrubIds(s) {
+        return String(s || '')
+          .replace(/4611686018\d+/g, ':membershipId')
+          .replace(/2305843009\d+/g, ':characterId');
+      }
+      var u = new URL(location.href);
+      var path = scrubIds(u.pathname || '/');
+      var pageLocation = u.origin + path;
+      var pageTitle = scrubIds(document.title || '');
+      gtag('config', 'G-C9CRM83JS2', {
+        send_page_view: true,
+        page_location: pageLocation,
+        page_path: path,
+        page_title: pageTitle
+      });
+    })();
   </script>
   
       <meta name="mobile-web-app-capable" content="yes">

@@ -1,4 +1,5 @@
 import { SiteAnalyticsService, FORBIDDEN_ANALYTICS_KEYS, ALLOWED_ANALYTICS_KEYS } from './site-analytics.service';
+import { sanitizeGaPageLocation, sanitizeGaPagePath } from '../utils/ga-page-location';
 
 describe('SiteAnalyticsService', () => {
   let gtagCalls: unknown[][];
@@ -20,6 +21,13 @@ describe('SiteAnalyticsService', () => {
     const call = gtagCalls.filter(c => c[0] === 'event').pop();
     if (!call) return null;
     return { name: String(call[1]), params: (call[2] || {}) as Record<string, unknown> };
+  }
+
+  function expectSanitizedPageFields(params: Record<string, unknown> | undefined): void {
+    expect(params?.['page_location']).toBe(sanitizeGaPageLocation(window.location.href));
+    expect(params?.['page_path']).toBe(sanitizeGaPagePath(window.location.href));
+    expect(String(params?.['page_location'] || '')).not.toContain('?');
+    expect(String(params?.['page_location'] || '')).not.toContain('#');
   }
 
   it('bucketLoadMs uses coarse buckets', () => {
@@ -98,25 +106,50 @@ describe('SiteAnalyticsService', () => {
     });
     const ev = lastEvent();
     expect(ev?.name).toBe('account_lookup');
-    expect(ev?.params).toEqual({
-      game: 'mixed',
-      platform: 'mixed',
-      account_count: 6,
-      source: 'mixed',
-      load_ms_bucket: '30_60s'
+    expect(ev?.params).toEqual(
+      jasmine.objectContaining({
+        game: 'mixed',
+        platform: 'mixed',
+        account_count: 6,
+        source: 'mixed',
+        load_ms_bucket: '30_60s'
+      })
+    );
+    expectSanitizedPageFields(ev?.params);
+  });
+
+  it('event always sends sanitized page_location even when caller passes a dirty URL', () => {
+    const svc = new SiteAnalyticsService();
+    const dirty =
+      'https://destinychronicle.com/date/2017-07-24/players/4611686018429785995?players=1#x';
+    svc.event('feature_view', {
+      feature: 'heatmap',
+      page_location: dirty,
+      page_path: '/players/4611686018429785995?x=1',
+      page_title: 'Mid 4611686018429785995'
     });
+    const ev = lastEvent();
+    expect(ev?.name).toBe('feature_view');
+    expect(ev?.params['page_location']).toBe(
+      'https://destinychronicle.com/date/2017-07-24/players/:membershipId'
+    );
+    expect(ev?.params['page_path']).toBe('/players/:membershipId');
+    expect(ev?.params['page_title']).toBe('Mid :membershipId');
+    expect(String(ev?.params['page_location'])).not.toContain('4611686018429785995');
+    expect(String(ev?.params['page_location'])).not.toContain('?');
   });
 
   it('trackLookupError allowlists error_type and rejects free-text with identifiers', () => {
     const svc = new SiteAnalyticsService();
     svc.trackLookupError('account_load_failed');
-    expect(lastEvent()?.params).toEqual({ error_type: 'account_load_failed' });
+    expect(lastEvent()?.params['error_type']).toBe('account_load_failed');
+    expectSanitizedPageFields(lastEvent()?.params);
 
     svc.trackLookupError('Load failed for Splashbear#1234 / mid=4611686018461234567');
     const ev = lastEvent();
     expect(ev?.name).toBe('lookup_error');
-    expect(Object.keys(ev?.params || {})).toEqual(['error_type']);
     expect(ev?.params['error_type']).toBe('unknown');
+    expectSanitizedPageFields(ev?.params);
     const blob = JSON.stringify(ev?.params).toLowerCase();
     expect(blob).not.toContain('splashbear');
     expect(blob).not.toContain('4611686018461234567');
@@ -132,7 +165,9 @@ describe('SiteAnalyticsService', () => {
     });
     const ev = lastEvent();
     expect(ev?.name).toBe('feature_view');
-    expect(ev?.params).toEqual({ feature: 'seal_poster' });
+    expect(ev?.params['feature']).toBe('seal_poster');
+    expect(ev?.params['membershipId']).toBeUndefined();
+    expectSanitizedPageFields(ev?.params);
     const blob = JSON.stringify(ev?.params).toLowerCase();
     expect(blob).not.toContain('kaiser');
     expect(blob).not.toContain('4611686018461234567');
@@ -158,11 +193,10 @@ describe('SiteAnalyticsService', () => {
     });
     const depth = lastEvent();
     expect(depth?.name).toBe('scroll_depth');
-    expect(depth?.params).toEqual({
-      feature: 'activities',
-      scroll_depth: 50,
-      viewport_class: 'phone'
-    });
+    expect(depth?.params['feature']).toBe('activities');
+    expect(depth?.params['scroll_depth']).toBe(50);
+    expect(depth?.params['viewport_class']).toBe('phone');
+    expectSanitizedPageFields(depth?.params);
     const depthBlob = JSON.stringify(depth?.params).toLowerCase();
     expect(depthBlob).not.toContain('splashbear');
     expect(depthBlob).not.toContain('4611686018461234567');
@@ -175,10 +209,9 @@ describe('SiteAnalyticsService', () => {
     });
     const card = lastEvent();
     expect(card?.name).toBe('first_card_visible');
-    expect(card?.params).toEqual({
-      feature: 'activities',
-      viewport_class: 'tablet'
-    });
+    expect(card?.params['feature']).toBe('activities');
+    expect(card?.params['viewport_class']).toBe('tablet');
+    expectSanitizedPageFields(card?.params);
     const cardBlob = JSON.stringify(card?.params).toLowerCase();
     expect(cardBlob).not.toContain('splashbear');
     expect(cardBlob).not.toContain('4611686018461234567');

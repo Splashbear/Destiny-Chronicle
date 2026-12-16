@@ -1,5 +1,11 @@
 import { Injectable } from '@angular/core';
 import { environment } from '../../environments/environment';
+import {
+  currentSanitizedGaPageFields,
+  sanitizeGaPageLocation,
+  sanitizeGaPagePath,
+  sanitizeGaPageTitle,
+} from '../utils/ga-page-location';
 
 /** Coarse game label for account_lookup (never per-account identifiers). */
 export type AnalyticsGame = 'D1' | 'D2' | 'mixed';
@@ -113,12 +119,19 @@ export class SiteAnalyticsService {
     script1.src = `https://www.googletagmanager.com/gtag/js?id=${measurementId}`;
     document.head.appendChild(script1);
 
+    const page = currentSanitizedGaPageFields();
     const script2 = document.createElement('script');
+    // page_location / page_path / page_title: origin+path only, IDs scrubbed (see ga-page-location.ts).
     script2.textContent = `
       window.dataLayer = window.dataLayer || [];
       function gtag(){dataLayer.push(arguments);}
       gtag('js', new Date());
-      gtag('config', '${measurementId}');
+      gtag('config', '${measurementId}', {
+        send_page_view: true,
+        page_location: ${JSON.stringify(page.page_location)},
+        page_path: ${JSON.stringify(page.page_path)},
+        page_title: ${JSON.stringify(page.page_title)}
+      });
     `;
     document.head.appendChild(script2);
   }
@@ -170,10 +183,38 @@ export class SiteAnalyticsService {
     return out;
   }
 
+  /**
+   * Attach sanitized page_location / page_path / page_title to every event.
+   * Callers never need to pass these; if they do, values are re-scrubbed.
+   */
+  static withSanitizedPageFields(
+    params?: Record<string, unknown> | null
+  ): Record<string, string | number | boolean> {
+    const page = currentSanitizedGaPageFields();
+    const safe = SiteAnalyticsService.sanitizeParams(params);
+    // page_* are not on the custom-event allowlist — set after sanitizeParams.
+    const loc =
+      typeof params?.['page_location'] === 'string'
+        ? sanitizeGaPageLocation(params['page_location'])
+        : page.page_location;
+    const path =
+      typeof params?.['page_path'] === 'string'
+        ? sanitizeGaPagePath(params['page_path'])
+        : page.page_path;
+    const title =
+      typeof params?.['page_title'] === 'string'
+        ? sanitizeGaPageTitle(params['page_title'])
+        : page.page_title;
+    if (loc) safe['page_location'] = loc;
+    if (path) safe['page_path'] = path;
+    if (title) safe['page_title'] = title;
+    return safe;
+  }
+
   /** Fire a GA4 event via the existing gtag setup. No-op if gtag is absent. */
   event(name: string, params?: Record<string, unknown>): void {
     if (typeof name !== 'string' || !name.trim()) return;
-    const safe = SiteAnalyticsService.sanitizeParams(params);
+    const safe = SiteAnalyticsService.withSanitizedPageFields(params);
     try {
       if (typeof window !== 'undefined' && typeof window.gtag === 'function') {
         window.gtag('event', name.trim(), safe);
