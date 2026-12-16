@@ -44,7 +44,7 @@ export class AppComponent {
     private manifestService: DestinyManifestService,
     private shareService: ShareService,
     private sharedState: SharedStateService,
-    _siteAnalytics: SiteAnalyticsService  // Injects to initialize GA4 + Cloudflare (production only)
+    _siteAnalytics: SiteAnalyticsService  // Wires SPA page_view on NavigationEnd; Cloudflare in prod. Sole gtag(config) is index.html.
   ) {
     // Expose manifest service globally for debugging
     (window as any).manifestService = this.manifestService;

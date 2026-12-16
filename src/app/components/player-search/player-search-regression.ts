@@ -36,6 +36,8 @@ export function installRegressionProbe(c: any): void {
       get activeTab() {
         return c.activeTab;
       },
+      /** In-app Angular navigation (triggers GA NavigationEnd page_view). */
+      navigateByUrl: (url: string) => c.router?.navigateByUrl?.(url),
       onTabChange: (tab: string) => c.onTabChange(tab),
       onMobileBottomTab: (tab: string) => c.onMobileBottomTab(tab),
       setActivitiesViewMode: (mode: string) => c.setActivitiesViewMode?.(mode),

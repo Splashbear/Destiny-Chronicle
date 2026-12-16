@@ -3,7 +3,19 @@
 > **Grokbot / handoff read this section first.**
 > Bot owns `~/agent-tools/cursor-handoff/BOT_DECISIONS.md` (Cursor does not overwrite it).
 
-## Progress (2026-12-16) — Step 2 Fix 4 D1 medals current characters only (review only, no merge)
+## Progress (2026-12-16) — Step 2 Fix 5 GA page_location path only (review only, no merge)
+
+### Website (branch `fix/ga-page-location-path`, [PR #193](https://github.com/Splashbear/Destiny-Chronicle/pull/193))
+- **Sole `gtag('config')`:** `src/index.html` only (`send_page_view: false`). `SiteAnalyticsService` no longer calls `config` / injects gtag.js (previously both could run in production).
+- SPA: on Router `NavigationEnd`, `gtag('set', {page_location,page_path,page_title})` then `event('page_view', …)`.
+- page fields = matched Angular **route template** (e.g. `/date/:date/players/:membershipId`); unmatched → `/other`. `page_title` = fixed label per route — **never** `document.title`.
+- Outbound collect scrub: `assets/ga-page-scrub.js` rewrites `dl`/`dp`/`dt` on google-analytics collect (covers Enhanced Measurement history PVs until admin toggle is off).
+- **GA admin:** still turn OFF Enhanced measurement → “Page changes based on browser history events” (raw URL client-side; scrubber is belt-and-suspenders).
+- Verify (`e2e/ga-page-location-verify.spec.ts`): 6-account lookup + 3+ in-app navigations; **9 collect hits**, no `dl`/`dp`/`dt` with 10+ digit runs or splashbear/puddlecubs.
+- Splashbear gated accuracy: first probe flaked (partial IDB on d2-psn/d2-xbox); **re-run MATCH** (no diffs).
+- **Do not merge** until Travis reviews.
+
+## Progress (2026-12-16) — Step 2 Fix 4 D1 medals current characters only (merged #192)
 
 ### Website (branch `fix/d1-medals-current-chars`, [PR #192](https://github.com/Splashbear/Destiny-Chronicle/pull/192))
 - D1 medal collector no longer reads `mergedDeletedCharacters`; counts **current characters only** (`deleted !== true`), max-within-char then sum-across-chars (`collectD1MedalCounts`).
@@ -13,7 +25,7 @@
 - Accuracy probe now waits until every account’s `timeInActivitiesLoaded === true` (recompute via `calculateAccountStats`, 180s loud timeout) before capture; snapshot flag is strict `=== true`.
 - Triple gated capture (back-to-back): run-1/2/3 **MATCH** each other and committed baseline (`30438071` aggregate; d2-psn `18147287`).
 - Unit: one current + one deleted character → only current medals count.
-- **Do not merge** until Travis reviews.
+- **Merged** into master.
 
 ## Progress (2026-12-15) — Step 2 Fix 3 membershipId+game IDB reads (merged #191)
 
