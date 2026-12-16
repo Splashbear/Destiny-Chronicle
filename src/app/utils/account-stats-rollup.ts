@@ -66,28 +66,6 @@ export function sumPlaytimeSecondsFromCharacters(
   return totalTime;
 }
 
-export interface ActivityTimeOrFallback {
-  seconds: number;
-  /**
-   * True when the displayed total comes from summed activity durations that
-   * include at least one uint16-capped row (show "at least").
-   * False when falling back to Bungie profile minutes.
-   */
-  atLeast: boolean;
-}
-
-export function totalActivityTimeOrFallback(
-  perType: PerTypeStats,
-  totalTime: number,
-  activityTimeCapped = false
-): ActivityTimeOrFallback {
-  const fromActivities = Object.values(perType).reduce((sum, s) => sum + s.time, 0);
-  if (fromActivities > 0) {
-    return { seconds: fromActivities, atLeast: activityTimeCapped };
-  }
-  return { seconds: totalTime, atLeast: false };
-}
-
 export function countSealsForPlatform(
   aggregatedTitles: any[] | null | undefined,
   displayName: string,
@@ -125,6 +103,8 @@ export interface PlatformRollupInput {
   charactersByKey: { [key: string]: any[] | undefined };
   aggregatedTitles: any[] | null | undefined;
   activityCountByKey: Map<string, number>; // canonical account key → count
+  /** IndexedDB activity-time sum per canonical account key (optional). */
+  activityTimeByKey?: Map<string, { seconds: number; atLeast: boolean }>;
   getPlayerKey: (p: PlayerSearchDisplay) => string;
   getClassName: (classType: number) => string;
 }
@@ -155,11 +135,14 @@ export function rollupPlatformStats(input: PlatformRollupInput): PlatformStats[]
     const acts = input.activityCountByKey.get(key) ?? 0;
 
     if (!platformStatsMap[key]) {
+      const actTime = input.activityTimeByKey?.get(key);
       platformStatsMap[key] = {
         accountKey: key,
         platform: platformName,
         game: pl.game as 'D1' | 'D2',
         totalTime: 0,
+        timeInActivitiesSeconds: actTime?.seconds ?? 0,
+        timeInActivitiesAtLeast: !!actTime?.atLeast,
         totalActivities: 0,
         totalSeals: 0,
       };

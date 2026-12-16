@@ -6,6 +6,8 @@ const EMPTY_ACCOUNT_STATS: AccountStatsSnapshot = {
   totalTime: 0,
   totalActivityTime: 0,
   totalActivityTimeAtLeast: false,
+  totalActivityTimeLoaded: false,
+  bungieTotalTime: 0,
   totalActivityCount: 0,
   totalSeals: 0,
   perType: {},

@@ -57,11 +57,33 @@ describe('AccountStatsCalculatorService', () => {
     };
   }
 
-  it('writes account stats and clears loading for matching token', async () => {
+  it('writes IDB activity time (not Bungie minutes) and clears loading for matching token', async () => {
     const written: any[] = [];
     const loading: boolean[] = [];
     const activityDb = {
-      countActivitiesForMembershipAndGame: async () => 7,
+      countActivitiesForMembershipAndGame: async () => 2,
+      getActivitiesForMembershipAndGame: async () => [
+        {
+          instanceId: 'a',
+          activityDetails: { instanceId: 'a', mode: 4, referenceId: 1 },
+          values: { timePlayedSeconds: { basic: { value: 40 } } },
+        },
+        {
+          instanceId: 'a',
+          activityDetails: { instanceId: 'a', mode: 4, referenceId: 1 },
+          values: { timePlayedSeconds: { basic: { value: 40 } } },
+        },
+        {
+          instanceId: 'social',
+          activityDetails: { instanceId: 'social', mode: 40, referenceId: 2 },
+          values: { timePlayedSeconds: { basic: { value: 999 } } },
+        },
+        {
+          instanceId: 'b',
+          activityDetails: { instanceId: 'b', mode: 4, referenceId: 1 },
+          values: { timePlayedSeconds: { basic: { value: 20 } } },
+        },
+      ],
       getFirstCompletions: async () => ({ firstCompletions: [] }),
       getStoryMilestoneFirstCompletionsForMembership: async () => [],
     } as any;
@@ -71,16 +93,41 @@ describe('AccountStatsCalculatorService', () => {
       setLoadingAccountStats: (v) => loading.push(v),
       setPerPlatformStats: (rows) => {
         expect(rows.length).toBe(1);
-        expect(rows[0].totalActivities).toBe(7);
+        expect(rows[0].totalActivities).toBe(2);
       },
     });
 
     await svc.calculateAccountStats(host);
     expect(written.length).toBe(1);
-    expect(written[0].totalActivityCount).toBe(7);
-    expect(written[0].totalTime).toBe(120);
+    expect(written[0].totalActivityCount).toBe(2);
+    // Bungie character minutes stay labeled separately — never under Time in activities.
+    expect(written[0].bungieTotalTime).toBe(120);
+    expect(written[0].totalActivityTime).toBe(60);
+    expect(written[0].totalTime).toBe(60);
+    expect(written[0].totalActivityTimeLoaded).toBe(true);
+    expect(written[0].totalActivityTimeAtLeast).toBe(false);
     expect(written[0].perType.raid.count).toBe(1);
     expect(loading[0]).toBe(true);
     expect(loading[loading.length - 1]).toBe(false);
+  });
+
+  it('shows not-loaded (0 activity time) when IDB has no rows — no profile-minute fallback', async () => {
+    const written: any[] = [];
+    const activityDb = {
+      countActivitiesForMembershipAndGame: async () => 0,
+      getActivitiesForMembershipAndGame: async () => [],
+      getFirstCompletions: async () => ({ firstCompletions: [] }),
+      getStoryMilestoneFirstCompletionsForMembership: async () => [],
+    } as any;
+    const svc = new AccountStatsCalculatorService(activityDb);
+    await svc.calculateAccountStats(
+      makeHost({
+        setAccountStats: (s) => written.push(s),
+        setPerPlatformStats: () => undefined,
+      })
+    );
+    expect(written[0].bungieTotalTime).toBe(120);
+    expect(written[0].totalActivityTime).toBe(0);
+    expect(written[0].totalActivityTimeLoaded).toBe(false);
   });
 });
