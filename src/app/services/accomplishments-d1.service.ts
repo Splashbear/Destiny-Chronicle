@@ -29,6 +29,7 @@ import {
   normalizeD1RecordName,
 } from '../data/medal-catalogs';
 import { canonicalAccountKey } from '../utils/account-key';
+import { collectD1MedalCounts } from '../utils/d1-medal-counts';
 
 /**
  * Well-known D1 record book hashes → English names.
@@ -82,7 +83,7 @@ export class AccomplishmentsD1Service {
 
   cacheKey(membershipType: number, membershipId: string): string {
     // Bump when catalog / naming / medals parse fixes change so session cache cannot serve stale rows
-    return `v5|${canonicalAccountKey({ game: 'D1', membershipType, membershipId })}`;
+    return `v6|${canonicalAccountKey({ game: 'D1', membershipType, membershipId })}`;
   }
 
   clearSessionCache(): void {
@@ -201,7 +202,8 @@ export class AccomplishmentsD1Service {
         });
       }
 
-      const counts = this.collectMedalCounts(statsRes.Response);
+      // Current characters only — never mergedDeletedCharacters (see collectD1MedalCounts).
+      const counts = collectD1MedalCounts(statsRes.Response);
       const medals: AccomplishmentMedal[] = [];
       for (const [statId, count] of counts) {
         if (count <= 0) continue;
@@ -722,63 +724,6 @@ export class AccomplishmentsD1Service {
       });
     }
     return this.d1StatsDefsPromise;
-  }
-
-  private collectMedalCounts(response: any): Map<string, number> {
-    const into = new Map<string, number>();
-    const data = response?.data ?? response?.Response?.data ?? response?.Response ?? response;
-    if (!data || typeof data !== 'object') return into;
-
-    // Account endpoint: prefer merged aggregates (max across modes, no double-count)
-    const fromMerged = new Map<string, number>();
-    this.walkMedalStatsNode(data.mergedAllCharacters, fromMerged);
-    this.walkMedalStatsNode(data.mergedDeletedCharacters, fromMerged);
-    if (fromMerged.size > 0) {
-      return fromMerged;
-    }
-
-    this.walkMedalStatsNode(data, into);
-    // Character Stats/0 keys mode blocks at the top level (allPvP, allPvE, …)
-    for (const [k, v] of Object.entries(data)) {
-      if (/^all/i.test(k) || /pvp|pve|strike|raid|iron|trial|arena|rift|racing|supremacy|zone|patrol|story/i.test(k)) {
-        this.walkMedalStatsNode(v, into);
-      }
-    }
-    return into;
-  }
-
-  private walkMedalStatsNode(node: any, into: Map<string, number>): void {
-    if (!node || typeof node !== 'object') return;
-    this.absorbAllTime(node.allTime, into);
-    this.walkMedalStatsNode(node.merged, into);
-    const results = node.results;
-    if (results && typeof results === 'object') {
-      for (const modeBlock of Object.values(results) as any[]) {
-        this.absorbAllTime(modeBlock?.allTime, into);
-        this.walkMedalStatsNode(modeBlock, into);
-      }
-    }
-    const characters = node.characters;
-    if (characters && typeof characters === 'object') {
-      for (const ch of Object.values(characters) as any[]) {
-        this.walkMedalStatsNode(ch, into);
-        this.walkMedalStatsNode(ch?.merged, into);
-      }
-    }
-    // Only walk these when present on this node (Account root) — avoid re-entry loops
-    if (node.mergedAllCharacters) this.walkMedalStatsNode(node.mergedAllCharacters, into);
-    if (node.mergedDeletedCharacters) this.walkMedalStatsNode(node.mergedDeletedCharacters, into);
-  }
-
-  private absorbAllTime(allTime: any, into: Map<string, number>): void {
-    if (!allTime || typeof allTime !== 'object') return;
-    for (const [statId, raw] of Object.entries(allTime)) {
-      const value = Number((raw as any)?.basic?.value ?? (raw as any)?.value ?? 0);
-      if (!Number.isFinite(value) || value <= 0) continue;
-      if (!/medal/i.test(statId)) continue;
-      if (isAggregateMedalStat(statId)) continue;
-      into.set(statId, Math.max(into.get(statId) || 0, value));
-    }
   }
 
   private groupMedals(medals: AccomplishmentMedal[]): MedalModeGroup[] {

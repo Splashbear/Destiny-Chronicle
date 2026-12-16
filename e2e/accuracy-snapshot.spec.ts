@@ -27,10 +27,13 @@ import {
 
 const BASE_URL = (process.env['BASE_URL'] || 'http://localhost:4200').replace(/\/$/, '');
 const LOAD_TIMEOUT_MS = 20 * 60_000;
+const TIME_IN_ACTIVITIES_LOADED_TIMEOUT_MS = 180_000;
 const UPDATE =
   process.env['UPDATE_ACCURACY_BASELINE'] === '1' ||
   process.env['UPDATE_ACCURACY_BASELINE'] === 'true';
 const BASELINE_PATH = path.join(__dirname, 'baselines', ACCURACY_BASELINE_FILENAME);
+/** Optional override path for gated captures (triple-run stability checks). */
+const CAPTURE_OUT = (process.env['ACCURACY_CAPTURE_OUT'] || '').trim();
 
 function shareUrl(): string {
   const url = new URL('/share', BASE_URL);
@@ -54,6 +57,8 @@ type DcProbe = {
   }>;
   getAccuracySnapshot: (meta: Record<string, unknown>) => AccuracySnapshot;
   awaitTitles?: () => Promise<void>;
+  timeInActivitiesAllLoaded?: () => boolean;
+  awaitTimeInActivitiesLoaded?: (timeoutMs?: number) => Promise<void>;
 };
 
 async function waitForProbe(page: import('@playwright/test').Page): Promise<void> {
@@ -114,6 +119,38 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
       return w.__dcRegression!.prepareAccuracySnapshot();
     });
 
+    // Loud fail if any account's IDB time-in-activities is still not loaded.
+    try {
+      await page.evaluate(
+        async (timeoutMs) => {
+          const w = window as unknown as { __dcRegression?: DcProbe };
+          const probe = w.__dcRegression;
+          if (!probe?.awaitTimeInActivitiesLoaded) {
+            throw new Error(
+              '[accuracy] probe missing awaitTimeInActivitiesLoaded — rebuild required'
+            );
+          }
+          await probe.awaitTimeInActivitiesLoaded(timeoutMs);
+        },
+        TIME_IN_ACTIVITIES_LOADED_TIMEOUT_MS
+      );
+    } catch (err) {
+      const flags = await page
+        .evaluate(() => {
+          const w = window as unknown as { __dcRegression?: DcProbe };
+          return {
+            allLoaded: w.__dcRegression?.timeInActivitiesAllLoaded?.() ?? false,
+          };
+        })
+        .catch(() => ({ allLoaded: false }));
+      console.error(
+        '[accuracy] timeInActivitiesLoaded wait failed',
+        flags,
+        err instanceof Error ? err.message : err
+      );
+      throw err;
+    }
+
     const loadTimeMs = Date.now() - t0;
     // Live destinychronicle.com SPA lacks the probe until this PR merges.
     // Local ng serve + /dc-archive proxy uses the same public archive API as production.
@@ -162,6 +199,11 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
       snap.playedWithProbe?.diagnosis
     );
     expect(snap.timezoneId).toBe(ACCURACY_TIMEZONE_ID);
+    const unloaded = snap.accounts.filter((a) => a.timeInActivitiesLoaded !== true).map((a) => a.key);
+    expect(
+      unloaded,
+      `timeInActivitiesLoaded false for: ${unloaded.join(', ') || '(none)'}`
+    ).toEqual([]);
 
     // Gate sanity: D2 must be 0 on 2015-09-15; journal counts must vary by date.
     for (const acct of snap.accounts.filter((a) => a.game === 'D2')) {
@@ -196,9 +238,11 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
       expect(atLeastKeys).toEqual(['d2-psn-splashbear']);
       expect(snap.knownWrong?.some((k) => k.path.includes('timeInActivities'))).toBe(false);
 
-      fs.mkdirSync(path.dirname(BASELINE_PATH), { recursive: true });
-      fs.writeFileSync(BASELINE_PATH, JSON.stringify(snap, null, 2) + '\n', 'utf8');
-      console.log('[accuracy] wrote', BASELINE_PATH);
+      // CAPTURE_OUT: write only there (triple-run stability). Else update committed baseline.
+      const outPath = CAPTURE_OUT || BASELINE_PATH;
+      fs.mkdirSync(path.dirname(outPath), { recursive: true });
+      fs.writeFileSync(outPath, JSON.stringify(snap, null, 2) + '\n', 'utf8');
+      console.log('[accuracy] wrote', outPath);
       expect(snap.accounts.length).toBe(6);
       expect(snap.aggregate.totalActivities).toBeGreaterThan(0);
       expect(snap.version).toBe(2);

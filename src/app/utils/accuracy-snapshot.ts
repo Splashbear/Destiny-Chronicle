@@ -288,7 +288,7 @@ export function canonicalAccuracySnapshot(
       cardTotalTimeSeconds: Math.round(Number(a.cardTotalTimeSeconds) || 0),
       timeInActivitiesSeconds: Math.round(Number(a.timeInActivitiesSeconds) || 0),
       timeInActivitiesAtLeast: !!a.timeInActivitiesAtLeast,
-      timeInActivitiesLoaded: a.timeInActivitiesLoaded !== false,
+      timeInActivitiesLoaded: a.timeInActivitiesLoaded === true,
       totalSeals: Number(a.totalSeals) || 0,
       activityTypeCounts: sortTypeCounts(a.activityTypeCounts || {}),
       firstsCount: Number(a.firstsCount) || 0,
