@@ -11,6 +11,7 @@
 - Splashbear snapshot: only those two `d1MedalCount` drops (15100→14675, 8723→8653); D2 and every other gated field unchanged on clean re-run.
 - Flaky first probe (pre-wait): **d2-psn-splashbear** `timeInActivitiesSeconds` **18122678** (baseline 18147287); aggregate **30413462** (baseline 30438071).
 - Accuracy probe now waits until every account’s `timeInActivitiesLoaded === true` (recompute via `calculateAccountStats`, 180s loud timeout) before capture; snapshot flag is strict `=== true`.
+- Triple gated capture (back-to-back): run-1/2/3 **MATCH** each other and committed baseline (`30438071` aggregate; d2-psn `18147287`).
 - Unit: one current + one deleted character → only current medals count.
 - **Do not merge** until Travis reviews.
 
