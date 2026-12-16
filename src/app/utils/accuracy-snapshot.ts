@@ -4,7 +4,7 @@
  * Read-side only — does not change how the app computes stats.
  */
 
-export const ACCURACY_SNAPSHOT_VERSION = 1 as const;
+export const ACCURACY_SNAPSHOT_VERSION = 2 as const;
 
 /** Fixed journal dates probed on every capture (UTC calendar days). */
 export const ACCURACY_JOURNAL_DATES = [
@@ -93,11 +93,42 @@ export const ACCURACY_FIXTURE_ACCOUNTS: AccuracyAccountRef[] = [
 
 export const ACCURACY_BASELINE_FILENAME = 'accuracy-splashbear-6.json';
 
+/**
+ * Documented wrong numbers still present in the live UI / snapshot until later PRs.
+ * Diff gates should treat these as expected debt, not surprise regressions.
+ */
+export const ACCURACY_DEFAULT_KNOWN_WRONG: AccuracyKnownWrong[] = [
+  {
+    path: 'aggregate.timeInActivitiesSeconds',
+    note: 'Currently Bungie profile minutes via totalActivityTimeOrFallback — Step 2 fix 2 wires IDB durations.',
+  },
+  {
+    path: 'accounts[d1-xbox-splashbear].totalActivities',
+    note: 'Includes 26 duplicate rows; true unique count is 5,108 (observed card count 5,134).',
+    observed: 5134,
+    expected: 5108,
+  },
+];
+
 export interface AccuracyFirstRow {
   name: string;
   type: string;
   completionDate: string;
   referenceId: string;
+}
+
+export interface AccuracyKnownWrong {
+  path: string;
+  note: string;
+  observed?: number;
+  expected?: number;
+}
+
+export interface AccuracyPlayedWithProbe {
+  nonEmpty: boolean;
+  partnerCount: number;
+  /** probe-wait | probe-bug | empty-after-wait | skipped */
+  diagnosis: string;
 }
 
 export interface AccuracyAccountSlice {
@@ -113,27 +144,35 @@ export interface AccuracyAccountSlice {
    */
   cardTotalTimeSeconds: number;
   totalSeals: number;
-  /** Per activity-type counts from the host activities cache for this account (may be sparse). */
+  /** Per activity-type counts from IndexedDB for this membershipId+game. */
   activityTypeCounts: Record<string, number>;
   firstsCount: number;
   firstsTop10: AccuracyFirstRow[];
-  /** Breakdown row count after loadActivityBreakdown (0 if not loaded). */
+  /** Breakdown rows for this account scope only. */
   breakdownRowCount: number;
-  /** Sum of breakdown row counts (activity instances in breakdown). */
+  /** Sum of breakdown `runs` for this account scope. */
   breakdownTotalCount: number;
-  /** D1 medal total from tyraMedalsLean / accomplishments when available; else null. */
-  d1MedalCount: number | null;
+  /** D1 medal totalEarned (0 on D2 accounts). Never null. */
+  d1MedalCount: number;
   journalCounts: Record<string, number>;
 }
 
 export interface AccuracySnapshot {
   version: typeof ACCURACY_SNAPSHOT_VERSION;
   label: string;
-  /** production | local | custom */
+  /** production | local-prod-archive | custom */
   source: string;
   baseUrl: string;
   capturedAt: string;
+  /**
+   * Wall-clock load+probe time. Informational only when loadTimeInformational is true
+   * (dev serve / cold archive) — excluded from canonical diff gates.
+   */
   loadTimeMs: number;
+  /** When true, loadTimeMs is not part of the gated canonical form. */
+  loadTimeInformational: boolean;
+  knownWrong: AccuracyKnownWrong[];
+  playedWithProbe: AccuracyPlayedWithProbe;
   accounts: AccuracyAccountSlice[];
   /** Combined Account Summary rollup (all selected). */
   aggregate: {
@@ -184,7 +223,18 @@ function normalizeFirsts(rows: AccuracyFirstRow[]): AccuracyFirstRow[] {
     .slice(0, 10);
 }
 
-/** Canonical form for equality (drops label / capturedAt / loadTimeMs / baseUrl volatility). */
+function normalizeKnownWrong(list: AccuracyKnownWrong[] | undefined): AccuracyKnownWrong[] {
+  return [...(list || [])]
+    .map((k) => ({
+      path: String(k.path || ''),
+      note: String(k.note || ''),
+      ...(k.observed != null ? { observed: Number(k.observed) } : {}),
+      ...(k.expected != null ? { expected: Number(k.expected) } : {}),
+    }))
+    .sort((a, b) => a.path.localeCompare(b.path) || a.note.localeCompare(b.note));
+}
+
+/** Canonical form for equality (drops label / capturedAt / baseUrl / informational load time). */
 export function canonicalAccuracySnapshot(
   snap: AccuracySnapshot
 ): Omit<AccuracySnapshot, 'label' | 'capturedAt' | 'loadTimeMs' | 'baseUrl'> {
@@ -202,7 +252,7 @@ export function canonicalAccuracySnapshot(
       firstsTop10: normalizeFirsts(a.firstsTop10 || []),
       breakdownRowCount: Number(a.breakdownRowCount) || 0,
       breakdownTotalCount: Number(a.breakdownTotalCount) || 0,
-      d1MedalCount: a.d1MedalCount == null ? null : Number(a.d1MedalCount) || 0,
+      d1MedalCount: Number(a.d1MedalCount) || 0,
       journalCounts: sortJournal(a.journalCounts || {}),
     }))
     .sort((a, b) => a.key.localeCompare(b.key));
@@ -219,6 +269,13 @@ export function canonicalAccuracySnapshot(
   return {
     version: ACCURACY_SNAPSHOT_VERSION,
     source: snap.source || '',
+    loadTimeInformational: snap.loadTimeInformational !== false,
+    knownWrong: normalizeKnownWrong(snap.knownWrong),
+    playedWithProbe: {
+      nonEmpty: !!snap.playedWithProbe?.nonEmpty,
+      partnerCount: Number(snap.playedWithProbe?.partnerCount) || 0,
+      diagnosis: String(snap.playedWithProbe?.diagnosis || ''),
+    },
     accounts,
     aggregate: {
       totalActivities: Number(snap.aggregate?.totalActivities) || 0,

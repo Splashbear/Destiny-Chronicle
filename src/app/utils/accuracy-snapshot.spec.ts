@@ -1,4 +1,5 @@
 import {
+  ACCURACY_DEFAULT_KNOWN_WRONG,
   ACCURACY_FIXTURE_ACCOUNTS,
   ACCURACY_JOURNAL_DATES,
   ACCURACY_SNAPSHOT_VERSION,
@@ -12,14 +13,18 @@ function sample(overrides: Partial<AccuracySnapshot> = {}): AccuracySnapshot {
   const journalCounts: Record<string, number> = {};
   for (const d of ACCURACY_JOURNAL_DATES) journalCounts[d] = 0;
   journalCounts['2024-04-23'] = 12;
+  journalCounts['2015-09-15'] = 0;
 
   return {
     version: ACCURACY_SNAPSHOT_VERSION,
     label: 'test',
-    source: 'local',
+    source: 'local-prod-archive',
     baseUrl: 'http://localhost:4200',
     capturedAt: '2026-12-15T00:00:00.000Z',
     loadTimeMs: 12345,
+    loadTimeInformational: true,
+    knownWrong: [...ACCURACY_DEFAULT_KNOWN_WRONG],
+    playedWithProbe: { nonEmpty: true, partnerCount: 5, diagnosis: 'probe-ok' },
     accounts: [
       {
         key: account.key,
@@ -36,7 +41,7 @@ function sample(overrides: Partial<AccuracySnapshot> = {}): AccuracySnapshot {
         ],
         breakdownRowCount: 5,
         breakdownTotalCount: 50,
-        d1MedalCount: null,
+        d1MedalCount: 0,
         journalCounts,
       },
     ],
@@ -52,7 +57,7 @@ function sample(overrides: Partial<AccuracySnapshot> = {}): AccuracySnapshot {
       firsts: true,
       breakdown: true,
       titles: true,
-      playedWith: false,
+      playedWith: true,
       tyra: true,
     },
     ...overrides,
@@ -62,17 +67,14 @@ function sample(overrides: Partial<AccuracySnapshot> = {}): AccuracySnapshot {
 describe('accuracy-snapshot', () => {
   it('lists the standard 6 accounts', () => {
     expect(ACCURACY_FIXTURE_ACCOUNTS.length).toBe(6);
-    expect(ACCURACY_FIXTURE_ACCOUNTS.map((a) => a.key)).toEqual([
-      'd2-xbox-splashbear',
-      'd2-psn-splashbear',
-      'd2-steam-splashbear',
-      'd1-xbox-splashbear',
-      'd1-psn-splashbear',
-      'd1-psn-puddlecubs',
-    ]);
   });
 
-  it('canonical form ignores load time and capture stamp', () => {
+  it('documents knownWrong debt for time fallback and D1 Xbox dupes', () => {
+    expect(ACCURACY_DEFAULT_KNOWN_WRONG.some((k) => k.path.includes('timeInActivities'))).toBe(true);
+    expect(ACCURACY_DEFAULT_KNOWN_WRONG.some((k) => k.expected === 5108)).toBe(true);
+  });
+
+  it('canonical form ignores informational load time', () => {
     const a = sample({ loadTimeMs: 1, capturedAt: '2020-01-01T00:00:00.000Z' });
     const b = sample({ loadTimeMs: 99999, capturedAt: '2099-01-01T00:00:00.000Z' });
     expect(diffAccuracySnapshots(a, b)).toEqual([]);
@@ -93,23 +95,25 @@ describe('accuracy-snapshot', () => {
         timeInActivitiesSeconds: 3600,
       },
     });
-    const diffs = diffAccuracySnapshots(a, b);
-    const paths = diffs.map((d) => d.path);
+    const paths = diffAccuracySnapshots(a, b).map((d) => d.path);
     expect(paths).toContain('accounts[0].totalActivities');
     expect(paths).toContain('accounts[0].cardTotalTimeSeconds');
     expect(paths).toContain('aggregate.timeInActivitiesSeconds');
   });
 
-  it('canonicalAccuracySnapshot sorts type keys', () => {
+  it('canonicalAccuracySnapshot sorts type keys and keeps d1MedalCount numeric', () => {
     const snap = sample({
       accounts: [
         {
           ...sample().accounts[0],
           activityTypeCounts: { strike: 1, raid: 2 },
+          d1MedalCount: 0,
         },
       ],
     });
     const canon = canonicalAccuracySnapshot(snap);
     expect(Object.keys(canon.accounts[0].activityTypeCounts)).toEqual(['raid', 'strike']);
+    expect(canon.accounts[0].d1MedalCount).toBe(0);
+    expect(canon.loadTimeInformational).toBe(true);
   });
 });

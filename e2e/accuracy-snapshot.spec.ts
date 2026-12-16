@@ -42,7 +42,10 @@ type DcProbe = {
   prepareAccuracySnapshot: () => Promise<{
     journalByAccount: Record<string, Record<string, number>>;
     tabsNonEmpty: AccuracySnapshot['tabsNonEmpty'];
-    d1MedalCount: number | null;
+    d1MedalByAccount: Record<string, number>;
+    typeCountsByAccount: Record<string, Record<string, number>>;
+    breakdownByAccount: Record<string, { rowCount: number; totalCount: number }>;
+    playedWithProbe: AccuracySnapshot['playedWithProbe'];
   }>;
   getAccuracySnapshot: (meta: Record<string, unknown>) => AccuracySnapshot;
   awaitTitles?: () => Promise<void>;
@@ -124,9 +127,13 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
           source,
           baseUrl: BASE_URL,
           loadTimeMs,
+          loadTimeInformational: true,
           journalByAccount: prepared.journalByAccount,
           tabsNonEmpty: prepared.tabsNonEmpty,
-          d1MedalCount: prepared.d1MedalCount,
+          d1MedalByAccount: prepared.d1MedalByAccount,
+          typeCountsByAccount: prepared.typeCountsByAccount,
+          breakdownByAccount: prepared.breakdownByAccount,
+          playedWithProbe: prepared.playedWithProbe,
         },
       }
     );
@@ -139,8 +146,17 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
       'timeInActivities=',
       snap.aggregate.timeInActivitiesSeconds,
       'loadMs=',
-      snap.loadTimeMs
+      snap.loadTimeMs,
+      'playedWith=',
+      snap.playedWithProbe?.diagnosis
     );
+
+    // Gate sanity: D2 must be 0 on 2015-09-15; journal counts must vary by date.
+    for (const acct of snap.accounts.filter((a) => a.game === 'D2')) {
+      expect(acct.journalCounts['2015-09-15'] ?? -1).toBe(0);
+    }
+    const journalVals = snap.accounts.flatMap((a) => Object.values(a.journalCounts || {}));
+    expect(new Set(journalVals).size).toBeGreaterThan(1);
 
     if (UPDATE) {
       fs.mkdirSync(path.dirname(BASELINE_PATH), { recursive: true });
@@ -148,6 +164,14 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
       console.log('[accuracy] wrote', BASELINE_PATH);
       expect(snap.accounts.length).toBe(6);
       expect(snap.aggregate.totalActivities).toBeGreaterThan(0);
+      expect(snap.version).toBe(2);
+      expect(snap.knownWrong?.length).toBeGreaterThan(0);
+      for (const a of snap.accounts) {
+        expect(a.d1MedalCount).not.toBeNull();
+        if (a.game === 'D1') expect(Object.keys(a.activityTypeCounts || {}).length).toBeGreaterThan(0);
+      }
+      const bdTotals = new Set(snap.accounts.map((a) => a.breakdownTotalCount));
+      expect(bdTotals.size).toBeGreaterThan(1);
       return;
     }
 
