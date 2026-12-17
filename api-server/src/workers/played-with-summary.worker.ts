@@ -26,7 +26,8 @@ const PARALLEL = Math.max(1, Math.min(20, Number(env.PLAYED_WITH_BUNGIE_PARALLEL
 const log = (msg: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ at: new Date().toISOString(), msg, ...extra }));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const httpFetch = (globalThis as any).fetch as (u: string) => Promise<{ ok: boolean; status: number; json(): Promise<any> }>;
+const httpFetch = (u: string): Promise<{ ok: boolean; status: number; json(): Promise<any> }> =>
+  (globalThis as any).fetch(u);
 
 export function bungieKey(): string {
   const k = (env.BUNGIE_API_KEY || '').trim(); if (k) return k;
@@ -57,17 +58,56 @@ export async function loadAccountGames(id: string): Promise<{ instances: PlayerI
 
 export interface BuildDeps { svc: PlayedWithService; cfg: PlayedWithConfig; dir: string; bungie: BungieLite | null; post: PostArchiveStore }
 
+/**
+ * Decide whether an existing v2 summary needs a full archive-extension rebuild.
+ *
+ * Rule: `archiveBuiltMaxIidExclusive` records the `cfg.compactMaxIid` the archive portion
+ * was actually scanned against (never overwritten on incremental refresh). Rebuild when:
+ *  - `archiveBuiltMaxIidExclusive` is missing / non-finite (legacy summaries written before
+ *    this marker was added: previously, incremental refreshes stamped the new
+ *    `coverage.archiveMaxIidExclusive` while keeping stale archive totals, so legacy summaries
+ *    cannot be trusted without rebuilding once and recording the marker), or
+ *  - `archiveBuiltMaxIidExclusive < compactMaxIid`, or
+ *  - `coverage.archiveMaxIidExclusive` is missing / lower than `compactMaxIid`.
+ */
+export function needsArchiveRebuild(
+  prev: AccountSummary,
+  compactMaxIid: number
+): { rebuild: boolean; builtAgainst: number | null } {
+  const built = prev.archiveBuiltMaxIidExclusive;
+  if (typeof built !== 'number' || !Number.isFinite(built)) {
+    return { rebuild: true, builtAgainst: null };
+  }
+  if (built < compactMaxIid) {
+    return { rebuild: true, builtAgainst: built };
+  }
+  const covMax = (prev.coverage as { archiveMaxIidExclusive?: unknown } | null | undefined)?.archiveMaxIidExclusive;
+  if (typeof covMax !== 'number' || !Number.isFinite(covMax) || covMax < compactMaxIid) {
+    return { rebuild: true, builtAgainst: built };
+  }
+  return { rebuild: false, builtAgainst: built };
+}
+
 /** Build (or incrementally refresh) one account summary. Returns the written summary. */
 export async function buildAccount(deps: BuildDeps, it: Pick<QueueItem, 'key' | 'membershipType'>, progress: (p: Omit<BuildProgress, 'updatedAt'>, force?: boolean) => void): Promise<AccountSummary> {
   const id = it.key; const { svc, cfg, dir, bungie, post } = deps;
   const prev = readAccountSummary(dir, id);
   const base = { accountsTotal: 1, accountsLoaded: 0, games: 0 };
   let b: AccountSummaryBuilder; let coverage: any; let archiveMaxIid: string; let archiveGames: number; let d1Games: number;
-  if (prev && prev.v === 2) {
+  let archiveBuiltMaxIidExclusive: number;
+  const hasV2 = !!(prev && prev.v === 2);
+  const rebuildCheck = hasV2 ? needsArchiveRebuild(prev, cfg.compactMaxIid) : null;
+  const isArchiveRebuild = !!(rebuildCheck && rebuildCheck.rebuild);
+  if (hasV2 && !isArchiveRebuild) {
     b = AccountSummaryBuilder.fromSummary(prev);
     ({ coverage, archiveMaxIid, archiveGames, d1Games } = prev);
+    // Preserve the marker recorded when the archive was actually scanned.
+    archiveBuiltMaxIidExclusive = prev.archiveBuiltMaxIidExclusive as number;
     base.accountsLoaded = 1; base.games = prev.games;
   } else {
+    if (isArchiveRebuild) {
+      log('archive extension rebuild', { key: id, builtAgainst: rebuildCheck!.builtAgainst, compactMaxIid: cfg.compactMaxIid });
+    }
     progress({ stage: 'loading_games', ...base }, true);
     const loaded = await loadAccountGames(id);
     base.accountsLoaded = 1; base.games = loaded.instances.length;
@@ -77,10 +117,15 @@ export async function buildAccount(deps: BuildDeps, it: Pick<QueueItem, 'key' | 
     for (const i of loaded.instances) b.addGame(i.instanceId, i.durationSeconds, i.period ? new Date(i.period).toISOString().replace(/\.\d{3}Z$/, 'Z') : '');
     for (const [iid, mid, nm, per] of scan.rows) b.addRow(iid, mid, nm, per);
     coverage = scan.coverage; archiveMaxIid = String(loaded.maxIid); archiveGames = loaded.instances.length; d1Games = loaded.d1Games;
+    archiveBuiltMaxIidExclusive = cfg.compactMaxIid;
   }
 
   // Bungie step: games newer than the archive (or than this account's saved newest game).
-  let bungieTopIid = prev?.bungieTopIid || '0'; let bungieGames = prev?.bungieGames || 0; let missing = new Set(prev?.bungieMissing || []);
+  // On an archive-extension rebuild, reset Bungie state from the old boundary so games now
+  // inside the extended archive are not counted as Bungie-filled or re-fetched.
+  let bungieTopIid = isArchiveRebuild ? '0' : (prev?.bungieTopIid || '0');
+  let bungieGames = isArchiveRebuild ? 0 : (prev?.bungieGames || 0);
+  let missing = new Set<string>(isArchiveRebuild ? [] : (prev?.bungieMissing || []));
   let bungieStatus: string = 'skipped_no_key'; let mType = it.membershipType || prev?.membershipType; let name = prev?.name;
   if (bungie) {
     try {
@@ -119,8 +164,9 @@ export async function buildAccount(deps: BuildDeps, it: Pick<QueueItem, 'key' | 
     for (const r of rows) if (r.displayName) b.setName(r._i, r.displayName);
   }
   const now = new Date().toISOString();
+  // Keep prev.builtAt for consistency with existing incremental behavior; checkedAt records this run.
   const s = b.freeze({
-    membershipType: mType, name, builtAt: prev?.builtAt || now, checkedAt: now, archiveMaxIid, bungieTopIid,
+    membershipType: mType, name, builtAt: prev?.builtAt || now, checkedAt: now, archiveMaxIid, archiveBuiltMaxIidExclusive, bungieTopIid,
     archiveGames, bungieGames, d1Games, bungieMissing: [...missing],
     coverage: { ...coverage, archiveMaxIidExclusive: cfg.compactMaxIid, bungie: bungieStatus, bungieGames, bungieMissing: missing.size, d1Games, d1Counted: false },
   });
@@ -136,7 +182,8 @@ async function processOne(store: SummaryStore, deps: BuildDeps, it: QueueItem): 
     cur.progress = { ...p, updatedAt: new Date().toISOString() };
     if (force || Date.now() - lastWrite >= 2000) { lastWrite = Date.now(); store.writeQueue(q); }
   };
-  const incremental = !!readAccountSummary(deps.dir, cur.key);
+  const prev = readAccountSummary(deps.dir, cur.key);
+  const incremental = !!(prev && prev.v === 2 && !needsArchiveRebuild(prev, deps.cfg.compactMaxIid).rebuild);
   cur.status = 'running'; cur.attempts += 1; store.writeQueue(q);
   try {
     const s = await buildAccount(deps, cur, setProgress);

@@ -154,6 +154,102 @@ export interface AccuracyPlayedWithProbe {
   diagnosis: string;
 }
 
+/**
+ * Exact definition of `browseReadyMs` / `timings.browseReady.endMs`.
+ * Uses the existing probe readiness signal without adding waits or UI steps.
+ */
+export const ACCURACY_BROWSE_READY_DEFINITION =
+  'probe ready() returns true after initial profiles are loaded, before titles, tab stepping, breakdown, Played With, journal dates, medals, and time-in-activities';
+
+/** Wall-clock timing span measured passively (offsets in ms from page open t0). */
+export interface AccuracyPhaseTiming {
+  /** Offset in ms from page open (t0, just before page.goto). */
+  startMs: number;
+  /** Offset in ms from page open (t0). Always >= startMs. */
+  endMs: number;
+  /** Elapsed ms for this phase (endMs - startMs). */
+  durationMs: number;
+  /**
+   * Other phases overlapping this span when steps cannot be split without
+   * changing app or probe execution order.
+   */
+  combinedWith?: string[];
+  /** Per-account timings keyed by fixture account key when observable. */
+  perAccount?: Record<string, AccuracyPhaseTiming>;
+  /** Per-date timings keyed by YYYY-MM-DD (journal phase). */
+  perDate?: Record<string, AccuracyPhaseTiming>;
+  /** Per-tab timings keyed by tab key (tabs phase). */
+  perTab?: Record<string, AccuracyPhaseTiming>;
+}
+
+/** Structured per-phase timings for the accuracy snapshot (informational only). */
+export interface AccuracyTimings {
+  /** Exact definition of browseReadyMs / browseReady.endMs. */
+  browseReadyDefinition: string;
+  browseReady: AccuracyPhaseTiming;
+  titles: AccuracyPhaseTiming;
+  tabs: AccuracyPhaseTiming;
+  /** Combined-grid breakdown load triggered during tab stepping. */
+  breakdownTabLoad?: AccuracyPhaseTiming;
+  /** Per-account scoped breakdown aggregation. */
+  breakdown: AccuracyPhaseTiming;
+  playedWith: AccuracyPhaseTiming;
+  journal: AccuracyPhaseTiming;
+  /** Per-account IndexedDB activityTypeCounts rollup. */
+  typeCounts?: AccuracyPhaseTiming;
+  medals: AccuracyPhaseTiming;
+  timeInActivities: AccuracyPhaseTiming;
+}
+
+/** Build a normalized phase timing with integer, non-negative, monotonic bounds. */
+export function makePhaseTiming(
+  startMs: number,
+  endMs: number,
+  extra?: Omit<AccuracyPhaseTiming, 'startMs' | 'endMs' | 'durationMs'>
+): AccuracyPhaseTiming {
+  const s = Number.isFinite(startMs) ? Math.max(0, Math.round(startMs)) : 0;
+  const e = Number.isFinite(endMs) ? Math.max(s, Math.round(endMs)) : s;
+  return { startMs: s, endMs: e, durationMs: e - s, ...(extra || {}) };
+}
+
+/** Shift a relative phase timing by `offsetMs` (recursively shifts nested maps). */
+export function shiftPhaseTiming(t: AccuracyPhaseTiming, offsetMs: number): AccuracyPhaseTiming {
+  const shiftMap = (m?: Record<string, AccuracyPhaseTiming>) => {
+    if (!m) return undefined;
+    const out: Record<string, AccuracyPhaseTiming> = {};
+    for (const [k, v] of Object.entries(m)) out[k] = shiftPhaseTiming(v, offsetMs);
+    return out;
+  };
+  return makePhaseTiming(t.startMs + offsetMs, t.endMs + offsetMs, {
+    ...(t.combinedWith ? { combinedWith: [...t.combinedWith] } : {}),
+    ...(t.perAccount ? { perAccount: shiftMap(t.perAccount) } : {}),
+    ...(t.perDate ? { perDate: shiftMap(t.perDate) } : {}),
+    ...(t.perTab ? { perTab: shiftMap(t.perTab) } : {}),
+  });
+}
+
+/** Validate a phase timing (finite, non-negative, endMs >= startMs, durationMs === endMs - startMs). */
+export function isValidPhaseTiming(t: AccuracyPhaseTiming | null | undefined): boolean {
+  if (!t || typeof t !== 'object') return false;
+  const { startMs, endMs, durationMs } = t;
+  if (
+    !Number.isFinite(startMs) ||
+    !Number.isFinite(endMs) ||
+    !Number.isFinite(durationMs) ||
+    startMs < 0 ||
+    endMs < startMs ||
+    durationMs !== endMs - startMs
+  ) {
+    return false;
+  }
+  for (const map of [t.perAccount, t.perDate, t.perTab]) {
+    if (map && Object.values(map).some((child) => !isValidPhaseTiming(child))) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export interface AccuracyAccountSlice {
   key: string;
   game: 'D1' | 'D2';
@@ -209,6 +305,17 @@ export interface AccuracySnapshot {
   loadTimeMs: number;
   /** When true, loadTimeMs is not part of the gated canonical form. */
   loadTimeInformational: boolean;
+  /**
+   * Wall-clock ms from page open (t0, just before page.goto) until the initial
+   * multi-account view is browse-ready (probe ready() === true after initial profiles
+   * load, before titles, tab stepping, breakdown, Played With, journal, medals, and
+   * time-in-activities). Informational only — excluded from canonical diff gates.
+   */
+  browseReadyMs?: number;
+  /** Per-phase and per-account timings (informational only — excluded from diff gates). */
+  timings?: AccuracyTimings;
+  /** When true, browseReadyMs and timings are excluded from the gated canonical form. */
+  timingsInformational?: boolean;
   knownWrong: AccuracyKnownWrong[];
   playedWithProbe: AccuracyPlayedWithProbe;
   accounts: AccuracyAccountSlice[];
@@ -274,10 +381,19 @@ function normalizeKnownWrong(list: AccuracyKnownWrong[] | undefined): AccuracyKn
     .sort((a, b) => a.path.localeCompare(b.path) || a.note.localeCompare(b.note));
 }
 
-/** Canonical form for equality (drops label / capturedAt / baseUrl / informational load time). */
+/** Canonical form for equality (drops label / capturedAt / baseUrl / informational timings). */
 export function canonicalAccuracySnapshot(
   snap: AccuracySnapshot
-): Omit<AccuracySnapshot, 'label' | 'capturedAt' | 'loadTimeMs' | 'baseUrl'> {
+): Omit<
+  AccuracySnapshot,
+  | 'label'
+  | 'capturedAt'
+  | 'loadTimeMs'
+  | 'baseUrl'
+  | 'browseReadyMs'
+  | 'timings'
+  | 'timingsInformational'
+> {
   const accounts = [...snap.accounts]
     .map((a) => ({
       key: a.key,
