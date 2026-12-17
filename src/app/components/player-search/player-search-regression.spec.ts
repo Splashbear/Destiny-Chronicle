@@ -1,0 +1,93 @@
+import { prepareAccuracySnapshot } from './player-search-regression';
+import { ACCURACY_FIXTURE_ACCOUNTS, isValidPhaseTiming } from '../../utils/accuracy-snapshot';
+import { canonicalAccountKey } from '../../utils/account-key';
+
+describe('prepareAccuracySnapshot', () => {
+  it('opens the breakdown tab before waiting for activityBreakdownRows (no 90s stall when loadActivityBreakdown alone leaves rows null)', async () => {
+    const events: string[] = [];
+    const selectedPlayers = ACCURACY_FIXTURE_ACCOUNTS.map((a) => ({
+      game: a.game,
+      membershipId: a.membershipId,
+      membershipType: a.membershipType,
+      displayName: a.key,
+    }));
+    const perPlatformStats = selectedPlayers.map((p) => ({
+      accountKey: canonicalAccountKey(p),
+      timeInActivitiesLoaded: true,
+    }));
+    const host: any = {
+      activeTab: 'firsts',
+      selectedPlayers,
+      perPlatformStats,
+      getPlayerKey: (p: any) => canonicalAccountKey(p),
+      filteredActivitiesForDate: [],
+      accountStats: { totalActivityCount: 1, totalSeals: 1 },
+      guardianFirstsMap: { a: [{ name: 'Vault of Glass' }] },
+      aggregatedTitles: [{ name: 'Fatebreaker' }],
+      loadingActivityBreakdown: false,
+      activityBreakdownRows: null,
+      breakdownActiveTimeSeconds: 0,
+      selectedDate: '',
+      loadingActivities: {},
+      dateActivityLoading: false,
+      loading: {},
+      profileLoadInProgress: false,
+      tyraNotesContext: { tab: 'other' },
+      validateAndSetDate(d: string) {
+        host.selectedDate = d;
+      },
+      async onDateSearch() {
+        /* no-op */
+      },
+      async loadActivityBreakdown() {
+        events.push('loadActivityBreakdown');
+        // Mirrors PlayerSearchUiMixin.loadActivityBreakdown: updates active time,
+        // does NOT populate activityBreakdownRows (those come from onUnifiedYearView).
+        host.breakdownActiveTimeSeconds = 3600;
+        host.loadingActivityBreakdown = false;
+      },
+      async onTabChange(tab: string) {
+        events.push(`onTabChange:${tab}`);
+        host.activeTab = tab;
+        if (tab === 'breakdown') {
+          await host.loadActivityBreakdown();
+          // Simulate <app-time-story-tab> emitting (yearView) -> onUnifiedYearView after mount.
+          setTimeout(() => {
+            host.activityBreakdownRows = [{ key: 'raid', name: 'Raid', runs: 10 }];
+          }, 20);
+        }
+      },
+      pgcrApiService: {
+        async fetchPlayedWithStats() {
+          return { partners: [{ displayName: 'Guardian', activitiesTogether: 5 }] };
+        },
+      },
+      activityBreakdownService: {
+        async getActivityCountsForScopes() {
+          return [{ key: 'raid', runs: 10 }];
+        },
+      },
+      activityDb: {
+        async getActivitiesForMembershipAndGame() {
+          return [];
+        },
+      },
+      async calculateAccountStats() {
+        /* no-op */
+      },
+    };
+
+    const t0 = Date.now();
+    const res = await prepareAccuracySnapshot(host);
+    const elapsed = Date.now() - t0;
+
+    expect(elapsed).toBeLessThan(15_000);
+    expect(events).toContain('onTabChange:breakdown');
+    expect(events.indexOf('onTabChange:breakdown')).toBeLessThan(
+      events.indexOf('loadActivityBreakdown')
+    );
+    expect(res.tabsNonEmpty.breakdown).toBe(true);
+    expect(isValidPhaseTiming(res.phaseTimings.breakdownTabLoad)).toBe(true);
+    expect(res.phaseTimings.breakdownTabLoad.durationMs).toBeLessThan(5_000);
+  }, 20_000);
+});

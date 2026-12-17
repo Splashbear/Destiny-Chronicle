@@ -362,22 +362,30 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
 
   const bdTabLoadStart = rel();
   try {
-    await c.loadActivityBreakdown?.({ preserveView: true });
+    // Open the Breakdown tab before waiting for activityBreakdownRows:
+    // loadActivityBreakdown() only updates breakdownActiveTimeSeconds; type rows
+    // arrive via <app-time-story-tab>'s onUnifiedYearView callback once the tab
+    // is mounted. Calling loadActivityBreakdown() before switching tabs waited
+    // out the full 90s ceiling because activityBreakdownRows stayed null.
+    if (typeof c.onTabChange === 'function') {
+      await Promise.resolve(c.onTabChange('breakdown'));
+    } else if (typeof c.onMobileBottomTab === 'function') {
+      await Promise.resolve(c.onMobileBottomTab('breakdown'));
+    } else {
+      await c.loadActivityBreakdown?.({ preserveView: true });
+    }
     const start = Date.now();
     while (Date.now() - start < 90_000) {
       if (!c.loadingActivityBreakdown && (c.activityBreakdownRows?.length || 0) > 0) break;
-      await sleep(300);
+      await sleep(200);
     }
+    tabsNonEmpty.breakdown =
+      (c.activityBreakdownRows?.length || 0) > 0 || (c.breakdownActiveTimeSeconds || 0) > 0;
   } catch {
-    /* ignore */
+    tabsNonEmpty.breakdown = false;
   }
   const breakdownTabLoad = makePhaseTiming(bdTabLoadStart, rel());
-  await visit(
-    'breakdown',
-    'breakdown',
-    () => (c.activityBreakdownRows?.length || 0) > 0 || (c.breakdownActiveTimeSeconds || 0) > 0,
-    'breakdown'
-  );
+  perTab['breakdown'] = breakdownTabLoad;
 
   await visit(
     'titles',
