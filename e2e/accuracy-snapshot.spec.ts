@@ -18,11 +18,17 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
   ACCURACY_BASELINE_FILENAME,
+  ACCURACY_BROWSE_READY_DEFINITION,
   ACCURACY_FIXTURE_ACCOUNTS,
   ACCURACY_TIMEZONE_ID,
   accuracyFixturePlayersJson,
   diffAccuracySnapshots,
+  isValidPhaseTiming,
+  makePhaseTiming,
+  shiftPhaseTiming,
+  type AccuracyPhaseTiming,
   type AccuracySnapshot,
+  type AccuracyTimings,
 } from '../src/app/utils/accuracy-snapshot';
 
 const BASE_URL = (process.env['BASE_URL'] || 'http://localhost:4200').replace(/\/$/, '');
@@ -54,6 +60,16 @@ type DcProbe = {
       { partnerCount: number; top10: Array<{ displayName: string; activitiesTogether: number }> }
     >;
     playedWithProbe: AccuracySnapshot['playedWithProbe'];
+    phaseTimings?: {
+      tabs: AccuracyPhaseTiming;
+      breakdownTabLoad: AccuracyPhaseTiming;
+      breakdown: AccuracyPhaseTiming;
+      playedWith: AccuracyPhaseTiming;
+      journal: AccuracyPhaseTiming;
+      typeCounts: AccuracyPhaseTiming;
+      medals: AccuracyPhaseTiming;
+      timeInActivities: AccuracyPhaseTiming;
+    };
   }>;
   getAccuracySnapshot: (meta: Record<string, unknown>) => AccuracySnapshot;
   awaitTitles?: () => Promise<void>;
@@ -108,18 +124,27 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
       console.error('[accuracy] not ready', diag, err);
       throw err;
     }
+    // Browse-ready: probe ready() is true after initial profiles load, before titles/tabs/probes.
+    const tBrowseReady = Date.now();
+    const browseReadyMs = Math.max(0, tBrowseReady - t0);
 
+    const tTitlesStart = Date.now();
     await page.evaluate(async () => {
       const w = window as unknown as { __dcRegression?: DcProbe };
       await w.__dcRegression?.awaitTitles?.();
     });
+    const tTitlesEnd = Date.now();
 
+    const tPrepStart = Date.now();
     const prepared = await page.evaluate(async () => {
       const w = window as unknown as { __dcRegression?: DcProbe };
       return w.__dcRegression!.prepareAccuracySnapshot();
     });
+    const tPrepEnd = Date.now();
+    const prepOffset = tPrepStart - t0;
 
     // Loud fail if any account's IDB time-in-activities is still not loaded.
+    const tTimeCheckStart = Date.now();
     try {
       await page.evaluate(
         async (timeoutMs) => {
@@ -150,8 +175,29 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
       );
       throw err;
     }
+    const tTimeCheckEnd = Date.now();
 
-    const loadTimeMs = Date.now() - t0;
+    const loadTimeMs = tTimeCheckEnd - t0;
+    const pt = prepared.phaseTimings;
+    const shift = (span: AccuracyPhaseTiming | undefined, fallbackStart: number, fallbackEnd: number) =>
+      span ? shiftPhaseTiming(span, prepOffset) : makePhaseTiming(fallbackStart - t0, fallbackEnd - t0);
+    const inPageTia = pt?.timeInActivities ? shiftPhaseTiming(pt.timeInActivities, prepOffset) : null;
+    const timings: AccuracyTimings = {
+      browseReadyDefinition: ACCURACY_BROWSE_READY_DEFINITION,
+      browseReady: makePhaseTiming(0, browseReadyMs),
+      titles: makePhaseTiming(tTitlesStart - t0, tTitlesEnd - t0),
+      tabs: shift(pt?.tabs, tPrepStart, tPrepEnd),
+      ...(pt?.breakdownTabLoad ? { breakdownTabLoad: shiftPhaseTiming(pt.breakdownTabLoad, prepOffset) } : {}),
+      breakdown: shift(pt?.breakdown, tPrepStart, tPrepEnd),
+      playedWith: shift(pt?.playedWith, tPrepStart, tPrepEnd),
+      journal: shift(pt?.journal, tPrepStart, tPrepEnd),
+      ...(pt?.typeCounts ? { typeCounts: shiftPhaseTiming(pt.typeCounts, prepOffset) } : {}),
+      medals: shift(pt?.medals, tPrepStart, tPrepEnd),
+      timeInActivities: makePhaseTiming(
+        inPageTia ? inPageTia.startMs : tTimeCheckStart - t0,
+        tTimeCheckEnd - t0
+      ),
+    };
     // Live destinychronicle.com SPA lacks the probe until this PR merges.
     // Local ng serve + /dc-archive proxy uses the same public archive API as production.
     const source = /destinychronicle\.com/i.test(BASE_URL)
@@ -173,6 +219,9 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
           timezoneId: ACCURACY_TIMEZONE_ID,
           loadTimeMs,
           loadTimeInformational: true,
+          browseReadyMs,
+          timings,
+          timingsInformational: true,
           journalByAccount: prepared.journalByAccount,
           tabsNonEmpty: prepared.tabsNonEmpty,
           d1MedalByAccount: prepared.d1MedalByAccount,
@@ -184,6 +233,18 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
       }
     );
 
+    const phaseSummary = [
+      `browseReady:${timings.browseReady.durationMs}ms`,
+      `titles:${timings.titles.durationMs}ms`,
+      `tabs:${timings.tabs.durationMs}ms`,
+      ...(timings.breakdownTabLoad ? [`breakdownTabLoad:${timings.breakdownTabLoad.durationMs}ms`] : []),
+      `breakdown:${timings.breakdown.durationMs}ms`,
+      `playedWith:${timings.playedWith.durationMs}ms`,
+      `journal:${timings.journal.durationMs}ms`,
+      ...(timings.typeCounts ? [`typeCounts:${timings.typeCounts.durationMs}ms`] : []),
+      `medals:${timings.medals.durationMs}ms`,
+      `timeInActivities:${timings.timeInActivities.durationMs}ms`,
+    ].join(' ');
     console.log(
       '[accuracy] accounts=',
       snap.accounts.length,
@@ -193,11 +254,38 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
       snap.aggregate.timeInActivitiesSeconds,
       'loadMs=',
       snap.loadTimeMs,
+      'browseReadyMs=',
+      snap.browseReadyMs,
+      'phases=',
+      phaseSummary,
       'tz=',
       snap.timezoneId,
       'playedWith=',
       snap.playedWithProbe?.diagnosis
     );
+    expect(Number.isFinite(snap.browseReadyMs)).toBe(true);
+    expect((snap.browseReadyMs as number) >= 0).toBe(true);
+    expect(snap.timingsInformational).toBe(true);
+    expect(snap.timings?.browseReadyDefinition).toBe(ACCURACY_BROWSE_READY_DEFINITION);
+    for (const key of [
+      'browseReady',
+      'titles',
+      'tabs',
+      'breakdownTabLoad',
+      'breakdown',
+      'playedWith',
+      'journal',
+      'typeCounts',
+      'medals',
+      'timeInActivities',
+    ] as const) {
+      const span = snap.timings?.[key];
+      if (span) {
+        expect(isValidPhaseTiming(span), `invalid timing for ${key}: ${JSON.stringify(span)}`).toBe(
+          true
+        );
+      }
+    }
     expect(snap.timezoneId).toBe(ACCURACY_TIMEZONE_ID);
     const unloaded = snap.accounts.filter((a) => a.timeInActivitiesLoaded !== true).map((a) => a.key);
     expect(

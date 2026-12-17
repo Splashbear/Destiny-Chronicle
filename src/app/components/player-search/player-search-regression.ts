@@ -8,10 +8,13 @@ import {
   ACCURACY_JOURNAL_DATES,
   ACCURACY_SNAPSHOT_VERSION,
   ACCURACY_TIMEZONE_ID,
+  makePhaseTiming,
   type AccuracyAccountSlice,
+  type AccuracyPhaseTiming,
   type AccuracyPlayedWithProbe,
   type AccuracySnapshot,
   type AccuracyTabKey,
+  type AccuracyTimings,
 } from '../../utils/accuracy-snapshot';
 import { canonicalAccountKey } from '../../utils/account-key';
 import { regressionDateOnly } from '../../utils/regression-baseline';
@@ -302,7 +305,21 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
     { partnerCount: number; top10: Array<{ displayName: string; activitiesTogether: number }> }
   >;
   playedWithProbe: AccuracyPlayedWithProbe;
+  /** Passive phase timings with startMs/endMs relative to prepareAccuracySnapshot entry. */
+  phaseTimings: {
+    tabs: AccuracyPhaseTiming;
+    breakdownTabLoad: AccuracyPhaseTiming;
+    breakdown: AccuracyPhaseTiming;
+    playedWith: AccuracyPhaseTiming;
+    journal: AccuracyPhaseTiming;
+    typeCounts: AccuracyPhaseTiming;
+    medals: AccuracyPhaseTiming;
+    timeInActivities: AccuracyPhaseTiming;
+  };
 }> {
+  const prepT0 = Date.now();
+  const rel = () => Date.now() - prepT0;
+  const perTab: Record<string, AccuracyPhaseTiming> = {};
   const tabsNonEmpty: Record<AccuracyTabKey, boolean> = {
     activities: false,
     firsts: false,
@@ -312,7 +329,8 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
     tyra: false,
   };
 
-  const visit = async (tab: string, key: AccuracyTabKey, check: () => boolean) => {
+  const visit = async (tab: string, key: AccuracyTabKey, check: () => boolean, recordKey?: string) => {
+    const tStart = rel();
     try {
       if (typeof c.onTabChange === 'function') await Promise.resolve(c.onTabChange(tab));
       else if (typeof c.onMobileBottomTab === 'function') await Promise.resolve(c.onMobileBottomTab(tab));
@@ -320,19 +338,29 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
       tabsNonEmpty[key] = check();
     } catch {
       tabsNonEmpty[key] = false;
+    } finally {
+      if (recordKey) perTab[recordKey] = makePhaseTiming(tStart, rel());
     }
   };
 
+  const tabsStart = rel();
   await visit(
     'activities',
     'activities',
-    () => (c.filteredActivitiesForDate?.length || 0) > 0 || (c.accountStats?.totalActivityCount || 0) > 0
+    () => (c.filteredActivitiesForDate?.length || 0) > 0 || (c.accountStats?.totalActivityCount || 0) > 0,
+    'activities'
   );
-  await visit('firsts', 'firsts', () => {
-    const map = c.guardianFirstsMap || {};
-    return Object.values(map).some((list: any) => Array.isArray(list) && list.length > 0);
-  });
+  await visit(
+    'firsts',
+    'firsts',
+    () => {
+      const map = c.guardianFirstsMap || {};
+      return Object.values(map).some((list: any) => Array.isArray(list) && list.length > 0);
+    },
+    'firsts'
+  );
 
+  const bdTabLoadStart = rel();
   try {
     await c.loadActivityBreakdown?.({ preserveView: true });
     const start = Date.now();
@@ -343,16 +371,19 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
   } catch {
     /* ignore */
   }
+  const breakdownTabLoad = makePhaseTiming(bdTabLoadStart, rel());
   await visit(
     'breakdown',
     'breakdown',
-    () => (c.activityBreakdownRows?.length || 0) > 0 || (c.breakdownActiveTimeSeconds || 0) > 0
+    () => (c.activityBreakdownRows?.length || 0) > 0 || (c.breakdownActiveTimeSeconds || 0) > 0,
+    'breakdown'
   );
 
   await visit(
     'titles',
     'titles',
-    () => (c.aggregatedTitles?.length || 0) > 0 || (c.accountStats?.totalSeals || 0) > 0
+    () => (c.aggregatedTitles?.length || 0) > 0 || (c.accountStats?.totalSeals || 0) > 0,
+    'titles'
   );
 
   // Played With: open tab once, then fetch /played-with/stats per D2 membershipId.
@@ -371,9 +402,13 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
     partnerCount: 0,
     diagnosis: 'skipped',
   };
+  const pwStart = rel();
+  const pwPerAccount: Record<string, AccuracyPhaseTiming> = {};
   try {
+    const pwTabStart = rel();
     if (typeof c.onTabChange === 'function') await Promise.resolve(c.onTabChange('playedWith'));
     await sleep(800);
+    perTab['playedWith'] = makePhaseTiming(pwTabStart, rel());
     const d2Accounts = ACCURACY_FIXTURE_ACCOUNTS.filter((a) => a.game === 'D2');
     let anyPartners = 0;
     const fetchStats = async (
@@ -396,6 +431,7 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
       return [];
     };
     for (const acct of d2Accounts) {
+      const acctStart = rel();
       const partners = await fetchStats(acct.membershipId);
       const top10 = [...partners]
         .map((p: any) => ({
@@ -409,6 +445,7 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
         partnerCount: Math.max(partners.length, top10.length),
         top10,
       };
+      pwPerAccount[acct.key] = makePhaseTiming(acctStart, rel());
       anyPartners = Math.max(anyPartners, playedWithByAccount[acct.key].partnerCount);
     }
     tabsNonEmpty.playedWith = anyPartners > 0;
@@ -427,17 +464,29 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
       diagnosis: `probe-error: ${err instanceof Error ? err.message : String(err)}`,
     };
   }
+  const playedWith = makePhaseTiming(pwStart, rel(), { perAccount: pwPerAccount });
 
-  await visit('yearInReview', 'tyra', () => {
-    try {
-      c.publishTyraNotesContext?.();
-    } catch {
-      /* ignore */
-    }
-    return !!(c.tyra?.notesContext?.() || c.tyraNotesContext);
+  await visit(
+    'yearInReview',
+    'tyra',
+    () => {
+      try {
+        c.publishTyraNotesContext?.();
+      } catch {
+        /* ignore */
+      }
+      return !!(c.tyra?.notesContext?.() || c.tyraNotesContext);
+    },
+    'tyra'
+  );
+  const tabs = makePhaseTiming(tabsStart, rel(), {
+    combinedWith: ['breakdownTabLoad', 'playedWith'],
+    perTab,
   });
 
   // Journal: select each date via onDateSearch and wait for the day list.
+  const journalStart = rel();
+  const journalPerDate: Record<string, AccuracyPhaseTiming> = {};
   const journalByAccount: Record<string, Record<string, number>> = {};
   for (const acct of ACCURACY_FIXTURE_ACCOUNTS) {
     journalByAccount[acct.key] = {};
@@ -446,6 +495,7 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
 
   await visit('activities', 'activities', () => true);
   for (const date of ACCURACY_JOURNAL_DATES) {
+    const dStart = rel();
     try {
       await waitJournalSettled(c, date);
       const list = c.filteredActivitiesForDate || [];
@@ -459,10 +509,15 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
       }
     } catch {
       /* leave zeros */
+    } finally {
+      journalPerDate[date] = makePhaseTiming(dStart, rel());
     }
   }
+  const journal = makePhaseTiming(journalStart, rel(), { perDate: journalPerDate });
 
   // Per-account breakdown via scoped IDB aggregation (not the combined 6-account grid).
+  const breakdownStart = rel();
+  const breakdownPerAccount: Record<string, AccuracyPhaseTiming> = {};
   const breakdownByAccount: Record<string, { rowCount: number; totalCount: number }> = {};
   for (const acct of ACCURACY_FIXTURE_ACCOUNTS) {
     breakdownByAccount[acct.key] = { rowCount: 0, totalCount: 0 };
@@ -471,6 +526,7 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
     const svc = c.activityBreakdownService;
     if (svc?.getActivityCountsForScopes) {
       for (const acct of ACCURACY_FIXTURE_ACCOUNTS) {
+        const acctStart = rel();
         const rows = await svc.getActivityCountsForScopes([
           { membershipId: acct.membershipId, game: acct.game },
         ]);
@@ -479,15 +535,20 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
           rowCount: list.length,
           totalCount: list.reduce((s: number, r: any) => s + (Number(r.runs) || 0), 0),
         };
+        breakdownPerAccount[acct.key] = makePhaseTiming(acctStart, rel());
       }
     }
   } catch {
     /* leave zeros */
   }
+  const breakdown = makePhaseTiming(breakdownStart, rel(), { perAccount: breakdownPerAccount });
 
   // activityTypeCounts from IndexedDB per membershipId+game.
+  const typeCountsStart = rel();
+  const typeCountsPerAccount: Record<string, AccuracyPhaseTiming> = {};
   const typeCountsByAccount: Record<string, Record<string, number>> = {};
   for (const acct of ACCURACY_FIXTURE_ACCOUNTS) {
+    const acctStart = rel();
     typeCountsByAccount[acct.key] = {};
     try {
       const acts =
@@ -510,10 +571,15 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
       typeCountsByAccount[acct.key] = counts;
     } catch {
       typeCountsByAccount[acct.key] = {};
+    } finally {
+      typeCountsPerAccount[acct.key] = makePhaseTiming(acctStart, rel());
     }
   }
+  const typeCounts = makePhaseTiming(typeCountsStart, rel(), { perAccount: typeCountsPerAccount });
 
   // D1 medals via AccomplishmentsD1Service (tyraMedalsLean is D2-only).
+  const medalsStart = rel();
+  const medalsPerAccount: Record<string, AccuracyPhaseTiming> = {};
   const d1MedalByAccount: Record<string, number> = {};
   for (const acct of ACCURACY_FIXTURE_ACCOUNTS) {
     d1MedalByAccount[acct.key] = 0;
@@ -521,17 +587,23 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
   const d1Svc = resolveD1MedalsService(c);
   if (d1Svc?.loadMedals) {
     for (const acct of ACCURACY_FIXTURE_ACCOUNTS.filter((a) => a.game === 'D1')) {
+      const acctStart = rel();
       try {
         const result = await d1Svc.loadMedals(acct.membershipType, acct.membershipId);
         d1MedalByAccount[acct.key] = Number(result?.totalEarned) || 0;
       } catch {
         d1MedalByAccount[acct.key] = 0;
+      } finally {
+        medalsPerAccount[acct.key] = makePhaseTiming(acctStart, rel());
       }
     }
   }
+  const medals = makePhaseTiming(medalsStart, rel(), { perAccount: medalsPerAccount });
 
   // Do not capture until every account's IDB time-in-activities is loaded.
+  const tiaStart = rel();
   await awaitTimeInActivitiesLoaded(c, 180_000);
+  const timeInActivities = makePhaseTiming(tiaStart, rel());
 
   return {
     journalByAccount,
@@ -541,6 +613,16 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
     breakdownByAccount,
     playedWithByAccount,
     playedWithProbe,
+    phaseTimings: {
+      tabs,
+      breakdownTabLoad,
+      breakdown,
+      playedWith,
+      journal,
+      typeCounts,
+      medals,
+      timeInActivities,
+    },
   };
 }
 
@@ -553,6 +635,9 @@ export function getAccuracySnapshot(
     timezoneId?: string;
     loadTimeMs?: number;
     loadTimeInformational?: boolean;
+    browseReadyMs?: number;
+    timings?: AccuracyTimings;
+    timingsInformational?: boolean;
     journalByAccount?: Record<string, Record<string, number>>;
     tabsNonEmpty?: Record<AccuracyTabKey, boolean>;
     d1MedalByAccount?: Record<string, number>;
@@ -681,6 +766,9 @@ export function getAccuracySnapshot(
     timezoneId: String(meta.timezoneId || '') || ACCURACY_TIMEZONE_ID,
     loadTimeMs: Math.round(Number(meta.loadTimeMs) || 0),
     loadTimeInformational: meta.loadTimeInformational !== false,
+    ...(meta.browseReadyMs != null ? { browseReadyMs: Math.round(Number(meta.browseReadyMs) || 0) } : {}),
+    ...(meta.timings ? { timings: meta.timings } : {}),
+    ...(meta.timingsInformational != null ? { timingsInformational: !!meta.timingsInformational } : {}),
     knownWrong: [...ACCURACY_DEFAULT_KNOWN_WRONG],
     playedWithProbe,
     accounts: accounts.sort((a, b) => a.key.localeCompare(b.key)),

@@ -1,4 +1,5 @@
 import {
+  ACCURACY_BROWSE_READY_DEFINITION,
   ACCURACY_DEFAULT_KNOWN_WRONG,
   ACCURACY_FIXTURE_ACCOUNTS,
   ACCURACY_JOURNAL_DATES,
@@ -6,7 +7,11 @@ import {
   ACCURACY_TIMEZONE_ID,
   canonicalAccuracySnapshot,
   diffAccuracySnapshots,
+  isValidPhaseTiming,
+  makePhaseTiming,
+  shiftPhaseTiming,
   type AccuracySnapshot,
+  type AccuracyTimings,
 } from './accuracy-snapshot';
 
 function sample(overrides: Partial<AccuracySnapshot> = {}): AccuracySnapshot {
@@ -136,5 +141,104 @@ describe('accuracy-snapshot', () => {
     expect(Object.keys(canon.accounts[0].activityTypeCounts)).toEqual(['raid', 'strike']);
     expect(canon.accounts[0].d1MedalCount).toBe(0);
     expect(canon.loadTimeInformational).toBe(true);
+  });
+
+  function sampleTimings(scale = 1): AccuracyTimings {
+    const s = (n: number) => n * scale;
+    return {
+      browseReadyDefinition: ACCURACY_BROWSE_READY_DEFINITION,
+      browseReady: makePhaseTiming(0, s(1000)),
+      titles: makePhaseTiming(s(1000), s(1200)),
+      tabs: makePhaseTiming(s(1200), s(5000), {
+        combinedWith: ['breakdownTabLoad', 'playedWith'],
+        perTab: {
+          activities: makePhaseTiming(s(1200), s(1500)),
+          firsts: makePhaseTiming(s(1500), s(1800)),
+        },
+      }),
+      breakdownTabLoad: makePhaseTiming(s(1800), s(2400)),
+      breakdown: makePhaseTiming(s(6000), s(6500), {
+        perAccount: { 'd2-xbox-splashbear': makePhaseTiming(s(6000), s(6200)) },
+      }),
+      playedWith: makePhaseTiming(s(2400), s(4500), {
+        perAccount: { 'd2-xbox-splashbear': makePhaseTiming(s(2500), s(4000)) },
+      }),
+      journal: makePhaseTiming(s(5000), s(6000), {
+        perDate: { '2024-04-23': makePhaseTiming(s(5100), s(5500)) },
+      }),
+      typeCounts: makePhaseTiming(s(6500), s(7000)),
+      medals: makePhaseTiming(s(7000), s(8000), {
+        perAccount: { 'd1-xbox-splashbear': makePhaseTiming(s(7000), s(7500)) },
+      }),
+      timeInActivities: makePhaseTiming(s(8000), s(8100)),
+    };
+  }
+
+  it('carries through browseReadyMs and timings and validates phase invariants', () => {
+    const timings = sampleTimings();
+    const snap = sample({
+      browseReadyMs: 1000,
+      timings,
+      timingsInformational: true,
+    });
+    expect(snap.browseReadyMs).toBe(1000);
+    expect(snap.timingsInformational).toBe(true);
+    expect(snap.timings?.browseReadyDefinition).toBe(ACCURACY_BROWSE_READY_DEFINITION);
+    expect(snap.timings?.tabs.combinedWith).toEqual(['breakdownTabLoad', 'playedWith']);
+    for (const key of [
+      'browseReady',
+      'titles',
+      'tabs',
+      'breakdownTabLoad',
+      'breakdown',
+      'playedWith',
+      'journal',
+      'typeCounts',
+      'medals',
+      'timeInActivities',
+    ] as const) {
+      expect(isValidPhaseTiming(snap.timings?.[key])).toBe(true);
+    }
+
+    const shifted = shiftPhaseTiming(timings.playedWith, 500);
+    expect(shifted.startMs).toBe(2900);
+    expect(shifted.endMs).toBe(5000);
+    expect(shifted.durationMs).toBe(2100);
+    expect(shifted.perAccount?.['d2-xbox-splashbear'].startMs).toBe(3000);
+    expect(isValidPhaseTiming(shifted)).toBe(true);
+
+    expect(isValidPhaseTiming({ startMs: -1, endMs: 5, durationMs: 6 })).toBe(false);
+    expect(isValidPhaseTiming({ startMs: 10, endMs: 5, durationMs: -5 })).toBe(false);
+    expect(isValidPhaseTiming({ startMs: 10, endMs: 20, durationMs: 5 })).toBe(false);
+    expect(isValidPhaseTiming({ startMs: Number.NaN, endMs: 20, durationMs: 0 })).toBe(false);
+    expect(
+      isValidPhaseTiming({
+        startMs: 0,
+        endMs: 10,
+        durationMs: 10,
+        perAccount: { a: { startMs: 5, endMs: 3, durationMs: -2 } },
+      })
+    ).toBe(false);
+  });
+
+  it('diffs snapshots with and without browseReadyMs/timings identically', () => {
+    const legacy = sample();
+    const withTimings = sample({
+      browseReadyMs: 1000,
+      timings: sampleTimings(1),
+      timingsInformational: true,
+    });
+    const withDifferentTimings = sample({
+      browseReadyMs: 9999,
+      timings: sampleTimings(3),
+      timingsInformational: true,
+    });
+    expect(diffAccuracySnapshots(legacy, withTimings)).toEqual([]);
+    expect(diffAccuracySnapshots(withTimings, legacy)).toEqual([]);
+    expect(diffAccuracySnapshots(withTimings, withDifferentTimings)).toEqual([]);
+    const canon = canonicalAccuracySnapshot(withTimings) as Record<string, unknown>;
+    expect('browseReadyMs' in canon).toBe(false);
+    expect('timings' in canon).toBe(false);
+    expect('timingsInformational' in canon).toBe(false);
   });
 });

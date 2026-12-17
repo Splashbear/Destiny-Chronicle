@@ -18,6 +18,12 @@ export interface AccountSummary {
   checkedAt: string;
   /** Newest archive game and newest game seen at Bungie (incremental refresh floor). */
   archiveMaxIid: string;
+  /**
+   * `cfg.compactMaxIid` the archive portion was actually scanned against.
+   * Written only on full build / archive-extension rebuild; never overwritten on incremental refresh.
+   * Optional so older summaries remain readable; summaries missing it rebuild once to record it.
+   */
+  archiveBuiltMaxIidExclusive?: number;
   bungieTopIid: string;
   /** D2 games counted (archive + Bungie fill). */
   games: number;
@@ -40,6 +46,7 @@ export function accountSummaryPath(dir: string, id: string): string { return pat
 export function writeAccountSummary(dir: string, s: AccountSummary): void {
   const p = accountSummaryPath(dir, s.id); fs.mkdirSync(path.dirname(p), { recursive: true });
   const tmp = `${p}.tmp`; fs.writeFileSync(tmp, zlib.gzipSync(JSON.stringify(s))); fs.renameSync(tmp, p);
+  cache.delete(p);
 }
 
 const cache = new Map<string, { mtime: number; s: AccountSummary }>();
