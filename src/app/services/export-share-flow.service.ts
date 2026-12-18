@@ -19,6 +19,7 @@ export interface BreakdownExportGroup {
     clears: number;
     fails: number;
     timeSeconds: number;
+    atLeast?: boolean;
   }>;
 }
 
@@ -28,6 +29,7 @@ export interface BreakdownExportSummaryCard {
   clears: number;
   timeSeconds: number;
   clearRate: number;
+  atLeast?: boolean;
 }
 
 /** Host for export / share clipboard / screenshot (CODE_CLEANUP_SPEC). */
@@ -40,7 +42,7 @@ export interface ExportShareFlowHost {
   getFilteredBreakdownGroups(): BreakdownExportGroup[];
   getBreakdownSummaryCards(): BreakdownExportSummaryCard[];
   getBreakdownGroups(): BreakdownExportGroup[];
-  formatSecondsToHoursMinutes(seconds: number): string;
+  formatSecondsToHoursMinutes(seconds: number, opts?: { atLeast?: boolean }): string;
   getFilteredActivitiesForDate(): unknown;
   getAccountStats(): unknown;
   getActivityBreakdownSnapshot(): {
@@ -99,6 +101,7 @@ export class ExportShareFlowService {
         clears: r.clears,
         fails: r.fails,
         timeSeconds: r.timeSeconds,
+        ...(r.atLeast ? { atLeast: true } : {}),
       })),
     }));
   }
@@ -114,7 +117,7 @@ export class ExportShareFlowService {
       await this.exportService.exportActivityBreakdownToExcel({
         summaryCards: summary,
         groups: this.mapBreakdownGroups(groups),
-        formatTime: (s: number) => host.formatSecondsToHoursMinutes(s),
+        formatTime: (s: number, opts?: { atLeast?: boolean }) => host.formatSecondsToHoursMinutes(s, opts),
       });
     } catch (err) {
       console.error('Failed to export activity breakdown:', err);

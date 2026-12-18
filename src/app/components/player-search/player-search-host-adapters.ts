@@ -911,7 +911,7 @@ export function build_asExportShareFlowHost(c: any) {
     getFilteredBreakdownGroups: () => c.filteredActivityBreakdownGroups,
     getBreakdownSummaryCards: () => c.activityBreakdownSummaryCards,
     getBreakdownGroups: () => c.activityBreakdownGroups,
-    formatSecondsToHoursMinutes: (s: number) => c.formatSecondsToHoursMinutes(s),
+    formatSecondsToHoursMinutes: (s: number, opts?: { atLeast?: boolean }) => c.formatSecondsToHoursMinutes(s, opts),
     getFilteredActivitiesForDate: () => c.filteredActivitiesForDate,
     getAccountStats: () => c.accountStats,
     getActivityBreakdownSnapshot: () => ({

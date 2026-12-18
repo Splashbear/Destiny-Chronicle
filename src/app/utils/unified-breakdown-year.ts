@@ -1,4 +1,5 @@
 import type { ActivityCountRow } from '../services/activity-breakdown.service';
+import { isDurationCappedSeconds } from './activity-duration-seconds';
 import {
   buildTimeStoryByYear,
   groupSharePercent,
@@ -66,6 +67,7 @@ export function aggregateUnifiedCountRows(records: UnifiedBreakdownSource[]): Ac
         clears: clear,
         fails: 1 - clear,
         timeSeconds: row.seconds,
+        ...(isDurationCappedSeconds(row.seconds) ? { atLeast: true } : {}),
         lastPlayed: row.period,
         lastPlayedInstanceId: row.instanceId,
       });
@@ -75,6 +77,7 @@ export function aggregateUnifiedCountRows(records: UnifiedBreakdownSource[]): Ac
     existing.clears += clear;
     existing.fails = Math.max(0, existing.runs - existing.clears);
     existing.timeSeconds += row.seconds;
+    if (isDurationCappedSeconds(row.seconds)) existing.atLeast = true;
     if (row.period && (!existing.lastPlayed || new Date(row.period).getTime() > new Date(existing.lastPlayed).getTime())) {
       existing.lastPlayed = row.period;
       existing.lastPlayedInstanceId = row.instanceId;

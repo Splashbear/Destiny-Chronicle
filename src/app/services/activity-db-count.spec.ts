@@ -42,4 +42,31 @@ describe('ActivityDbService.countActivitiesForMembershipAndGame', () => {
     expect(await db.countActivitiesForMembershipAndGame('4611686018429785995', 'D2')).toBe(1);
     expect(await db.countActivitiesForMembershipAndGame('', 'D1')).toBe(0);
   });
+
+  it('sets totalTimeAtLeast in getAccountSummary when any activity hits the 32,767 s cap', async () => {
+    const row = (instanceId: string, seconds: number): StoredActivity =>
+      ({
+        membershipId: '1',
+        characterId: 'c1',
+        game: 'D2',
+        instanceId,
+        period: '2023-06-19T22:50:33Z',
+        activityDetails: { instanceId, referenceId: 1, mode: 82 },
+        values: { timePlayedSeconds: { basic: { value: seconds } } },
+      }) as unknown as StoredActivity;
+
+    const db = makeStub({
+      '1|D2': [row('1', 32767), row('2', 1200)],
+      '2|D2': [row('3', 32766), row('4', 1200)],
+    });
+    (db as unknown as { manifest: unknown }).manifest = { getActivityType: () => 'dungeon' };
+
+    const capped = await db.getAccountSummary('1', 'D2');
+    expect(capped.totalTime).toBe(33967);
+    expect(capped.totalTimeAtLeast).toBeTrue();
+
+    const uncapped = await db.getAccountSummary('2', 'D2');
+    expect(uncapped.totalTime).toBe(33966);
+    expect(uncapped.totalTimeAtLeast).toBeFalse();
+  });
 });

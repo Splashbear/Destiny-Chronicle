@@ -1,3 +1,4 @@
+import { isDurationCappedSeconds } from './activity-duration-seconds';
 import { type SeasonStartYmd } from './season-starts';
 import { timeStoryEraNameForYmd, timeStoryEraRanges } from './time-story-era-starts';
 
@@ -19,6 +20,8 @@ export interface TimeStoryEraItem {
   hoursLabel: string;
   /** Example: "Forsaken · Last Wish · 140h" */
   label: string;
+  /** True when any included row in this era hit the 32,767 s API duration cap. */
+  atLeast?: boolean;
 }
 
 export const TIME_STORY_UNKNOWN_ACTIVITY = 'Unknown activity';
@@ -74,14 +77,15 @@ export function eraNameForPeriod(
 }
 
 /** Compact hours for the era strip (spec example: "140h"). Under one hour, show minutes. */
-export function formatTimeStoryEraHours(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) return '0h';
+export function formatTimeStoryEraHours(seconds: number, opts?: { atLeast?: boolean }): string {
+  const prefix = opts?.atLeast ? 'at least ' : '';
+  if (!Number.isFinite(seconds) || seconds < 0) return `${prefix}0h`;
   const hours = Math.floor(seconds / 3600);
   if (hours <= 0) {
     const minutes = Math.floor(seconds / 60);
-    return `${minutes}m`;
+    return `${prefix}${minutes}m`;
   }
-  return `${hours}h`;
+  return `${prefix}${hours}h`;
 }
 
 /**
@@ -97,8 +101,13 @@ export function canonicalEraActivityName(name: string | undefined | null): strin
   return base || TIME_STORY_UNKNOWN_ACTIVITY;
 }
 
-export function formatTimeStoryEraLabel(eraName: string, activityName: string, seconds: number): string {
-  return `${eraName} · ${activityName} · ${formatTimeStoryEraHours(seconds)}`;
+export function formatTimeStoryEraLabel(
+  eraName: string,
+  activityName: string,
+  seconds: number,
+  opts?: { atLeast?: boolean }
+): string {
+  return `${eraName} · ${activityName} · ${formatTimeStoryEraHours(seconds, opts)}`;
 }
 
 export function buildTimeStoryEras(
@@ -117,6 +126,8 @@ export function buildTimeStoryEras(
     string,
     { game: 'D1' | 'D2'; eraName: string; activityHash: string; seconds: number; games: number }
   >();
+  // Track whether any included row in the era hit the 32,767 s API cap.
+  const eraAtLeast = new Set<string>();
 
   for (const row of rows) {
     const game = row.game === 'D1' ? 'D1' : row.game === 'D2' ? 'D2' : null;
@@ -127,6 +138,9 @@ export function buildTimeStoryEras(
     if (!eraName) continue;
     const seconds = row.timeSeconds;
     if (!Number.isFinite(seconds) || seconds < 0) continue;
+    if (isDurationCappedSeconds(seconds)) {
+      eraAtLeast.add(`${game}|${eraName}`);
+    }
     const key = `${game}|${eraName}|${hash}`;
     const prev = buckets.get(key);
     if (!prev) {
@@ -149,12 +163,14 @@ export function buildTimeStoryEras(
   const ranges = games.flatMap(game => timeStoryEraRanges(game));
   const items: TimeStoryEraItem[] = [];
   for (const range of ranges) {
-    const winner = winners.get(`${range.game}|${range.name}`);
+    const eraKey = `${range.game}|${range.name}`;
+    const winner = winners.get(eraKey);
     if (!winner) continue;
     const activityName = canonicalEraActivityName(
       resolve?.(winner.game, winner.activityHash) || TIME_STORY_UNKNOWN_ACTIVITY
     );
-    const hoursLabel = formatTimeStoryEraHours(winner.seconds);
+    const atLeast = eraAtLeast.has(eraKey);
+    const hoursLabel = formatTimeStoryEraHours(winner.seconds, { atLeast });
     items.push({
       game: winner.game,
       eraName: winner.eraName,
@@ -164,7 +180,8 @@ export function buildTimeStoryEras(
       seconds: winner.seconds,
       games: winner.games,
       hoursLabel,
-      label: formatTimeStoryEraLabel(winner.eraName, activityName, winner.seconds),
+      label: formatTimeStoryEraLabel(winner.eraName, activityName, winner.seconds, { atLeast }),
+      ...(atLeast ? { atLeast: true } : {}),
     });
   }
 
