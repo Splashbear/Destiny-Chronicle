@@ -21,6 +21,7 @@ import {
   filterStoredActivitiesByCharacterIds,
   sumStoredActivityTime,
 } from '../utils/sum-stored-activity-time';
+import { activityDurationSeconds } from '../utils/activity-duration-seconds';
 import { accountSummaryTimeIssue } from '../utils/account-summary-invariants';
 
 export interface AccountStatsSnapshot {
@@ -45,6 +46,7 @@ export interface AccountStatsSnapshot {
   bungieTotalTime: number;
   totalActivityCount: number;
   totalSeals: number;
+  /** Stored IndexedDB activity counts/durations by type (active chars, deduped, social excluded); sums to totalActivityTime. Empty until loaded. */
   perType: PerTypeStats;
 }
 
@@ -63,7 +65,7 @@ export interface AccountStatsCalculatorHost {
   getAggregatedTitles(): any[] | null | undefined;
   /** Earned titles count — Account Summary matches Titles tab. */
   getUnlockedTitlesCount(): number;
-  getActivityType(referenceId: any, mode: any): string;
+  getActivityType(referenceId: any, mode: any, isD1?: boolean): string;
   getActivityDurationSeconds(act: ActivityHistory): number;
   getClassName(classType: number): string;
   getGuardianFirstsMap(): { [key: string]: ActivityFirstCompletion[] };
@@ -105,12 +107,6 @@ export class AccountStatsCalculatorService {
       await this.refreshGuardianFirsts(host);
       host.detectChanges();
 
-      const { perType } = aggregatePerTypeFromActivities(
-        host.getActivitiesByKey(),
-        (ref, mode) => host.getActivityType(ref, mode),
-        act => host.getActivityDurationSeconds(act)
-      );
-
       const bungieTotalTime = sumPlaytimeSecondsFromCharacters(
         host.getSelectedPlayers(),
         host.getCharactersByKey(),
@@ -122,6 +118,7 @@ export class AccountStatsCalculatorService {
         string,
         { seconds: number; atLeast: boolean; loaded: boolean; incomplete: boolean }
       >();
+      const loadedStoredByKey: { [key: string]: ActivityHistory[] } = {};
       let totalActivities = 0;
       let totalActivityTime = 0;
       let activityTimeAtLeast = false;
@@ -169,8 +166,17 @@ export class AccountStatsCalculatorService {
           anyActivityTimeLoaded = true;
           totalActivityTime += sum.seconds;
           if (sum.atLeast) activityTimeAtLeast = true;
+          loadedStoredByKey[key] = forChars as unknown as ActivityHistory[];
         }
       }
+
+      // Per-type counts/times come strictly from stored, loaded, active-character IDB rows
+      // (never the in-memory UI cache or Bungie profile minutes). Empty until loaded.
+      const { perType } = aggregatePerTypeFromActivities(
+        loadedStoredByKey,
+        (ref, mode, accountKey) => host.getActivityType(ref, mode, accountKey?.startsWith('D1|') === true),
+        act => activityDurationSeconds(act)
+      );
 
       const displayActivityTime = anyActivityTimeLoaded ? totalActivityTime : 0;
 

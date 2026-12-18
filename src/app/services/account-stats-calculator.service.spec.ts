@@ -124,7 +124,7 @@ describe('AccountStatsCalculatorService', () => {
     expect(written[0].totalActivityTimeAtLeast).toBe(false);
     expect(platforms[0].timeInActivitiesLoaded).toBe(true);
     expect(platforms[0].timeInActivitiesSeconds).toBe(60);
-    expect(written[0].perType.raid.count).toBe(1);
+    expect(written[0].perType.raid).toEqual({ count: 2, time: 60 });
     expect(loading[0]).toBe(true);
     expect(loading[loading.length - 1]).toBe(false);
   });
@@ -297,5 +297,62 @@ describe('AccountStatsCalculatorService', () => {
     );
     expect(firstsMap['D2-1-4611']).toBe(existing);
     expect(warn).toHaveBeenCalled();
+  });
+
+  it('computes perType strictly from stored loaded rows (ignoring UI cache and profile minutes) and sums to totalActivityTime', async () => {
+    const written: any[] = [];
+    const activityDb = {
+      hasActivityWritesInFlight: () => false,
+      countActivitiesForMembershipAndGame: async () => 2,
+      getActivitiesForMembershipAndGame: async () => [
+        act({ instanceId: 'r1', characterId: 'char-a', mode: 4, seconds: 1200 }),
+        act({ instanceId: 'r1', characterId: 'char-a', mode: 4, seconds: 1200 }),
+        act({ instanceId: 'c1', characterId: 'char-a', mode: 5, seconds: 450 }),
+        act({ instanceId: 's1', characterId: 'char-a', mode: 40, seconds: 9000 }),
+        act({ instanceId: 'gone', characterId: 'char-deleted', mode: 4, seconds: 7000 }),
+      ],
+      getFirstCompletions: async () => ({ firstCompletions: [] }),
+      getStoryMilestoneFirstCompletionsForMembership: async () => [],
+    } as any;
+    const svc = new AccountStatsCalculatorService(activityDb);
+    await svc.calculateAccountStats(
+      makeHost({
+        // In-memory UI cache has a huge bogus row that must NOT be used for perType
+        getActivitiesByKey: () => ({
+          'D2|1': [act({ instanceId: 'cache', characterId: 'char-a', mode: 4, seconds: 80000 }) as any],
+        }),
+        getActivityType: (_ref, mode) => (mode === 4 ? 'raid' : 'crucible'),
+        setAccountStats: (s) => written.push(s),
+      })
+    );
+    expect(written[0].perType).toEqual({
+      raid: { count: 1, time: 1200 },
+      crucible: { count: 1, time: 450 },
+    });
+    const perTypeTotal = Object.values(written[0].perType).reduce((s: number, v: any) => s + v.time, 0);
+    expect(perTypeTotal).toBe(written[0].totalActivityTime);
+    expect(perTypeTotal).toBe(1650);
+  });
+
+  it('leaves perType empty when stored rows are not loaded yet (no UI cache or profile-minute fallback)', async () => {
+    const written: any[] = [];
+    const activityDb = {
+      hasActivityWritesInFlight: () => false,
+      countActivitiesForMembershipAndGame: async () => 1,
+      getActivitiesForMembershipAndGame: async () => [
+        act({ instanceId: 'a', characterId: 'char-a', mode: 4, seconds: 500 }),
+      ],
+      getFirstCompletions: async () => ({ firstCompletions: [] }),
+      getStoryMilestoneFirstCompletionsForMembership: async () => [],
+    } as any;
+    const svc = new AccountStatsCalculatorService(activityDb);
+    await svc.calculateAccountStats(
+      makeHost({
+        isAccountActivitySyncComplete: () => false,
+        setAccountStats: (s) => written.push(s),
+      })
+    );
+    expect(written[0].totalActivityTimeLoaded).toBe(false);
+    expect(written[0].perType).toEqual({});
   });
 });

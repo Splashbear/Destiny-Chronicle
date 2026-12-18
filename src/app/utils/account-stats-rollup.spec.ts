@@ -6,6 +6,7 @@ import {
 } from './account-stats-rollup';
 import { PlayerSearchDisplay } from '../models/player-search-display.model';
 import { ActivityHistory } from '../models/activity-history.model';
+import { sumStoredActivityTime } from './sum-stored-activity-time';
 
 describe('account-stats-rollup', () => {
   it('aggregates per-type counts and times', () => {
@@ -113,5 +114,37 @@ describe('account-stats-rollup', () => {
       (a) => Number((a as any).values.timePlayedSeconds.basic.value)
     );
     expect(perType['raid']).toEqual({ count: 3, time: 600 + 900 + 1200 });
+  });
+
+  it('excludes social spaces (mode 40 and D1 Tower hash) and matches sumStoredActivityTime total', () => {
+    const act = (instanceId: string, referenceId: string | number, mode: number, secs: number) =>
+      ({
+        activityDetails: { instanceId, referenceId, mode },
+        values: { timePlayedSeconds: { basic: { value: secs } } },
+      }) as unknown as ActivityHistory;
+
+    const d2Rows = [
+      act('1', 100, 4, 1800),
+      act('1', 100, 4, 1800), // duplicate
+      act('2', 200, 40, 9999), // D2 social
+      act('3', 300, 5, 600),
+    ];
+    const d1Rows = [
+      act('4', '2330516073', 0, 4444), // D1 Tower
+      act('5', 400, 3, 900),
+    ];
+
+    const { perType } = aggregatePerTypeFromActivities(
+      { 'D2|2|1': d2Rows, 'D1|2|1': d1Rows },
+      (_ref, mode) => (mode === 4 ? 'raid' : mode === 5 ? 'crucible' : 'strike')
+    );
+
+    const perTypeSum = Object.values(perType).reduce((s, v) => s + v.time, 0);
+    const expectedSum = sumStoredActivityTime(d2Rows).seconds + sumStoredActivityTime(d1Rows).seconds;
+    expect(perType['raid']).toEqual({ count: 1, time: 1800 });
+    expect(perType['crucible']).toEqual({ count: 1, time: 600 });
+    expect(perType['strike']).toEqual({ count: 1, time: 900 });
+    expect(perTypeSum).toBe(expectedSum);
+    expect(perTypeSum).toBe(3300);
   });
 });

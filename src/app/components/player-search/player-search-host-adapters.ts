@@ -417,7 +417,7 @@ export function build_asAccountStatsCalculatorHost(c: any) {
     getActivitiesByKey: () => c.activities,
     getAggregatedTitles: () => c.aggregatedTitles,
     getUnlockedTitlesCount: () => c.unlockedTitlesDisplay.length,
-    getActivityType: (ref, mode) => c.manifest.getActivityType(ref, mode),
+    getActivityType: (ref, mode, isD1) => c.manifest.getActivityType(ref, mode, isD1),
     getActivityDurationSeconds: (act) => c.getActivityDurationSeconds(act),
     getClassName: (ct) => c.getClassName(ct),
     getGuardianFirstsMap: () => c.guardianFirstsMap,
