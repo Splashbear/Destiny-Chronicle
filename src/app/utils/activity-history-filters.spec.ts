@@ -1,4 +1,10 @@
-import { D1_HISTORY_MODES, dedupeByInstanceId, isSocialActivity, SOCIAL_ACTIVITY_MODE } from './activity-history-filters';
+import {
+  D1_HISTORY_MODES,
+  dedupeByInstanceId,
+  isD2ManifestSocialModeZero,
+  isSocialActivity,
+  SOCIAL_ACTIVITY_MODE,
+} from './activity-history-filters';
 
 describe('activity-history-filters', () => {
   it('D1 history pages a single all-modes request', () => {
@@ -22,6 +28,27 @@ describe('activity-history-filters', () => {
     expect(isSocialActivity(2, null, '2330516073')).toBeTrue();
     expect(isSocialActivity(0, null, '1522220810')).toBeTrue();
     expect(isSocialActivity(0, null, '2370413227')).toBeTrue();
+  });
+
+  describe('isD2ManifestSocialModeZero', () => {
+    it('excludes D2 mode 0 when manifest directActivityModeType is 40 (Social)', () => {
+      expect(isD2ManifestSocialModeZero('D2', 0, { directActivityModeType: 40 })).toBeTrue();
+      expect(isD2ManifestSocialModeZero('D2', 0, { directActivityModeType: 40, activityModeTypes: [40] })).toBeTrue();
+    });
+
+    it('keeps D2 mode 0 patrol-tagged hubs (directActivityModeType 6)', () => {
+      expect(isD2ManifestSocialModeZero('D2', 0, { directActivityModeType: 6, activityModeTypes: [6] })).toBeFalse();
+    });
+
+    it('keeps D2 mode 0 with missing or other manifest mode, non-zero modes, and D1 rows', () => {
+      expect(isD2ManifestSocialModeZero('D2', 0, null)).toBeFalse();
+      expect(isD2ManifestSocialModeZero('D2', 0, {})).toBeFalse();
+      expect(isD2ManifestSocialModeZero('D2', 0, { directActivityModeType: 93 })).toBeFalse();
+      expect(isD2ManifestSocialModeZero('D2', 0, { directActivityModeType: 2, activityModeTypes: [40] })).toBeFalse();
+      expect(isD2ManifestSocialModeZero('D2', 6, { directActivityModeType: 40 })).toBeFalse();
+      expect(isD2ManifestSocialModeZero('D2', undefined, { directActivityModeType: 40 })).toBeFalse();
+      expect(isD2ManifestSocialModeZero('D1', 0, { directActivityModeType: 40 })).toBeFalse();
+    });
   });
 
   it('dedupes by instance id across stored and history row shapes', () => {

@@ -35,3 +35,23 @@ describe('DestinyManifestService.whenLoaded', () => {
     expect(warn).toHaveBeenCalled();
   });
 });
+
+describe('DestinyManifestService.getActivityType', () => {
+  it('does not classify mode 40 (Social) as crucible and keeps mode 0 + directActivityModeType 6 as patrol', () => {
+    const http = { get: jasmine.createSpy('get').and.returnValue(new Subject<unknown>()) };
+    const svc = makeService(http);
+    svc.loadFromArchive(
+      {
+        '9990001': { displayProperties: { name: 'Epilogue' }, directActivityModeType: 40, activityModeTypes: [40] },
+        '9990002': { displayProperties: { name: 'Tharsis Outpost' }, directActivityModeType: 6, activityModeTypes: [6] },
+        '9990003': { displayProperties: { name: 'Mystery' }, directActivityModeType: 0, activityModeTypes: [] },
+      },
+      {}
+    );
+
+    expect(svc.getActivityType('9990001', 40, false)).not.toBe('crucible');
+    expect(svc.getActivityType('9990001', 0, false)).not.toBe('crucible');
+    expect(svc.getActivityType('9990002', 0, false)).toBe('patrol');
+    expect(svc.getActivityType('9990003', 0, false)).toBe('other');
+  });
+});

@@ -53,6 +53,22 @@ export function isSocialActivity(
   return Array.isArray(def.activityModeTypes) && def.activityModeTypes.some(m => Number(m) === SOCIAL_ACTIVITY_MODE);
 }
 
+/**
+ * True when a D2 row stored with mode 0 (None) resolves in the Bungie Manifest
+ * to directActivityModeType === 40 (Social). Used on read/filter paths so
+ * IndexedDB rows stay untouched while social/cutscene spaces are excluded.
+ * Patrol-tagged hubs (e.g. directActivityModeType === 6) return false.
+ */
+export function isD2ManifestSocialModeZero(
+  game: string | null | undefined,
+  mode: unknown,
+  def?: ActivityDefLike | null
+): boolean {
+  if (game === 'D1') return false;
+  if (mode == null || mode === '' || Number(mode) !== 0) return false;
+  return def != null && Number(def.directActivityModeType) === SOCIAL_ACTIVITY_MODE;
+}
+
 /** Instance id from a stored row or a Bungie history row. */
 function instanceIdOf(row: any): string {
   const id = row?.instanceId ?? row?.activityDetails?.instanceId ?? row?.instance_id;

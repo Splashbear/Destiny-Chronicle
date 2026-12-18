@@ -404,7 +404,8 @@ export class DestinyManifestService {
         if (mode === 21 || mode === 22 || mode === 30) return 'prison-of-elders';
       } else {
         if ((SRL_ACTIVITY_MODES as readonly number[]).includes(mode)) return 'sparrow-racing-league';
-        const CRUCIBLE_MODES = [5, 10, 12, 15, 19, 24, 25, 28, 37, 38, 39, 40, 41, 42, 43, 44, 48, 49, 50, 51, 52, 53, 65, 66];
+        // Exclude mode 40 (DestinyActivityModeType.Social) — not Crucible.
+        const CRUCIBLE_MODES = [5, 10, 12, 15, 19, 24, 25, 28, 37, 38, 39, 41, 42, 43, 44, 48, 49, 50, 51, 52, 53, 65, 66];
         if (CRUCIBLE_MODES.includes(mode)) return 'crucible';
         if (mode === 4) return 'raid';
         if (mode === 82) return 'dungeon';
@@ -486,7 +487,7 @@ export class DestinyManifestService {
     if (name.includes('raid') || name.includes('leviathan')) return 'raid';
     if (typeHash === 4110605575 || modeTypes.includes(46) || modeTypes.includes(18) || modeTypes.includes(48) || modeTypes.includes(49)) return 'strike';
     if (typeHash === 3789021730 || modeTypes.includes(46)) return 'nightfall';
-    if (typeHash === 1164760493 || modeTypes.some(m => [5, 10, 12, 15, 19, 24, 25, 28, 37, 38, 39, 40, 41, 42, 43, 44, 48, 49, 50, 51, 52, 53, 65, 66].includes(m))) return 'crucible';
+    if (typeHash === 1164760493 || modeTypes.some(m => [5, 10, 12, 15, 19, 24, 25, 28, 37, 38, 39, 41, 42, 43, 44, 48, 49, 50, 51, 52, 53, 65, 66].includes(m))) return 'crucible';
     if (typeHash === 484905723 || modeTypes.includes(63) || modeTypes.includes(75) || modeTypes.includes(45) || modeTypes.includes(47) || modeTypes.includes(67)) return 'gambit';
     if (typeHash === 2889152536 || modeTypes.includes(2)) return 'story';
     if (typeHash === 3497767639 || modeTypes.includes(3) || modeTypes.includes(6)) return 'patrol';
