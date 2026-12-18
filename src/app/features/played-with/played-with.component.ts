@@ -34,6 +34,12 @@ import { pageSections, playedWithDisplayName } from '../../utils/text-tab-rows';
 import { ActivityDbService } from '../../services/activity-db.service';
 import { PGCRModalService } from '../../services/pgcr-modal.service';
 import { environment } from '../../../environments/environment';
+import {
+  buildSharedChronicleCard,
+  computeOverallPartnerRank,
+  type SharedChronicleCard,
+} from '../../utils/shared-chronicle-card';
+import { SharedChronicleCardComponent } from './shared-chronicle-card.component';
 
 /**
  * Stable key for a set of membership ids. The parent binds a getter that returns a new
@@ -86,7 +92,7 @@ export function membershipIdsKey(ids: readonly string[] | null | undefined): str
 @Component({
   selector: 'app-played-with',
   standalone: true,
-  imports: [CommonModule, DestinyLoaderComponent],
+  imports: [CommonModule, DestinyLoaderComponent, SharedChronicleCardComponent],
   templateUrl: './played-with.component.html',
   styleUrls: ['./played-with.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -139,6 +145,9 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
   sortDirection: 'asc' | 'desc' = 'desc';
   /** Membership id to highlight after an Activities fireteam-name tap (in memory only). */
   focusMembershipId: string | null = null;
+  /** Currently open Shared Chronicle modal partner row + derived card view model. */
+  selectedPartner: FireteamPartnerRow | null = null;
+  selectedPartnerCard: SharedChronicleCard | null = null;
 
   private subs = new Subscription();
   private reloadToken = 0;
@@ -159,6 +168,9 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
   ) {}
 
   ngOnChanges(changes: SimpleChanges): void {
+    if (changes['game'] && !changes['game'].firstChange) {
+      this.closeSharedChronicle();
+    }
     let accountsChanged = false;
     if (changes['accounts']) {
       // Parent passes a fresh array each change-detection pass; only reload when the set
@@ -200,16 +212,20 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
       this.selectedId = fromCards;
       this.buildWaitStartedAt = null;
       this.buildTimedOut = false;
+      this.closeSharedChronicle();
       void this.reload();
       return;
     }
 
     if (accountsChanged) {
+      this.closeSharedChronicle();
       void this.reload();
     }
   }
 
   ngOnDestroy(): void {
+    this.selectedPartner = null;
+    this.selectedPartnerCard = null;
     this.clearPoll();
     this.prefetch.cancel();
     this.subs.unsubscribe();
@@ -269,6 +285,43 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
     return playedWithDisplayName(name);
   }
 
+  openSharedChronicle(row: FireteamPartnerRow): void {
+    const allPartners =
+      typeof (this.session as { getPartners?: () => FireteamPartnerRow[] } | null)?.getPartners === 'function'
+        ? this.session!.getPartners()
+        : this.sortedPartners;
+    const rank = computeOverallPartnerRank(allPartners, row.membershipId);
+    const accountLabelsById: Record<string, string> = {};
+    for (const acct of this.accounts || []) {
+      if (acct?.id) accountLabelsById[acct.id] = acct.label;
+    }
+    const playerLabel =
+      (this.accounts || []).find(a => a.id === this.selectedId)?.label ||
+      (this.accounts || [])[0]?.label ||
+      'Guardian';
+    this.selectedPartner = row;
+    this.selectedPartnerCard = buildSharedChronicleCard({
+      playerLabel,
+      partner: row,
+      game: this.game === 'D1' ? 'D1' : 'D2',
+      rank,
+      accountLabelsById,
+    });
+    this.cdr.markForCheck();
+  }
+
+  closeSharedChronicle(): void {
+    if (!this.selectedPartner && !this.selectedPartnerCard) return;
+    this.selectedPartner = null;
+    this.selectedPartnerCard = null;
+    this.cdr.markForCheck();
+  }
+
+  onSharedChronicleOpenGame(which: 'first' | 'last'): void {
+    if (!this.selectedPartner) return;
+    void this.openPartnerGame(this.selectedPartner, which);
+  }
+
   async openPartnerGame(row: FireteamPartnerRow, which: 'first' | 'last'): Promise<void> {
     const period = which === 'first' ? row.firstPlayedTogether : row.lastPlayedTogether;
     if (!period) {
@@ -303,6 +356,7 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
     this.selectedId = id;
     this.buildWaitStartedAt = null;
     this.buildTimedOut = false;
+    this.closeSharedChronicle();
     void this.reload();
   }
 
@@ -311,6 +365,7 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
     this.d1Error = false;
     this.buildWaitStartedAt = null;
     this.buildTimedOut = false;
+    this.closeSharedChronicle();
     void this.reload();
   }
 
@@ -329,6 +384,8 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
     this.clearPoll();
 
     if (!this.selectedId) {
+      this.selectedPartner = null;
+      this.selectedPartnerCard = null;
       this.session = null;
       this.coverage = null;
       this.sortedPartners = [];

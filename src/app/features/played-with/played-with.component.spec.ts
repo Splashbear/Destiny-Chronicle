@@ -467,3 +467,121 @@ describe('PlayedWithComponent D1 date-click isolation', () => {
     comp.ngOnDestroy();
   });
 });
+
+describe('PlayedWithComponent Shared Chronicle card', () => {
+  it('routes First/Last game clicks from the card through openPartnerGame with isD1 preserved and clears on switch/destroy', async () => {
+    const openPgcrLite = jasmine.createSpy('openPgcrLite');
+    const findD2ActivityByMembershipPeriod = jasmine.createSpy('findD2ActivityByMembershipPeriod');
+    const partnerA = {
+      membershipId: '10',
+      displayName: 'TopPartner',
+      activitiesTogether: 30,
+      timeTogetherSeconds: 1000,
+      firstPlayedTogether: '2015-01-10T18:00:00Z',
+      lastPlayedTogether: '2016-02-20T18:00:00Z',
+      firstInstanceId: 'd1-first-1',
+    };
+    const partnerB = {
+      membershipId: '20',
+      displayName: 'SecondPartner',
+      activitiesTogether: 12,
+      timeTogetherSeconds: 9000,
+      firstPlayedTogether: '2015-05-01T18:00:00Z',
+      lastPlayedTogether: '2016-06-01T18:00:00Z',
+      firstInstanceId: 'd1-first-2',
+      lastInstanceId: 'd1-last-2',
+    };
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      imports: [PlayedWithComponent],
+      providers: [
+        { provide: TextViewService, useValue: { enabled: () => false } },
+        { provide: ActivityDbService, useValue: { findD2ActivityByMembershipPeriod } },
+        { provide: PGCRModalService, useValue: { openPgcrLite } },
+        {
+          provide: FireteamStatsService,
+          useValue: {
+            createSession: jasmine.createSpy('createSession').and.resolveTo({
+              fromApi: true,
+              pendingBuild: false,
+              coverage: { pgcrCached: 100, totalActivities: 100, percent: 100 },
+              getPartners: () => [partnerA, partnerB],
+              // Intentionally return reversed order (e.g. sorted by time) to verify overall rank is preserved
+              sortPartners: () => [partnerB, partnerA],
+            }),
+            peekPartnerFocus: () => null,
+            consumePartnerFocus: () => null,
+            getPartnersEpoch: () => 1,
+          },
+        },
+        { provide: PlayedWithPrefetchService, useValue: { cancel: () => {}, progress$: { subscribe: () => ({ unsubscribe() {} }) } } },
+        { provide: SiteAnalyticsService, useValue: { trackFeatureView: () => {} } },
+        { provide: UiI18nService, useValue: { t: (k: string) => k } },
+      ],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(PlayedWithComponent);
+    const c = fixture.componentInstance;
+    c.game = 'D1';
+    c.accounts = [
+      { id: 'd1-xbox', label: 'Guardian (Xbox)' },
+      { id: 'd1-psn', label: 'Guardian (PSN)' },
+    ];
+    fixture.detectChanges();
+    c.ngOnChanges({ accounts: new SimpleChange(undefined, c.accounts, true) });
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    // Open card for partnerA (2nd in time-sorted list, #1 overall by activitiesTogether)
+    c.openSharedChronicle(partnerA as any);
+    fixture.detectChanges();
+    expect(c.selectedPartnerCard?.game).toBe('D1');
+    expect(c.selectedPartnerCard?.rankLabel).toBe('#1 partner');
+
+    const el = fixture.nativeElement as HTMLElement;
+    const firstBtn = el.querySelector('button[data-shared-game="first"]') as HTMLButtonElement | null;
+    const lastBtn = el.querySelector('button[data-shared-game="last"]') as HTMLButtonElement | null;
+    expect(firstBtn).not.toBeNull();
+    expect(lastBtn).not.toBeNull();
+
+    firstBtn!.click();
+    await Promise.resolve();
+    expect(openPgcrLite).toHaveBeenCalledWith(
+      jasmine.objectContaining({ instanceId: 'd1-first-1', isD1: true })
+    );
+    expect(findD2ActivityByMembershipPeriod).not.toHaveBeenCalled();
+
+    // Missing lastInstanceId on D1 must never invoke D2 period lookup
+    openPgcrLite.calls.reset();
+    lastBtn!.click();
+    await Promise.resolve();
+    expect(findD2ActivityByMembershipPeriod).not.toHaveBeenCalled();
+    expect(openPgcrLite).not.toHaveBeenCalled();
+
+    // Clears on game switch
+    c.ngOnChanges({ game: new SimpleChange('D1', 'D2', false) });
+    expect(c.selectedPartner).toBeNull();
+    expect(c.selectedPartnerCard).toBeNull();
+
+    // Re-open on D2 and verify isD1: false
+    c.game = 'D2';
+    c.openSharedChronicle(partnerB as any);
+    fixture.detectChanges();
+    (el.querySelector('button[data-shared-game="last"]') as HTMLButtonElement).click();
+    await Promise.resolve();
+    expect(openPgcrLite).toHaveBeenCalledWith(
+      jasmine.objectContaining({ instanceId: 'd1-last-2', isD1: false })
+    );
+
+    // Clears on account switch
+    c.selectAccount('d1-psn');
+    expect(c.selectedPartnerCard).toBeNull();
+
+    // Clears on destroy
+    c.openSharedChronicle(partnerB as any);
+    expect(c.selectedPartnerCard).not.toBeNull();
+    c.ngOnDestroy();
+    expect(c.selectedPartnerCard).toBeNull();
+  });
+});

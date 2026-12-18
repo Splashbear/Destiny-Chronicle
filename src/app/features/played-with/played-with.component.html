@@ -94,7 +94,12 @@
         <span>{{ uiI18n.t('playedWith.lastPlayed') }}</span>
       </div>
       <div *ngFor="let row of page.sections[0]?.rows || []" class="text-prow">
-        <span class="text-day-name">{{ partnerName(row.displayName) }}</span>
+        <button
+          type="button"
+          class="text-day-name text-left hover:underline focus-visible:underline min-h-[44px] inline-flex items-center bg-transparent border-0 p-0 cursor-pointer"
+          (click)="openSharedChronicle(row)">
+          {{ partnerName(row.displayName) }}
+        </button>
         <span>{{ row.activitiesTogether }}</span>
         <button type="button" class="text-day-link" (click)="openPartnerGame(row, 'first')">{{ formatDate(row.firstPlayedTogether) }}</button>
         <button type="button" class="text-day-link" (click)="openPartnerGame(row, 'last')">{{ formatDate(row.lastPlayedTogether) }}</button>
@@ -141,7 +146,14 @@
           class="border-b border-[rgba(255,220,160,0.08)] hover:bg-[rgba(228,192,74,0.06)]"
           [class.played-with-row--focus]="isFocusedPartner(row)">
           <td class="py-2.5 px-4 text-slate-500">{{ i + 1 }}</td>
-          <td class="py-2.5 px-4 text-white font-medium">{{ row.displayName }}</td>
+          <td class="py-1.5 px-4">
+            <button
+              type="button"
+              class="text-left text-white font-medium hover:text-[var(--destiny-gold)] hover:underline focus-visible:underline transition-colors min-h-[44px] inline-flex items-center"
+              (click)="openSharedChronicle(row)">
+              {{ row.displayName }}
+            </button>
+          </td>
           <td class="py-2.5 px-4 text-right font-mono played-with-accent">{{ row.activitiesTogether }}</td>
           <td class="py-2.5 px-4 text-right font-mono text-slate-300">{{ formatDuration(row.timeTogetherSeconds) }}</td>
           <td class="py-2.5 px-4 text-right hidden sm:table-cell">
@@ -161,7 +173,12 @@
              class="played-with-partner-card"
              [class.played-with-row--focus]="isFocusedPartner(row)">
       <div class="played-with-partner-card__head">
-        <span class="played-with-partner-card__name">{{ row.displayName }}</span>
+        <button
+          type="button"
+          class="played-with-partner-card__name text-left hover:underline focus-visible:underline min-h-[44px] inline-flex items-center bg-transparent border-0 p-0 cursor-pointer"
+          (click)="openSharedChronicle(row)">
+          {{ row.displayName }}
+        </button>
         <span class="played-with-partner-card__rank">#{{ i + 1 }}</span>
       </div>
       <dl class="played-with-card-stats">
@@ -192,4 +209,9 @@
       </dl>
     </article>
   </div>
+
+  <app-shared-chronicle-card
+    [card]="selectedPartnerCard"
+    (close)="closeSharedChronicle()"
+    (openGame)="onSharedChronicleOpenGame($event)"></app-shared-chronicle-card>
 </div>
