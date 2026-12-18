@@ -578,7 +578,11 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
         }
         counts[typeName] = (counts[typeName] || 0) + 1;
       }
-      typeCountsByAccount[acct.key] = counts;
+      const sortedCounts: Record<string, number> = {};
+      for (const k of Object.keys(counts).sort()) {
+        sortedCounts[k] = counts[k];
+      }
+      typeCountsByAccount[acct.key] = sortedCounts;
     } catch {
       typeCountsByAccount[acct.key] = {};
     } finally {
@@ -743,11 +747,15 @@ export function getAccuracySnapshot(
     });
   }
 
-  const perTypeCounts: Record<string, number> = {};
+  const rawPerTypeCounts: Record<string, number> = {};
   for (const a of accounts) {
     for (const [t, n] of Object.entries(a.activityTypeCounts || {})) {
-      perTypeCounts[t] = (perTypeCounts[t] || 0) + (Number(n) || 0);
+      rawPerTypeCounts[t] = (rawPerTypeCounts[t] || 0) + (Number(n) || 0);
     }
+  }
+  const perTypeCounts: Record<string, number> = {};
+  for (const k of Object.keys(rawPerTypeCounts).sort()) {
+    perTypeCounts[k] = rawPerTypeCounts[k];
   }
 
   const tabsNonEmpty =
