@@ -16,6 +16,7 @@ import { timeStoryGroupFromSection, type TimeStoryGroupId } from '../utils/time-
 import type { UnifiedBreakdownSource } from '../utils/unified-breakdown-year';
 import { timeStorySourceSeconds, type TimeStorySourceRow } from '../utils/time-story-source';
 import { GAMBIT_MODES } from '../utils/gambit-modes';
+import { isD2ManifestSocialModeZero } from '../utils/activity-history-filters';
 
 /** One membership + game scope for Breakdown (avoids D1/D2 bleed on shared mids). */
 export interface BreakdownMembershipScope {
@@ -622,6 +623,12 @@ export class ActivityBreakdownService {
       referenceId?: string | number;
       activityTypeHash?: string | number;
     };
+    if (
+      game === 'D2' &&
+      isD2ManifestSocialModeZero(game, details?.mode, this.manifest?.getActivityDefinitionRaw?.(refId))
+    ) {
+      return null;
+    }
     const rawMode = srlGroupingMode(a, game) ?? details?.mode ?? 0;
     const classified = classifyPvp({
       game,

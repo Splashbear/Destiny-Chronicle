@@ -26,6 +26,7 @@ import { MembershipRowCache } from '../utils/membership-row-cache';
 import { fireteamNamesFromPgcr } from '../utils/firsts-fireteam';
 import { activityDurationSeconds } from '../utils/activity-duration-seconds';
 import { sumStoredActivityTime } from '../utils/sum-stored-activity-time';
+import { isD2ManifestSocialModeZero } from '../utils/activity-history-filters';
 import { activityMatchesMembershipGame } from '../utils/membership-game-idb';
 import { canonicalAccountKey } from '../utils/account-key';
 import { flawlessFromPgcr, soloFromPgcr } from '../utils/solo-from-pgcr';
@@ -665,6 +666,32 @@ export class ActivityDbService extends Dexie {
    * One membership+game read (D1/D2 never mix — shared PSN/Xbox membership IDs).
    * Shared by character, firsts, and Played With paths. Drops empty-period duplicates.
    */
+  /**
+   * Read-side filter: exclude D2 rows stored with mode 0 whose manifest
+   * definition has directActivityModeType === 40 (Social). Never mutates IDB
+   * or the cached raw accountRows (so a pre-manifest read cannot freeze stale rows).
+   */
+  private isExcludedSocialRow(row: StoredActivity, game: 'D1' | 'D2'): boolean {
+    if (game === 'D1') return false;
+    const refId = row.activityDetails?.referenceId;
+    if (refId == null || refId === '') return false;
+    const def = this.manifest?.getActivityDefinitionRaw?.(refId);
+    return isD2ManifestSocialModeZero(game, row.activityDetails?.mode, def);
+  }
+
+  private filterReadAccountRows(rows: StoredActivity[], game: 'D1' | 'D2'): StoredActivity[] {
+    if (game === 'D1' || rows.length === 0) return rows;
+    let out: StoredActivity[] | null = null;
+    for (let i = 0; i < rows.length; i++) {
+      if (this.isExcludedSocialRow(rows[i], game)) {
+        if (!out) out = rows.slice(0, i);
+      } else if (out) {
+        out.push(rows[i]);
+      }
+    }
+    return out ?? rows;
+  }
+
   private async readAccountRows(
     membershipId: string,
     game: 'D1' | 'D2'
@@ -677,16 +704,16 @@ export class ActivityDbService extends Dexie {
     // a concurrent loadAccountRows was overwriting rememberAccountRows with partial IDB.
     await this.whenActivityWritesIdle(membershipId, game);
     if (this.accountRows.has(key)) {
-      return this.accountRows.get(key) || [];
+      return this.filterReadAccountRows(this.accountRows.get(key) || [], game);
     }
     const pending = this.accountReadLocks.get(key);
     if (pending) {
-      return pending;
+      return this.filterReadAccountRows(await pending, game);
     }
     const loading = this.loadAccountRows(membershipId, game);
     this.accountReadLocks.set(key, loading);
     try {
-      return await loading;
+      return this.filterReadAccountRows(await loading, game);
     } finally {
       this.accountReadLocks.delete(key);
     }
@@ -1054,17 +1081,22 @@ export class ActivityDbService extends Dexie {
   ): Promise<Array<{ instanceId: string; period: string; game?: 'D1' | 'D2' }>> {
     await this.initPromise;
     const key = this.accountGameKey(membershipId, game);
+    const manifestReady = game === 'D1' || Boolean(this.manifest?.isLoadedSync);
     if (this.accountRows.has(key)) {
-      const cached = this.identitiesFrom(this.accountRows.get(key) || []);
-      this.activityIdentityCache.set(key, cached);
+      const cached = this.identitiesFrom(this.filterReadAccountRows(this.accountRows.get(key) || [], game));
+      if (manifestReady) {
+        this.activityIdentityCache.set(key, cached);
+      }
       return cached;
     }
-    if (this.activityIdentityCache.has(key)) {
+    if (manifestReady && this.activityIdentityCache.has(key)) {
       return this.activityIdentityCache.get(key) || [];
     }
     const rows = await this.readAccountRows(membershipId, game);
     const slim = this.identitiesFrom(rows);
-    this.activityIdentityCache.set(key, slim);
+    if (manifestReady) {
+      this.activityIdentityCache.set(key, slim);
+    }
     return slim;
   }
 
@@ -3259,7 +3291,7 @@ export class ActivityDbService extends Dexie {
     return this.activities
       .where('membershipId')
       .equals(membershipId)
-      .and(a => this.rowMatchesGame(a, game))
+      .and(a => this.rowMatchesGame(a, game) && !this.isExcludedSocialRow(a, game))
       .count();
   }
 
