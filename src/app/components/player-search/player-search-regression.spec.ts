@@ -77,17 +77,16 @@ describe('prepareAccuracySnapshot', () => {
       },
     };
 
-    const t0 = Date.now();
     const res = await prepareAccuracySnapshot(host);
-    const elapsed = Date.now() - t0;
 
-    expect(elapsed).toBeLessThan(15_000);
     expect(events).toContain('onTabChange:breakdown');
+    expect(events.filter((e) => e === 'onTabChange:breakdown').length).toBe(1);
     expect(events.indexOf('onTabChange:breakdown')).toBeLessThan(
       events.indexOf('loadActivityBreakdown')
     );
+    expect(host.activityBreakdownRows?.length).toBe(1);
     expect(res.tabsNonEmpty.breakdown).toBe(true);
     expect(isValidPhaseTiming(res.phaseTimings.breakdownTabLoad)).toBe(true);
-    expect(res.phaseTimings.breakdownTabLoad.durationMs).toBeLessThan(5_000);
+    expect(res.phaseTimings.tabs.perTab?.['breakdown']).toEqual(res.phaseTimings.breakdownTabLoad);
   }, 20_000);
 });

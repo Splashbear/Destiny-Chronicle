@@ -40,16 +40,40 @@ test.describe('Splashbear PlayStation (Destiny 2) load', () => {
     // Load Selected
     await page.getByRole('button', { name: /Load Selected/i }).click();
 
-    let completed = false;
-    try {
-      await page.getByText(/All Profiles Loaded|profile loaded successfully/i).waitFor({ state: 'visible', timeout: LOAD_TIMEOUT_MS });
-      completed = true;
-    } catch {
-      // UI success text may be brief; we'll use [Load] Complete in logs as fallback
-    }
-    if (!completed && loadLogs.length > 0) {
-      await new Promise(r => setTimeout(r, 2000));
-      completed = loadLogs.some(line => line.includes('[Load] Complete'));
+    // Do not wait on the old "All Profiles Loaded" / "profile loaded successfully" DOM text:
+    // "All Profiles Loaded" was removed in 19d1489, and showSuccessMessage() calls
+    // window.alert() (returning early under navigator.webdriver) without writing to the DOM.
+    // Decide readiness from the existing [Load] Complete log line or __dcRegression.ready().
+    let completed = loadLogs.some((line) => line.includes('[Load] Complete'));
+    if (!completed) {
+      let onConsole: ((msg: { text: () => string }) => void) | undefined;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const logComplete = new Promise<boolean>((resolve) => {
+          onConsole = (msg) => {
+            if (msg.text().includes('[Load] Complete')) resolve(true);
+          };
+          page.on('console', onConsole);
+        });
+        const probeReady = page
+          .waitForFunction(
+            () => !!(window as unknown as { __dcRegression?: { ready?: () => boolean } }).__dcRegression?.ready?.(),
+            { timeout: LOAD_TIMEOUT_MS }
+          )
+          .then(() => true)
+          .catch(() => false);
+        const timedOut = new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(false), LOAD_TIMEOUT_MS);
+        });
+        completed = await Promise.race([
+          logComplete,
+          probeReady.then((ok) => (ok ? true : timedOut)),
+          timedOut,
+        ]);
+      } finally {
+        if (onConsole) page.off('console', onConsole);
+        if (timer) clearTimeout(timer);
+      }
     }
 
     console.log('\n--- [Load] console messages (in order) ---');
