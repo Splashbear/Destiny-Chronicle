@@ -237,8 +237,8 @@ describe('story over time', () => {
     expect(line).not.toBeNull();
     expect(line!.text).toMatch(/You've run a raid in \d+ of \d+ weeks of Destiny 2\./);
     expect(line!.text).toContain('In raids, KaiserHughes is the Guardian you\'ve raided with most');
-    expect(line!.text).toMatch(/with \d+ raid games together/);
-    expect(line!.text).toContain('Across all activities, TheYevinn leads.');
+    expect(line!.text).toMatch(/with \d+ raid attempts together/);
+    expect(line!.text).toContain('Across all activities, TheYevinn leads with 1200 activities together.');
     expect(line!.text).toContain(
       'In the accounts loaded here, the first time you played with KaiserHughes was Leviathan (Normal) on October 18, 2017.'
     );
@@ -310,12 +310,12 @@ describe('story over time', () => {
     });
     expect(line).not.toBeNull();
     expect(line!.text).toContain(
-      "In raids, KaiserHughes is the Guardian you've raided with most, with 860 raid games together"
+      "In raids, KaiserHughes is the Guardian you've raided with most, with 860 raid attempts together"
     );
     expect(line!.text).toContain(
-      'and BigCush75, TheYevinn and Aramis L are close behind'
+      'and BigCush75 (820), TheYevinn (709) and Aramis L (648) are close behind'
     );
-    expect(line!.text).toContain('Across all activities, TheYevinn leads.');
+    expect(line!.text).toContain('Across all activities, TheYevinn leads with 1200 activities together.');
     expect(line!.text).toContain(
       'In the accounts loaded here, the first time you played with KaiserHughes was Leviathan (Normal) on October 18, 2017.'
     );
