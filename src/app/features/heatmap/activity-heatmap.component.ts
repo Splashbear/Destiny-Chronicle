@@ -22,7 +22,9 @@ import {
   uniquePlatforms,
   uniqueYears,
   heatmapYearRange,
-  weekMonthLabels
+  weekMonthLabels,
+  buildMondayStartWeeks,
+  HEATMAP_WEEKDAY_LABELS
 } from '../../utils/heatmap-filters';
 import { TextViewService } from '../../services/text-view.service';
 import { noteIdbRead } from '../../utils/idb-read-log';
@@ -133,6 +135,10 @@ interface NamedRange {
               <p>{{ formatDaysHours(season.totalTime, season.daysPlayed) }}</p>
             </div>
             <div class="calendar-grid">
+              <div class="week-row weekday-row" aria-hidden="true">
+                <span class="month-label"></span>
+                <span *ngFor="let wd of weekdayLabels" class="weekday-label" [title]="wd.label">{{ wd.short }}</span>
+              </div>
               <div *ngFor="let week of season.weeks" class="week-row" [class.month-start]="!!week.monthLabel">
                 <span class="month-label">{{ week.monthLabel || '' }}</span>
                 <button *ngFor="let cell of week.cells"
@@ -244,6 +250,18 @@ interface NamedRange {
       color: #94a3b8;
       margin: 2px 0 6px;
     }
+    .weekday-row {
+      margin-bottom: 2px;
+      pointer-events: none;
+      user-select: none;
+    }
+    .weekday-label {
+      font-size: 9px;
+      line-height: 11px;
+      text-align: center;
+      color: #94a3b8;
+      font-weight: 500;
+    }
     .week-row {
       display: grid;
       grid-template-columns: 22px repeat(7, 16px);
@@ -343,6 +361,7 @@ interface NamedRange {
       margin-bottom: 2px;
     }
     .activity-heatmap--touch .month-label { font-size: 10px; }
+    .activity-heatmap--touch .weekday-label { font-size: 10px; line-height: 14px; }
     .activity-heatmap--touch .day-cell {
       width: 26px;
       height: 26px;
@@ -386,6 +405,7 @@ interface NamedRange {
 })
 export class ActivityHeatmapComponent implements OnInit, OnChanges, OnDestroy {
   readonly text = inject(TextViewService);
+  readonly weekdayLabels = HEATMAP_WEEKDAY_LABELS;
   private activityByDay = new Map<string, { count: number; seconds: number }>();
 
   @Input() membershipIds: string[] = [];
@@ -1008,46 +1028,35 @@ export class ActivityHeatmapComponent implements OnInit, OnChanges, OnDestroy {
       }
     }
 
-    const weeks: DayCell[][] = [];
-    let currentWeek: DayCell[] = [];
     let totalTime = 0;
     let totalActivities = 0;
     let daysPlayed = 0;
 
-    for (let i = 0; i < start.getDay(); i++) {
-      currentWeek.push(this.padCell());
-    }
-
-    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-      const key = this.dayKey(d);
-      const data = activityMap.get(key);
-      const seconds = data?.seconds || 0;
-      const count = data?.count || 0;
-      if (count > 0) {
-        daysPlayed += 1;
-      }
-      currentWeek.push({
-        day: d.getDate(),
-        date: new Date(d),
-        intensity: maxSeconds > 0 ? seconds / maxSeconds : 0,
-        activities: count,
-        totalSeconds: seconds,
-        isEmpty: count === 0,
-        marker: markersByDay.get(key)
-      });
-      totalTime += seconds;
-      totalActivities += count;
-      if (currentWeek.length === 7) {
-        weeks.push(currentWeek);
-        currentWeek = [];
-      }
-    }
-    if (currentWeek.length > 0) {
-      while (currentWeek.length < 7) {
-        currentWeek.push(this.padCell());
-      }
-      weeks.push(currentWeek);
-    }
+    const weeks: DayCell[][] = buildMondayStartWeeks(
+      start,
+      end,
+      (d: Date): DayCell => {
+        const key = this.dayKey(d);
+        const data = activityMap.get(key);
+        const seconds = data?.seconds || 0;
+        const count = data?.count || 0;
+        if (count > 0) {
+          daysPlayed += 1;
+        }
+        totalTime += seconds;
+        totalActivities += count;
+        return {
+          day: d.getDate(),
+          date: d,
+          intensity: maxSeconds > 0 ? seconds / maxSeconds : 0,
+          activities: count,
+          totalSeconds: seconds,
+          isEmpty: count === 0,
+          marker: markersByDay.get(key)
+        };
+      },
+      () => this.padCell()
+    );
 
     const monthLabels = weekMonthLabels(weeks);
     const labeledWeeks: HeatmapWeek[] = weeks.map((cells, index) => ({
