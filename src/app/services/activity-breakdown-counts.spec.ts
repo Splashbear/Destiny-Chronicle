@@ -82,4 +82,55 @@ describe('ActivityBreakdownService.getActivityCounts', () => {
     expect(rows[0].timeSeconds).toBe(34567);
     expect(rows[0].atLeast).toBeTrue();
   });
+
+  it('rebuckets Locus of Wailing Grief into Dungeon under Warlord\'s Ruin instead of excluding or Patrol', async () => {
+    const encounter: StoredActivity = {
+      membershipId: 'ps',
+      characterId: 'c1',
+      game: 'D2',
+      period: '2024-01-15T12:00:00Z',
+      activityDetails: { instanceId: 'enc-1', referenceId: '555001', mode: 6 },
+      values: {
+        timePlayedSeconds: { basic: { value: 900 } },
+        completed: { basic: { value: 1 } },
+      },
+    } as StoredActivity;
+    const db = {
+      getAllActivitiesForMembershipOptimized: async (_mid: string, game: 'D1' | 'D2') =>
+        game === 'D2' ? [encounter] : [],
+      getActivitiesForMembershipAndGame: async (_mid: string, game: 'D1' | 'D2') =>
+        game === 'D2' ? [encounter] : [],
+    };
+    const manifest = {
+      getActivityName: () => 'Locus of Wailing Grief',
+      getActivityFamilyName: () => 'Locus of Wailing Grief',
+    };
+    const breakdown = new ActivityBreakdownService(db as any, manifest as any, {
+      getBatch: async () => new Map(),
+    } as any);
+
+    const rows = await breakdown.getActivityCounts(['ps'], { ps: 'D2:player#1' });
+    expect(rows.length).toBe(1);
+    expect(rows[0].baseName).toBe("Warlord's Ruin");
+    expect(rows[0].variantName).toBe('Locus of Wailing Grief');
+    expect(rows[0].mode).toBe(82);
+
+    const groups = breakdown.groupRowsByType(rows);
+    expect(groups.length).toBe(1);
+    expect(groups[0].label.toLowerCase()).toContain('dungeon');
+
+    const lean = breakdown.describeLeanRow({
+      membershipId: 'ps',
+      game: 'D2',
+      instanceId: 'enc-1',
+      period: '2024-01-15T12:00:00Z',
+      activityHash: '555001',
+      mode: 6,
+      durationSeconds: 900,
+      completed: 1,
+    });
+    expect(lean?.baseName).toBe("Warlord's Ruin");
+    expect(lean?.variantName).toBe('Locus of Wailing Grief');
+    expect(lean?.mode).toBe(82);
+  });
 });
