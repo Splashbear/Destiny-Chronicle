@@ -357,6 +357,7 @@
   </ng-container>
 </ng-template>
 
+<app-guardian-anniversary-card *ngIf="anniversaryCard() as card" [card]="card"></app-guardian-anniversary-card>
 <!-- Game Tabs (D1 / D2) -->
 <div class="flex flex-wrap gap-2 mb-4">
   <button *ngFor="let g of ps.guardianGames"
