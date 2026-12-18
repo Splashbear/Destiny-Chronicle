@@ -3,8 +3,9 @@ import { PlatformStats } from '../models/platform-stats.model';
 import { PlayerSearchDisplay } from '../models/player-search-display.model';
 import { ActivityHistory } from '../models/activity-history.model';
 import { canonicalAccountKey } from './account-key';
-import { isDurationCappedSeconds } from './activity-duration-seconds';
+import { activityDurationSeconds, isDurationCappedSeconds } from './activity-duration-seconds';
 import { dedupeByInstanceId } from './activity-history-filters';
+import { isStoredSocialActivity } from './sum-stored-activity-time';
 
 const ALLOWED_PER_TYPES = [
   'raid',
@@ -25,18 +26,23 @@ export interface PerTypeAggregateResult {
   capped: boolean;
 }
 
-/** Bucket in-memory activities into per-type count/time for Account Summary. */
+/**
+ * Bucket stored activities into per-type count/time for Account Summary.
+ * Deduplicates by instanceId per account key and excludes social spaces so
+ * `sum(perType[t].time)` matches `sumStoredActivityTime` / "Time in activities".
+ */
 export function aggregatePerTypeFromActivities(
   activitiesByKey: { [key: string]: ActivityHistory[] | undefined },
-  getActivityType: (referenceId: any, mode: any) => string,
-  getDurationSeconds: (act: ActivityHistory) => number
+  getActivityType: (referenceId: any, mode: any, accountKey?: string) => string,
+  getDurationSeconds: (act: ActivityHistory) => number = activityDurationSeconds
 ): PerTypeAggregateResult {
   const perType: PerTypeStats = {};
   let capped = false;
   for (const key of Object.keys(activitiesByKey)) {
     const list = dedupeByInstanceId(activitiesByKey[key] || []);
     for (const act of list) {
-      const typeName = getActivityType(act.activityDetails?.referenceId, act.activityDetails?.mode);
+      if (isStoredSocialActivity(act)) continue;
+      const typeName = getActivityType(act.activityDetails?.referenceId, act.activityDetails?.mode, key);
       const safeType = (ALLOWED_PER_TYPES as readonly string[]).includes(typeName)
         ? typeName
         : 'other';
