@@ -13,9 +13,12 @@ import { pgcrLiteToBungieShape } from '../../utils/pgcr-lite-to-bungie-shape';
 import { createConcurrencyLimiter } from '../../utils/concurrency-limit';
 import {
   ARCHIVE_PGCR_COOLDOWN_MS,
+  ARCHIVE_PGCR_MAX_PARALLEL,
+  ARCHIVE_PGCR_MAX_RETRIES,
   ArchivePgcrProbe,
   BUNGIE_PGCR_COOLDOWN_MS,
   BUNGIE_PGCR_MAX_PARALLEL,
+  computeArchiveThrottleDelayMs,
   httpStatusOf,
   isArchiveThrottleStatus,
   isBungieThrottleError,
@@ -96,7 +99,12 @@ export class BungieApiService {
 
   /** Shared across Tyra / fireteam / prefetch / firsts so parallel callers cannot stack storms. */
   private readonly bungiePgcrLimiter = createConcurrencyLimiter(BUNGIE_PGCR_MAX_PARALLEL);
+  /** Shared across all archive PGCR calls to stay under api-server PGCR_MAX_INFLIGHT. */
+  private readonly archivePgcrLimiter = createConcurrencyLimiter(ARCHIVE_PGCR_MAX_PARALLEL);
+  private readonly archivePgcrInflight = new Map<string, Promise<ArchivePgcrProbe>>();
   private archivePgcrCooldownUntil = 0;
+  /** Once a retry wave exhausts attempts on 429/503, fail fast for the cooldown window instead of sleeping per character. */
+  private archivePgcrWaveThrottledUntil = 0;
   private bungiePgcrCooldownUntil = 0;
 
   constructor(
@@ -597,7 +605,7 @@ export class BungieApiService {
     if (opts?.source === 'live') {
       return this.fetchD2PgcrFromBungie(activityId, opts?.isStale);
     }
-    return from(this.getPgcrPreferArchive(activityId, 'D2')).pipe(
+    return from(this.getPgcrPreferArchive(activityId, 'D2', opts?.isStale)).pipe(
       switchMap(probe => {
         if (probe.kind === 'hit') {
           return of(probe.body);
@@ -613,31 +621,85 @@ export class BungieApiService {
     );
   }
 
+  private async waitForArchiveCooldown(isStale?: () => boolean): Promise<boolean> {
+    const wait = this.archivePgcrCooldownUntil - Date.now();
+    if (wait <= 0) return !isStale?.();
+    await new Promise<void>(r => setTimeout(r, wait));
+    return !isStale?.();
+  }
+
   private async getPgcrPreferArchive(
     activityId: string,
-    game: 'D1' | 'D2'
+    game: 'D1' | 'D2',
+    isStale?: () => boolean
   ): Promise<ArchivePgcrProbe> {
     if (!this.pgcrApi.enabled) {
       return { kind: 'miss' };
     }
-    if (Date.now() < this.archivePgcrCooldownUntil) {
-      return { kind: 'cooldown' };
+    const inflightKey = `${game}|${activityId}`;
+    const existing = this.archivePgcrInflight.get(inflightKey);
+    if (existing) {
+      return existing;
     }
-    try {
-      const lite = await this.pgcrApi.fetchPgcr(activityId, game, {
-        archiveOnly: true,
-        timeoutMs: 2500,
-      });
-      const body = pgcrLiteToBungieShape(lite as any);
-      return body ? { kind: 'hit', body } : { kind: 'miss' };
-    } catch (err) {
-      const status = httpStatusOf(err);
-      if (isArchiveThrottleStatus(status)) {
-        this.archivePgcrCooldownUntil = Date.now() + ARCHIVE_PGCR_COOLDOWN_MS;
+
+    const probePromise = (async (): Promise<ArchivePgcrProbe> => {
+      if (Date.now() < this.archivePgcrWaveThrottledUntil) {
         return { kind: 'cooldown' };
       }
-      console.warn(`[PGCR] archive miss/error for ${game} ${activityId}; falling back to Bungie`, err);
-      return { kind: 'miss' };
+      for (let attempt = 0; attempt <= ARCHIVE_PGCR_MAX_RETRIES; attempt++) {
+        if (isStale?.() || Date.now() < this.archivePgcrWaveThrottledUntil) {
+          return { kind: 'cooldown' };
+        }
+        const ok = await this.waitForArchiveCooldown(isStale);
+        if (!ok || Date.now() < this.archivePgcrWaveThrottledUntil) {
+          return { kind: 'cooldown' };
+        }
+        try {
+          const lite = await this.archivePgcrLimiter.run(async () => {
+            if (isStale?.()) {
+              throw Object.assign(new Error('PGCR fetch cancelled (stale)'), { status: 0 });
+            }
+            return this.pgcrApi.fetchPgcr(activityId, game, {
+              archiveOnly: true,
+              timeoutMs: 2500,
+            });
+          });
+          this.archivePgcrWaveThrottledUntil = 0;
+          const body = pgcrLiteToBungieShape(lite as any);
+          return body ? { kind: 'hit', body } : { kind: 'miss' };
+        } catch (err) {
+          const status = httpStatusOf(err);
+          if (status === 0 && isStale?.()) {
+            return { kind: 'cooldown' };
+          }
+          if (isArchiveThrottleStatus(status)) {
+            const delayMs = computeArchiveThrottleDelayMs(
+              err,
+              attempt,
+              this.archivePgcrCooldownUntil - Date.now()
+            );
+            this.archivePgcrCooldownUntil = Math.max(this.archivePgcrCooldownUntil, Date.now() + delayMs);
+            if (attempt < ARCHIVE_PGCR_MAX_RETRIES) {
+              continue;
+            }
+            this.archivePgcrWaveThrottledUntil = Math.max(
+              this.archivePgcrWaveThrottledUntil,
+              Date.now() + ARCHIVE_PGCR_COOLDOWN_MS
+            );
+            return { kind: 'cooldown' };
+          }
+          console.warn(`[PGCR] archive miss/error for ${game} ${activityId}; falling back to Bungie`, err);
+          return { kind: 'miss' };
+        }
+      }
+      return { kind: 'cooldown' };
+    })();
+
+    this.archivePgcrInflight.set(inflightKey, probePromise);
+    try {
+      return await probePromise;
+    } finally {
+      this.archivePgcrInflight.delete(inflightKey);
     }
   }
 
@@ -797,7 +859,7 @@ export class BungieApiService {
     if (opts?.source === 'live') {
       return this.fetchD1PgcrFromBungie(activityId, opts?.isStale);
     }
-    return from(this.getPgcrPreferArchive(activityId, 'D1')).pipe(
+    return from(this.getPgcrPreferArchive(activityId, 'D1', opts?.isStale)).pipe(
       switchMap(probe => {
         if (probe.kind === 'hit') {
           return of(probe.body);

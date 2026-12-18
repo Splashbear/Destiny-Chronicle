@@ -4,7 +4,10 @@ import { ActivityHistory } from '../models/activity-history.model';
 import { ActivityFirstCompletion } from '../models/guardian-firsts.model';
 import { PlayerSearchDisplay } from '../models/player-search-display.model';
 import { ActivityDbService } from './activity-db.service';
-import { collectPlayerFirstCompletions } from '../utils/collect-guardian-firsts';
+import {
+  collectPlayerFirstCompletionsDetailed,
+  selectGuardianFirstsForRefresh,
+} from '../utils/collect-guardian-firsts';
 import { aggregateGuardianFirstsFromLists } from '../utils/guardian-firsts-dedupe';
 
 /**
@@ -15,6 +18,7 @@ export interface GuardianFirstsLoadHost {
   isD1Player(player: PlayerSearchDisplay): boolean;
   getPlayerKey(player: PlayerSearchDisplay): string;
   getCharacterIdsForPlayer(player: PlayerSearchDisplay): string[];
+  getGuardianFirstsForPlayer?(playerKey: string): ActivityFirstCompletion[] | undefined;
   setGuardianFirstsForPlayer(playerKey: string, firsts: ActivityFirstCompletion[]): void;
   getGuardianFirstsMapValues(): ActivityFirstCompletion[][];
   setAggregateGuardianFirsts(firsts: ActivityFirstCompletion[]): void;
@@ -80,7 +84,7 @@ export class GuardianFirstsLoadService {
           characterIdsTail: charIds.map((id) => id.slice(-8)),
         });
       }
-      const sorted = await collectPlayerFirstCompletions(this.activityDb, {
+      const collected = await collectPlayerFirstCompletionsDetailed(this.activityDb, {
         membershipId: player.membershipId,
         characterIds: charIds,
         game,
@@ -89,6 +93,15 @@ export class GuardianFirstsLoadService {
       });
 
       const pKey = host.getPlayerKey(player);
+      const previous = host.getGuardianFirstsForPlayer?.(pKey);
+      const chosen = selectGuardianFirstsForRefresh(previous, collected.firstCompletions, collected.incomplete);
+      const sorted = chosen.firsts;
+      if (chosen.incomplete) {
+        console.warn(
+          `[Firsts] Incomplete load for ${pKey} (${collected.unverifiedCount} unverified PGCRs); ` +
+            (chosen.preserved ? 'preserving previous verified list' : 'keeping unverified list')
+        );
+      }
       host.setGuardianFirstsForPlayer(pKey, sorted);
       if (environment.traceGuardianFirsts) {
         const story = sorted.filter((f) => f.type === 'story');

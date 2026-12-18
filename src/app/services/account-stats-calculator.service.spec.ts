@@ -272,4 +272,30 @@ describe('AccountStatsCalculatorService', () => {
     expect(platforms[0]?.timeInActivitiesIncomplete).toBe(true);
     expect(platforms[0]?.timeInActivitiesSeconds).toBe(0);
   });
+
+  it('preserves existing verified guardianFirsts when a throttled refresh returns incomplete', async () => {
+    const existing = [
+      { name: 'Last Wish', type: 'raid', game: 'D2', completionDate: '2020-01-01', referenceId: '1', instanceId: '10', completed: 1 },
+    ] as any[];
+    const firstsMap: Record<string, any[]> = { 'D2-1-4611': existing };
+    const warn = spyOn(console, 'warn');
+    const activityDb = {
+      hasActivityWritesInFlight: () => false,
+      countActivitiesForMembershipAndGame: async () => 1,
+      getActivitiesForMembershipAndGame: async () => [act({ instanceId: 'a', characterId: 'char-a', seconds: 40 })],
+      getFirstCompletions: async () => ({ firstCompletions: [], incomplete: true, unverifiedCount: 1 }),
+      getStoryMilestoneFirstCompletionsForMembership: async () => [],
+    } as any;
+    const svc = new AccountStatsCalculatorService(activityDb);
+    await svc.calculateAccountStats(
+      makeHost({
+        getGuardianFirstsMap: () => firstsMap,
+        setGuardianFirstsMapEntry: (k, v) => {
+          firstsMap[k] = v;
+        },
+      })
+    );
+    expect(firstsMap['D2-1-4611']).toBe(existing);
+    expect(warn).toHaveBeenCalled();
+  });
 });

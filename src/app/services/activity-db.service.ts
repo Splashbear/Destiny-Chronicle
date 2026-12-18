@@ -27,6 +27,7 @@ import { fireteamNamesFromPgcr } from '../utils/firsts-fireteam';
 import { activityDurationSeconds } from '../utils/activity-duration-seconds';
 import { sumStoredActivityTime } from '../utils/sum-stored-activity-time';
 import { isD2ManifestSocialModeZero } from '../utils/activity-history-filters';
+import { ARCHIVE_PGCR_MAX_PARALLEL, isPgcrCooldownError } from '../utils/pgcr-fetch-policy';
 import { activityMatchesMembershipGame } from '../utils/membership-game-idb';
 import { canonicalAccountKey } from '../utils/account-key';
 import { flawlessFromPgcr, soloFromPgcr } from '../utils/solo-from-pgcr';
@@ -1937,9 +1938,14 @@ export class ActivityDbService extends Dexie {
     }
 
     // Batch process PGCR data for all activities that need it
-    const pgcrAvailable = await this.batchProcessPGCRData(firstsByFamily, membershipId, gameResolved);
+    const pgcrBatch = await this.batchProcessPGCRData(firstsByFamily, membershipId, gameResolved);
+    const pgcrAvailable = pgcrBatch.available;
+    let unverifiedCount = 0;
 
     // For raids and dungeons, we REQUIRE PGCR data (solo/flawless + PGCR link).
+    // If a PGCR fetch was throttled or failed transiently, never silently drop the
+    // verified activity-history clear — keep it flagged as pgcrUnverified and mark
+    // the GuardianFirsts result incomplete so callers can preserve prior verified data.
     const allFirsts = Object.values(firstsByFamily);
     const raidFilterRejected: Array<{
       name: string;
@@ -1963,6 +1969,18 @@ export class ActivityDbService extends Dexie {
         const hasPgcr = instanceIdStr ? pgcrAvailable.has(instanceIdStr) : false;
         if ((first as any).needsPgcrProcessing) {
           if (!hasPgcr) {
+            const fetchFailedOrThrottled =
+              pgcrBatch.throttled || (instanceIdStr != null && pgcrBatch.failedIds.has(instanceIdStr));
+            if (fetchFailedOrThrottled) {
+              first.pgcrUnverified = true;
+              unverifiedCount += 1;
+              if (environment.debug) {
+                console.warn(
+                  `[Firsts] ${first.name}: PGCR fetch throttled/failed (instance ${instanceIdStr}); keeping unverified`
+                );
+              }
+              return true;
+            }
             raidFilterRejected.push({
               name: first.name,
               type: first.type,
@@ -2018,14 +2036,17 @@ export class ActivityDbService extends Dexie {
       characterId,
       storyGame
     );
-    await this.enrichFirstCompletionsWithPgcr(storyFirsts, membershipId, gameResolved);
+    const storyPgcr = await this.enrichFirstCompletionsWithPgcr(storyFirsts, membershipId, gameResolved);
     const firstCompletions: ActivityFirstCompletion[] = [...filteredFirsts, ...storyFirsts];
+    const incomplete = pgcrBatch.throttled || unverifiedCount > 0 || storyPgcr.throttled;
 
     if (traceFirsts) {
       this.firstsTrace('step:04_merge_return', {
         keptRaidDungeon: filteredFirsts.length,
         storyMilestones: storyFirsts.length,
         totalFirstCompletions: firstCompletions.length,
+        incomplete,
+        unverifiedCount,
       });
     }
 
@@ -2034,7 +2055,8 @@ export class ActivityDbService extends Dexie {
       membershipId,
       characterId,
       displayName: '', // This will be set by the component
-      platform: '' // This will be set by the component
+      platform: '', // This will be set by the component
+      ...(incomplete ? { incomplete: true, unverifiedCount } : {}),
     };
     } finally {
       if (traceFirsts) {
@@ -2103,8 +2125,8 @@ export class ActivityDbService extends Dexie {
     firsts: ActivityFirstCompletion[],
     membershipId: string,
     game: 'D1' | 'D2'
-  ): Promise<void> {
-    if (!firsts.length) return;
+  ): Promise<{ throttled: boolean }> {
+    if (!firsts.length) return { throttled: false };
     const byKey: { [key: string]: ActivityFirstCompletion } = {};
     for (const first of firsts) {
       const id = first.instanceId ? String(first.instanceId) : '';
@@ -2112,8 +2134,9 @@ export class ActivityDbService extends Dexie {
       (first as any).needsPgcrProcessing = true;
       byKey[`${first.storyReleaseId || first.type || 'first'}|${id}`] = first;
     }
-    if (Object.keys(byKey).length === 0) return;
-    await this.batchProcessPGCRData(byKey, membershipId, game);
+    if (Object.keys(byKey).length === 0) return { throttled: false };
+    const res = await this.batchProcessPGCRData(byKey, membershipId, game);
+    return { throttled: res.throttled };
   }
 
   async validateAllActivities() {
@@ -2600,15 +2623,17 @@ export class ActivityDbService extends Dexie {
     firstsByFamily: { [family: string]: ActivityFirstCompletion }, 
     membershipId: string, 
     game: 'D1' | 'D2'
-  ): Promise<Set<string>> {
+  ): Promise<{ available: Set<string>; failedIds: Set<string>; throttled: boolean }> {
     const activitiesNeedingPgcr = Object.values(firstsByFamily).filter(f => (f as any).needsPgcrProcessing);
     const pgcrAvailable = new Set<string>();
+    const failedIds = new Set<string>();
+    let throttled = false;
 
     if (activitiesNeedingPgcr.length === 0) {
       if (environment.traceGuardianFirsts) {
         this.firstsTrace('step:02_pgcr_batch_skip', { reason: 'no_raid_or_dungeon_needs_pgcr' });
       }
-      return pgcrAvailable;
+      return { available: pgcrAvailable, failedIds, throttled };
     }
 
     // Get all instance IDs that need PGCR processing
@@ -2618,7 +2643,7 @@ export class ActivityDbService extends Dexie {
       return id ? String(id) : null;
     }).filter((id): id is string => !!id);
 
-    if (instanceIds.length === 0) return pgcrAvailable;
+    if (instanceIds.length === 0) return { available: pgcrAvailable, failedIds, throttled };
 
     if (environment.traceGuardianFirsts) {
       this.firstsTrace('step:02_pgcr_batch_start', {
@@ -2654,7 +2679,10 @@ export class ActivityDbService extends Dexie {
 
       if (missingIds.length > 0) {
         // Fetch missing PGCRs from API in batch
-        const missingPgcrData = await this.fetchMissingPGCRs(missingIds, game);
+        const fetchResult = await this.fetchMissingPGCRs(missingIds, game);
+        const missingPgcrData = fetchResult.data;
+        if (fetchResult.throttled) throttled = true;
+        fetchResult.failedIds.forEach(id => failedIds.add(id));
 
         // Process the newly fetched PGCRs
         for (const first of activitiesNeedingPgcr) {
@@ -2690,10 +2718,14 @@ export class ActivityDbService extends Dexie {
         });
       }
     } catch (error) {
+      if (isPgcrCooldownError(error)) throttled = true;
       console.warn('[PGCR] Batch processing failed, falling back to individual processing:', error);
       // Fallback to individual processing if batch fails
       const individualPgcrAvailable = await this.fallbackToIndividualPGCRProcessing(activitiesNeedingPgcr, game, membershipId);
       individualPgcrAvailable.forEach(id => pgcrAvailable.add(id));
+      for (const id of instanceIds) {
+        if (!pgcrAvailable.has(id)) failedIds.add(id);
+      }
       if (environment.traceGuardianFirsts) {
         this.firstsTrace('step:02_pgcr_batch_fallback', {
           message: String(error),
@@ -2703,22 +2735,28 @@ export class ActivityDbService extends Dexie {
       }
     }
 
-    return pgcrAvailable;
+    return { available: pgcrAvailable, failedIds, throttled };
   }
 
   /**
-   * Fetches missing PGCRs from the Bungie API in batch.
-   * Uses individual fetches with Promise.allSettled to handle partial failures gracefully.
+   * Fetches missing PGCRs using `BungieApiService.getPGCR` (which paces archive
+   * probes through a shared limiter, deduplicates in-flight IDs, and retries
+   * 429/503 with bounded `Retry-After` / exponential backoff).
+   * Tracks `failedIds` and `throttled` so callers never silently drop Firsts.
    */
-  private async fetchMissingPGCRs(instanceIds: string[], game: 'D1' | 'D2'): Promise<Map<string, any>> {
+  private async fetchMissingPGCRs(
+    instanceIds: string[],
+    game: 'D1' | 'D2'
+  ): Promise<{ data: Map<string, any>; failedIds: Set<string>; throttled: boolean }> {
     const result = new Map<string, any>();
+    const failedIds = new Set<string>();
     const pgcrData: Array<{ id: string; data: any; requestedMemberId?: string }> = [];
-    
-    // Fetch PGCRs individually with concurrency limit to handle errors gracefully
-    // Add delay between chunks to avoid rate limits
-    const concurrencyLimit = 3;
-    const chunks = this.chunkArray(instanceIds, concurrencyLimit);
-    
+    const uniqueIds = Array.from(new Set(instanceIds.map(id => String(id)).filter(Boolean)));
+    let throttled = false;
+
+    const concurrencyLimit = ARCHIVE_PGCR_MAX_PARALLEL;
+    const chunks = this.chunkArray(uniqueIds, concurrencyLimit);
+
     for (let i = 0; i < chunks.length; i++) {
       const chunk = chunks[i];
       const promises = chunk.map(async (instanceId) => {
@@ -2733,6 +2771,12 @@ export class ActivityDbService extends Dexie {
         } catch (error: any) {
           const errorStatus = error?.status || error?.error?.status;
           const errorMessage = error?.message || error?.error?.message || 'Unknown error';
+          if (isPgcrCooldownError(error)) {
+            throttled = true;
+          }
+          if (errorStatus !== 404) {
+            failedIds.add(instanceId);
+          }
           if (environment.debug) {
             console.warn(`[PGCR] Failed to fetch PGCR ${instanceId}:`, {
               status: errorStatus,
@@ -2743,10 +2787,14 @@ export class ActivityDbService extends Dexie {
           return { instanceId, success: false, error: errorMessage, status: errorStatus };
         }
       });
-      
+
       await Promise.allSettled(promises);
-      
-      // Removed artificial delay between chunks - rate limiter + network latency provides natural pacing
+      if (throttled) {
+        for (let j = i + 1; j < chunks.length; j++) {
+          chunks[j].forEach(id => failedIds.add(id));
+        }
+        break;
+      }
     }
     
     // Cache the successfully fetched PGCRs
@@ -2763,7 +2811,7 @@ export class ActivityDbService extends Dexie {
       console.warn(`[PGCR] Fetched ${result.size}/${instanceIds.length}; missing sample:`, missing.slice(0, 5));
     }
 
-    return result;
+    return { data: result, failedIds, throttled };
   }
 
   /**

@@ -756,6 +756,8 @@ export function build_asGuardianFirstsLoadHost(c: any) {
       (c.characters[c.getPlayerKey(player)] || [])
         .map(getCharacterId)
         .filter((id: any) => !!id),
+    getGuardianFirstsForPlayer: (playerKey: string) =>
+      c.guardianFirstsMap[playerKey],
     setGuardianFirstsForPlayer: (playerKey: string, firsts: any) => {
       c.guardianFirstsMap[playerKey] = firsts;
     },
