@@ -1,10 +1,15 @@
 import { isPostWatermarkInstance } from './activities-fireteam-line';
 import {
+  ARCHIVE_PGCR_BASE_BACKOFF_MS,
   ARCHIVE_PGCR_COOLDOWN_MS,
+  ARCHIVE_PGCR_MAX_BACKOFF_MS,
+  ARCHIVE_PGCR_MAX_PARALLEL,
+  computeArchiveThrottleDelayMs,
   httpStatusOf,
   isArchiveThrottleStatus,
   isBungieThrottleError,
   isPgcrCooldownError,
+  parseRetryAfterMs,
   pgcrSourceForFireteamFill,
   sortInstanceIdsNewestFirst,
 } from './pgcr-fetch-policy';
@@ -51,5 +56,23 @@ describe('pgcr-fetch-policy', () => {
     expect(
       pgcrSourceForFireteamFill('16000000000', '15999999999', isPostWatermarkInstance)
     ).toBe('live');
+  });
+
+  it('parses Retry-After headers in seconds or HTTP-date and clamps to max backoff', () => {
+    const now = Date.parse('2026-12-18T00:00:00.000Z');
+    expect(parseRetryAfterMs({ headers: { get: () => '2' } }, now)).toBe(2000);
+    expect(parseRetryAfterMs({ headers: { 'retry-after': '120' } }, now)).toBe(ARCHIVE_PGCR_MAX_BACKOFF_MS);
+    expect(parseRetryAfterMs({ headers: { 'Retry-After': 'Fri, 18 Dec 2026 00:00:02 GMT' } }, now)).toBe(2000);
+    expect(parseRetryAfterMs({ headers: { 'Retry-After': 'Fri, 17 Dec 2026 23:59:59 GMT' } }, now)).toBe(0);
+    expect(parseRetryAfterMs({ status: 429 }, now)).toBeNull();
+  });
+
+  it('computes bounded exponential backoff when Retry-After is absent and respects cooldown', () => {
+    expect(ARCHIVE_PGCR_MAX_PARALLEL).toBeLessThanOrEqual(3);
+    expect(computeArchiveThrottleDelayMs({ status: 429 }, 0, 0)).toBe(ARCHIVE_PGCR_BASE_BACKOFF_MS);
+    expect(computeArchiveThrottleDelayMs({ status: 429 }, 1, 0)).toBe(ARCHIVE_PGCR_BASE_BACKOFF_MS * 2);
+    expect(computeArchiveThrottleDelayMs({ status: 429 }, 10, 0)).toBe(ARCHIVE_PGCR_MAX_BACKOFF_MS);
+    expect(computeArchiveThrottleDelayMs({ headers: { get: () => '1' } }, 0, 2500)).toBe(2500);
+    expect(computeArchiveThrottleDelayMs({ headers: { get: () => '2' } }, 0, 500)).toBe(2000);
   });
 });

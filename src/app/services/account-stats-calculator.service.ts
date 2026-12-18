@@ -11,7 +11,10 @@ import {
   type PerTypeStats,
 } from '../utils/account-stats-rollup';
 import { aggregateGuardianFirstsFromLists } from '../utils/guardian-firsts-dedupe';
-import { collectPlayerFirstCompletions } from '../utils/collect-guardian-firsts';
+import {
+  collectPlayerFirstCompletionsDetailed,
+  selectGuardianFirstsForRefresh,
+} from '../utils/collect-guardian-firsts';
 import { ActivityFirstCompletion } from '../models/guardian-firsts.model';
 import { canonicalAccountKey } from '../utils/account-key';
 import {
@@ -253,13 +256,22 @@ export class AccountStatsCalculatorService {
       const charIds = (host.getCharactersByKey()[host.getPlayerKey(player)] || [])
         .map(getCharacterId)
         .filter((id): id is string => !!id);
-      const sorted = await collectPlayerFirstCompletions(this.activityDb, {
+      const collected = await collectPlayerFirstCompletionsDetailed(this.activityDb, {
         membershipId: player.membershipId,
         characterIds: charIds,
         game: statsGame,
         requireCompleted: true,
       });
-      host.setGuardianFirstsMapEntry(host.getPlayerKey(player), sorted);
+      const key = host.getPlayerKey(player);
+      const previous = host.getGuardianFirstsMap()[key];
+      const chosen = selectGuardianFirstsForRefresh(previous, collected.firstCompletions, collected.incomplete);
+      if (chosen.incomplete) {
+        console.warn(
+          `[Firsts] Incomplete refresh for ${key} (${collected.unverifiedCount} unverified PGCRs); ` +
+            (chosen.preserved ? 'preserving previous verified list' : 'keeping unverified list')
+        );
+      }
+      host.setGuardianFirstsMapEntry(key, chosen.firsts);
     }
 
     const aggregate = aggregateGuardianFirstsFromLists(

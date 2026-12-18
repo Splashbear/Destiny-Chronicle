@@ -33,6 +33,8 @@ export interface ActivityFirstCompletion {
   storyReleaseId?: string;
   /** Story milestone: expansion / season label */
   storySubtitle?: string;
+  /** True when the PGCR could not be fetched (e.g. throttled); solo/flawless/fireteam are unverified. */
+  pgcrUnverified?: boolean;
 }
 
 export interface GuardianFirsts {
@@ -41,6 +43,10 @@ export interface GuardianFirsts {
   displayName: string;
   platform: string;
   firstCompletions: ActivityFirstCompletion[];
+  /** True when one or more PGCR fetches throttled/failed during calculation. */
+  incomplete?: boolean;
+  /** Number of required-PGCR firsts kept without PGCR verification. */
+  unverifiedCount?: number;
 }
 
 // Map of raid referenceIds (D2) and modes (D1) to their names

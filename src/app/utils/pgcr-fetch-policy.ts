@@ -4,6 +4,10 @@
  */
 
 export const ARCHIVE_PGCR_COOLDOWN_MS = 5000;
+export const ARCHIVE_PGCR_MAX_PARALLEL = 3;
+export const ARCHIVE_PGCR_MAX_RETRIES = 2;
+export const ARCHIVE_PGCR_BASE_BACKOFF_MS = 500;
+export const ARCHIVE_PGCR_MAX_BACKOFF_MS = 3000;
 export const BUNGIE_PGCR_COOLDOWN_MS = 3000;
 export const BUNGIE_PGCR_MAX_PARALLEL = 3;
 
@@ -24,6 +28,54 @@ export function httpStatusOf(err: unknown): number | undefined {
 
 export function isArchiveThrottleStatus(status: number | undefined): boolean {
   return status === 429 || status === 503;
+}
+
+/**
+ * Parse a `Retry-After` header (seconds or HTTP-date) from an HttpErrorResponse
+ * or plain error object, clamped to `[0, ARCHIVE_PGCR_MAX_BACKOFF_MS]`.
+ */
+export function parseRetryAfterMs(err: unknown, nowMs: number = Date.now()): number | null {
+  const headers = (err as { headers?: unknown })?.headers;
+  let raw: string | null = null;
+  if (headers && typeof (headers as { get?: unknown }).get === 'function') {
+    raw = (headers as { get: (name: string) => string | null }).get('Retry-After');
+  } else if (headers && typeof headers === 'object') {
+    const rec = headers as Record<string, unknown>;
+    const key = Object.keys(rec).find(k => k.toLowerCase() === 'retry-after');
+    if (key && rec[key] != null) raw = String(rec[key]);
+  }
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^\d+(\.\d+)?$/.test(trimmed)) {
+    const ms = Math.ceil(Number(trimmed) * 1000);
+    return Math.min(Math.max(0, ms), ARCHIVE_PGCR_MAX_BACKOFF_MS);
+  }
+  const parsed = Date.parse(trimmed);
+  if (Number.isFinite(parsed)) {
+    return Math.min(Math.max(0, parsed - nowMs), ARCHIVE_PGCR_MAX_BACKOFF_MS);
+  }
+  return null;
+}
+
+/**
+ * Bounded wait before retrying a throttled archive PGCR request.
+ * Honors `Retry-After` when present, otherwise exponential backoff from
+ * `ARCHIVE_PGCR_BASE_BACKOFF_MS`, and respects any active shared cooldown.
+ */
+export function computeArchiveThrottleDelayMs(
+  err: unknown,
+  attempt: number,
+  cooldownRemainingMs: number = 0,
+  nowMs: number = Date.now()
+): number {
+  const retryAfter = parseRetryAfterMs(err, nowMs);
+  const exp = Math.min(
+    ARCHIVE_PGCR_BASE_BACKOFF_MS * Math.pow(2, Math.max(0, attempt)),
+    ARCHIVE_PGCR_MAX_BACKOFF_MS
+  );
+  const base = retryAfter != null ? retryAfter : exp;
+  return Math.min(Math.max(base, cooldownRemainingMs, 0), ARCHIVE_PGCR_MAX_BACKOFF_MS);
 }
 
 export function isBungieThrottleError(err: unknown): boolean {
