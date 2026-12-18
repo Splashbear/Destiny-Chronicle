@@ -279,7 +279,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
 
   /**
    * Destiny 1 Played With accounts. Empty until the API reports D1 roots available
-   * (config-only enablement — merging this PR does not turn it on live).
+   * (config-only switch via D1_PLAYED_WITH_ROOTS on the API).
    * Pure getter — probe is triggered from selection/lookup paths, never here.
    */
   get playedWithD1Accounts(): PlayedWithAccountChoice[] {
@@ -301,8 +301,8 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       .filter((p: any) => p.game === 'D1' && p.membershipId)
       .map((p: any) => String(p.membershipId));
     if (!d1Ids.length) return;
-    // Once per session: only skip when we already have a definitive true/false.
-    if (this.d1PlayedWithProbeKey === 'session' && this.d1PlayedWithAvailable !== null) return;
+    // Once per session: also skip while a probe is already in flight (errors reset probeKey to '').
+    if (this.d1PlayedWithProbeKey === 'session') return;
     if (!this.pgcrApiService?.fetchPlayedWithCapabilities) return;
     this.d1PlayedWithProbeKey = 'session';
     const token = ++this.d1PlayedWithProbeToken;

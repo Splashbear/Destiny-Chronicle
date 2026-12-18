@@ -1,6 +1,6 @@
 # Destiny 1 Played With (archive roots)
 
-Config-only feature. Merging the site/API PR does **not** turn D1 Played With on live. The UI appears only when `GET /played-with/capabilities` reports `d1.available: true` (at least one root in `D1_PLAYED_WITH_ROOTS`).
+Config-only feature. The UI appears only when `GET /played-with/capabilities` reports `d1.available: true` (at least one root configured in `D1_PLAYED_WITH_ROOTS` on the API).
 
 ## Root layout
 
@@ -95,9 +95,9 @@ Tests under `src/__tests__/d1-played-with-*.test.ts` build their own temp layout
 
 Append another root to `D1_PLAYED_WITH_ROOTS` (semicolon-separated). Run `write-d1-coverage.mjs` on the new root. No code change. Cap, band plan, and coverage note derive from root count / `coverage.json`.
 
-## Enable on the live API (operator only)
+## Enable on the API (operator only)
 
-Append the billion 5 root to `D1_PLAYED_WITH_ROOTS` on the API server process environment, then restart the API. Do **not** enable from a site deploy alone.
+Configure the desired billion roots in `D1_PLAYED_WITH_ROOTS` (e.g. `<root1>;<root2>;…;<rootN>`) on the API server process environment, then restart the API. The feature is controlled strictly by API config rather than a site deploy.
 
 ## What this does **not** cover
 
@@ -105,4 +105,4 @@ Append the billion 5 root to `D1_PLAYED_WITH_ROOTS` on the API server process en
 - Social spaces (Tower, Vestian Outpost, …) never count as activities or partners; their time still belongs under orbit/social totals elsewhere.
 - membership_id `0` rows never appear as partners.
 - D1 and D2 partners are never merged (same membership ID in both games keeps separate bags).
-- Live enablement requires appending the next billion root on the API server env — not shipping this PR.
+- Live enablement is controlled by configuring `D1_PLAYED_WITH_ROOTS` on the API server environment.
