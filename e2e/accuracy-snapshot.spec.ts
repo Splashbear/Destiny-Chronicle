@@ -106,14 +106,10 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90_000 });
     await waitForProbe(page);
 
-    try {
-      await page
-        .getByText(/All Profiles Loaded|profile loaded successfully|Successfully loaded/i)
-        .waitFor({ state: 'visible', timeout: Math.min(LOAD_TIMEOUT_MS, 180_000) });
-    } catch {
-      // probe ready is authoritative
-    }
-
+    // Do not wait on the old "All Profiles Loaded" / "Successfully loaded" DOM text:
+    // "All Profiles Loaded" was removed in 19d1489, and showSuccessMessage() calls
+    // window.alert() (returning early under navigator.webdriver) without writing to the DOM.
+    // Waiting on it burned a full 180s timeout before checking the authoritative probe ready().
     try {
       await waitReady(page);
     } catch (err) {
@@ -155,7 +151,11 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
               '[accuracy] probe missing awaitTimeInActivitiesLoaded — rebuild required'
             );
           }
-          await probe.awaitTimeInActivitiesLoaded(timeoutMs);
+          // prepareAccuracySnapshot already ran awaitTimeInActivitiesLoaded; skip a
+          // duplicate full calculateAccountStats() pass when every account is loaded.
+          if (!probe.timeInActivitiesAllLoaded?.()) {
+            await probe.awaitTimeInActivitiesLoaded(timeoutMs);
+          }
         },
         TIME_IN_ACTIVITIES_LOADED_TIMEOUT_MS
       );
