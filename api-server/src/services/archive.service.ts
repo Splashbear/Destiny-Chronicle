@@ -39,6 +39,11 @@ export interface PlayerActivitiesResult {
   activities: LeanActivity[];
   tier: TierInfo;
   knownPlayer?: boolean;
+  /**
+   * True when a D1 index (or other) read failed after retry.
+   * Callers must not treat empty activities as a successful “no games” answer.
+   */
+  readError?: boolean;
 }
 
 /**
@@ -74,14 +79,23 @@ export class ArchiveService {
   private db: Database | null = null;
   /** Separate DuckDB for single-game PGCR so long instance scans cannot stall history. */
   private instanceDb: Database | null = null;
+  /**
+   * Separate DuckDB for D1 Played With activity loads so a heavy 1M-row scan
+   * cannot share the lookup connection / interrupt / reset path.
+   */
+  private pwActDb: Database | null = null;
   private bucketHashType: 'BIGINT' | 'VARCHAR' | null = null;
   /** W11: cache DESCRIBE results so each request does not reopen parquet metadata. */
   private parquetSchemaCache = new Map<string, Set<string>>();
   /** W11: cache hash(mid)%256. */
   private bucketCache = new Map<string, number>();
+  /** Brief reuse of a successful multi-tier list (game|mid) so Played With skips a second heavy read. */
+  private activityListCache = new Map<string, { at: number; result: PlayerActivitiesResult }>();
+  private static readonly ACTIVITY_LIST_CACHE_MS = 5 * 60_000;
   /** Serialize DuckDB queries so concurrent requests cannot interleave on one connection. */
   private enqueueDb = createAsyncQueue();
   private enqueueInstanceDb = createAsyncQueue();
+  private enqueuePwActDb = createAsyncQueue();
   /** When false, D1 instance archive lookup always misses (Bungie fallback). */
   private enableD1InstanceArchive =
     (process.env[ENV_KEYS.ENABLE_D1_INSTANCE_ARCHIVE] || 'true').toLowerCase() !== 'false';
@@ -137,6 +151,61 @@ export class ArchiveService {
     return this.enableGapLean;
   }
 
+  private activityCacheKey(membershipId: string, game?: string): string {
+    return `${game || ''}|${membershipId}`;
+  }
+
+  private rememberActivityList(
+    membershipId: string,
+    game: string | undefined,
+    result: PlayerActivitiesResult
+  ): void {
+    if (result.readError) return;
+    const key = this.activityCacheKey(membershipId, game);
+    this.activityListCache.set(key, { at: Date.now(), result });
+    if (this.activityListCache.size > 64) {
+      const oldest = this.activityListCache.keys().next().value as string;
+      this.activityListCache.delete(oldest);
+    }
+  }
+
+  private peekActivityList(
+    membershipId: string,
+    game?: string
+  ): PlayerActivitiesResult | null {
+    const key = this.activityCacheKey(membershipId, game);
+    const hit = this.activityListCache.get(key);
+    if (!hit) return null;
+    if (Date.now() - hit.at > ArchiveService.ACTIVITY_LIST_CACHE_MS) {
+      this.activityListCache.delete(key);
+      return null;
+    }
+    return hit.result;
+  }
+
+  /**
+   * Activity list for D1 Played With builds: prefer a recent lookup cache hit,
+   * otherwise read via the isolated Played With DuckDB (not the lookup connection).
+   */
+  async getPlayerActivitiesForPlayedWith(
+    membershipId: string,
+    options?: {
+      game?: 'D1' | 'D2';
+      fromPeriod?: string;
+      toPeriod?: string;
+      limit?: number;
+    }
+  ): Promise<PlayerActivitiesResult> {
+    const cached = this.peekActivityList(membershipId, options?.game);
+    if (cached && (cached.activities?.length || cached.knownPlayer)) {
+      return cached;
+    }
+    return this.getPlayerActivitiesMultiTier(membershipId, {
+      ...options,
+      usePlayedWithDb: true,
+    });
+  }
+
   /**
    * Serialized, retried DuckDB query. Transient `Invalid`/`IO` errors (typical
    * just after a process restart while a large parquet handle is released) are
@@ -154,6 +223,28 @@ export class ArchiveService {
         {
           onRetry: (error, attempt) => {
             logger.warn('Retrying DuckDB query after transient error', { attempt, error });
+          },
+        }
+      )
+    );
+  }
+
+  /** Played With activity DuckDB (own queue) — must not share lookup db / interrupt path. */
+  private async pwActDbAll(sql: string, ...params: unknown[]): Promise<any[]> {
+    return this.enqueuePwActDb(() =>
+      withDuckDbRetry(
+        async () => {
+          if (!this.pwActDb) {
+            throw new Error('Played With activity DuckDB is not initialized');
+          }
+          return this.pwActDb.all(sql, ...params);
+        },
+        {
+          onRetry: (error, attempt) => {
+            logger.warn('Retrying Played With activity DuckDB query after transient error', {
+              attempt,
+              error,
+            });
           },
         }
       )
@@ -288,6 +379,7 @@ export class ArchiveService {
       
       this.db = await Database.create(':memory:');
       this.instanceDb = await Database.create(':memory:');
+      this.pwActDb = await Database.create(':memory:');
       // W11: gap buckets are ~2.8GB; higher threads cut full-mid scans ~2x (profiled).
       const threads = Math.max(1, parseInt(process.env.PGCR_DUCKDB_THREADS || '8', 10) || 8);
       const memLimit = process.env.PGCR_DUCKDB_MEMORY || '8GB';
@@ -295,10 +387,13 @@ export class ArchiveService {
       await this.dbAll(`SET memory_limit='${memLimit.replace(/'/g, '')}'`);
       await this.instanceDbAll(`SET threads=${threads}`);
       await this.instanceDbAll(`SET memory_limit='${memLimit.replace(/'/g, '')}'`);
+      await this.pwActDbAll(`SET threads=${threads}`);
+      await this.pwActDbAll(`SET memory_limit='${memLimit.replace(/'/g, '')}'`);
       logger.info('DuckDB initialized for archive reading', {
         threads,
         memLimit,
         instanceDb: true,
+        pwActDb: true,
         enableD1InstanceArchive: this.enableD1InstanceArchive,
         instanceLookupTimeoutMs: this.instanceLookupTimeoutMs,
       });
@@ -1022,10 +1117,43 @@ export class ArchiveService {
       fromPeriod?: string;
       toPeriod?: string;
       limit?: number;
+      /** When true, D1 act reads use the isolated Played With DuckDB. */
+      usePlayedWithDb?: boolean;
     }
   ): Promise<PlayerActivitiesResult> {
-    const result = await this.getPlayerActivitiesMultiTierUnfiltered(membershipId, options);
+    let result: PlayerActivitiesResult;
+    try {
+      result = await this.getPlayerActivitiesMultiTierUnfiltered(membershipId, options);
+    } catch (error) {
+      // One explicit retry for transient DuckDB races (e.g. Serialization / Parameter Not Resolved).
+      logger.warn('Multi-tier activity read failed; retrying once', {
+        membershipId,
+        error: String(error),
+      });
+      try {
+        result = await this.getPlayerActivitiesMultiTierUnfiltered(membershipId, options);
+      } catch (retryError) {
+        logger.error('Multi-tier activity read failed after retry', {
+          membershipId,
+          error: String(retryError),
+        });
+        return {
+          activities: [],
+          knownPlayer: false,
+          readError: true,
+          tier: {
+            level: 'absent',
+            source: 'none',
+            notes: [`Activity read failed: ${String(retryError)}`],
+          },
+        };
+      }
+    }
+    if (result.readError) {
+      return result;
+    }
     if (options?.game !== 'D1' || !this.d1CharacterStatus || result.activities.length === 0) {
+      this.rememberActivityList(membershipId, options?.game, result);
       return result;
     }
     const typeCounts = new Map<number, number>();
@@ -1049,8 +1177,11 @@ export class ArchiveService {
       };
     }
     const { kept, excluded, excludedCharacters } = excludeNonCurrentD1Characters(result.activities, current);
-    if (excluded === 0) return result;
-    return {
+    if (excluded === 0) {
+      this.rememberActivityList(membershipId, options?.game, result);
+      return result;
+    }
+    const filtered: PlayerActivitiesResult = {
       ...result,
       activities: kept,
       tier: {
@@ -1061,6 +1192,8 @@ export class ArchiveService {
         ],
       },
     };
+    this.rememberActivityList(membershipId, options?.game, filtered);
+    return filtered;
   }
 
   private async getPlayerActivitiesMultiTierUnfiltered(    membershipId: string,
@@ -1069,6 +1202,7 @@ export class ArchiveService {
       fromPeriod?: string;
       toPeriod?: string;
       limit?: number;
+      usePlayedWithDb?: boolean;
     }
   ): Promise<PlayerActivitiesResult> {
     const tierErrors: string[] = [];
@@ -1096,6 +1230,10 @@ export class ArchiveService {
         const d1Result = await this.tryD1ActLookup(membershipId, options);
         if (tierErrors.length > 0) {
           d1Result.tier.notes = [...(d1Result.tier.notes || []), ...tierErrors];
+        }
+        // Hard read failure with no rows: surface as error (never silent empty success).
+        if (d1Result.readError && !d1Result.activities.length) {
+          return d1Result;
         }
         // If D1 tier found activities, union them with lite-file D1 games for this
         // account (archive row wins per game; lite fills what the archive lacks).
@@ -1917,10 +2055,11 @@ export class ArchiveService {
       fromPeriod?: string;
       toPeriod?: string;
       limit?: number;
+      usePlayedWithDb?: boolean;
     }
   ): Promise<PlayerActivitiesResult> {
     const coverageNote = this.d1CoverageNote;
-    const empty = (extra?: string): PlayerActivitiesResult => ({
+    const empty = (extra?: string, readError = false): PlayerActivitiesResult => ({
       activities: [],
       tier: {
         level: 'partial',
@@ -1929,9 +2068,11 @@ export class ArchiveService {
         notes: extra ? [extra, coverageNote] : [coverageNote],
       },
       knownPlayer: false,
+      readError: readError || undefined,
     });
 
-    if (!this.hasD1Index() || !this.db || !this.bucketHashType) {
+    const usePw = !!options?.usePlayedWithDb && !!this.pwActDb;
+    if (!this.hasD1Index() || !(usePw ? this.pwActDb : this.db) || !this.bucketHashType) {
       return empty();
     }
 
@@ -1954,6 +2095,8 @@ export class ArchiveService {
     let knownPlayer = false;
     let filtersApplied = false;
     const resultNotes: string[] = [];
+    let rootsAttempted = 0;
+    let rootsFailed = 0;
 
     for (const root of roots) {
       const instancesPath = pathMod.join(root, 'act', `mid_bucket=${bucket}`, 'instances.parquet');
@@ -1964,13 +2107,29 @@ export class ArchiveService {
         continue;
       }
 
-      try {
-        const result = await this.queryPlayerActivitiesSchema(
+      rootsAttempted += 1;
+      const readOnce = () =>
+        this.queryPlayerActivitiesSchema(
           instancesPath,
           membershipId,
           { ...options, game: 'D1' },
-          'd1_act'
+          'd1_act',
+          usePw ? this.pwActDbAll.bind(this) : this.dbAll.bind(this)
         );
+      try {
+        let result: Awaited<ReturnType<ArchiveService['queryPlayerActivitiesSchema']>>;
+        try {
+          result = await readOnce();
+        } catch (firstErr) {
+          // One retry per root for transient Serialization / Parameter Not Resolved races.
+          logger.warn('D1 index root read failed; retrying once', {
+            bucket,
+            membershipId,
+            root,
+            error: String(firstErr),
+          });
+          result = await readOnce();
+        }
         if (result.knownPlayer) knownPlayer = true;
         if (result.filtersApplied) filtersApplied = true;
         if (result.notes?.length) resultNotes.push(...result.notes);
@@ -1979,6 +2138,7 @@ export class ArchiveService {
           if (!byKey.has(key)) byKey.set(key, a);
         }
       } catch (error) {
+        rootsFailed += 1;
         logger.error('Failed to read D1 index root', { error, bucket, membershipId, root });
         resultNotes.push(`Error reading D1 index at ${root}`);
       }
@@ -1990,9 +2150,13 @@ export class ArchiveService {
     const limit = options?.limit ?? 10000;
     const trimmed = activities.slice(0, limit);
 
+    // Every attempted root failed and we have no rows → explicit read error (not empty success).
+    const readError = rootsAttempted > 0 && rootsFailed === rootsAttempted && trimmed.length === 0;
+
     return {
       activities: trimmed,
       knownPlayer,
+      readError: readError || undefined,
       tier: {
         level: 'partial',
         source: trimmed.length > 0 ? 'd1_act' : 'none',
@@ -2016,22 +2180,23 @@ export class ArchiveService {
       toPeriod?: string;
       limit?: number;
     } | undefined,
-    tierName: string
+    tierName: string,
+    runAll: (sql: string, ...params: unknown[]) => Promise<any[]> = this.dbAll.bind(this)
   ): Promise<{
     activities: LeanActivity[];
     knownPlayer: boolean;
     filtersApplied: boolean;
     notes?: string[];
   }> {
-    if (!this.db) {
+    if (!this.db && !this.pwActDb) {
       return { activities: [], knownPlayer: false, filtersApplied: false };
     }
 
     try {
-      // W11: cache schema � DESCRIBE was a full parquet open per request.
+      // W11: cache schema — DESCRIBE was a full parquet open per request.
       let availableColumns = this.parquetSchemaCache.get(parquetPath);
       if (!availableColumns) {
-        const schemaResult = await this.dbAll(`DESCRIBE SELECT * FROM read_parquet(?)`, parquetPath);
+        const schemaResult = await runAll(`DESCRIBE SELECT * FROM read_parquet(?)`, parquetPath);
         availableColumns = new Set(schemaResult.map((col: any) => col.column_name as string));
         this.parquetSchemaCache.set(parquetPath, availableColumns);
       }
@@ -2104,7 +2269,7 @@ export class ArchiveService {
 
       params.push(limit);
 
-      const rows = await this.dbAll(sql, ...params);
+      const rows = await runAll(sql, ...params);
       const activities = rows.map((row: any) => this.mapRowToActivity(row));
 
       if (activities.length > 0) {
@@ -2117,7 +2282,7 @@ export class ArchiveService {
 
       // Empty filtered result: cheap EXISTS to distinguish unknown mid vs no rows in window.
       if (hasFilters) {
-        const exists = await this.dbAll(
+        const exists = await runAll(
           `SELECT 1 AS ok FROM read_parquet(?) WHERE membership_id = ? LIMIT 1`,
           parquetPath,
           membershipId
@@ -2241,6 +2406,14 @@ export class ArchiveService {
         /* */
       }
       this.instanceDb = null;
+    }
+    if (this.pwActDb) {
+      try {
+        await this.pwActDb.close();
+      } catch {
+        /* */
+      }
+      this.pwActDb = null;
     }
     if (this.db) {
       await this.db.close();

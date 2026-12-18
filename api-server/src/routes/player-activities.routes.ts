@@ -237,6 +237,25 @@ export function createPlayerActivitiesRouter(
         limit: fetchLimit,
       });
 
+      // Never return a silent empty success when the archive read failed after retry.
+      if (result.readError && !(result.activities || []).length) {
+        return res.status(503).json({
+          error: 'archive_read_failed',
+          message: 'Activity archive read failed; retry shortly',
+          membershipId,
+          coverage: {
+            level: 'absent',
+            source: 'none',
+            rowCount: 0,
+            minPeriod: null,
+            maxPeriod: null,
+            notes: result.tier?.notes || [],
+          },
+          activities: [],
+          readError: true,
+        });
+      }
+
       const filtered = applySocialHubFilter(
         result.activities,
         result.tier.notes,

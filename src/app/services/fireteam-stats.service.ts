@@ -61,6 +61,11 @@ export class FireteamStatsSession {
   /** Some selected accounts are still building. */
   partial = false;
   serverCoverage: PlayedWithCoverageInfo | null = null;
+  /** D1 roots not configured on the API — hide D1 UI / show not-available. */
+  d1Unavailable = false;
+  /** D1 fetch failed (network / 503 / timeout) — never show as empty success. */
+  d1Error = false;
+  d1CoverageCaveat: string | null = null;
 
   constructor(membershipIds: string[], totalActivities: number) {
     this.ourIds = new Set(membershipIds);
@@ -552,11 +557,13 @@ export class FireteamStatsService {
   async createSession(
     membershipIds: string[],
     onChunk?: (session: FireteamStatsSession) => void,
-    opts: { include?: string[]; sortBy?: string; lookupKey?: string } = {}
+    opts: { include?: string[]; sortBy?: string; lookupKey?: string; game?: 'D1' | 'D2' } = {}
   ): Promise<FireteamStatsSession> {
     const dossierKey = String(opts.lookupKey || '').trim();
     const accountIds = [...new Set((membershipIds || []).map(String).filter(Boolean))];
-    const allIds = await this.collectInstanceIds(membershipIds);
+    // D1 Played With is archive/pw-root based — do not walk local D2 PGCR instance ids.
+    const allIds =
+      opts.game === 'D1' ? [] : await this.collectInstanceIds(membershipIds);
     const session = new FireteamStatsSession(membershipIds, allIds.length);
 
     if (environment.enablePlayedWith && !this.pgcrApi.enabled) {
@@ -571,6 +578,50 @@ export class FireteamStatsService {
 
     if (this.pgcrApi.enabled) {
       const api = await this.pgcrApi.fetchPlayedWithStats(membershipIds, opts);
+      if (opts.game === 'D1') {
+        // D1 never falls through to the local D2 PGCR scan (would look like empty success).
+        session.fromApi = true;
+        if (!api) {
+          session.d1Error = true;
+          onChunk?.(session);
+          return session;
+        }
+        session.d1CoverageCaveat = api.d1CoverageCaveat || null;
+        session.accounts = api.accounts ?? [];
+        session.partial = !!api.partial;
+        session.serverCoverage = api.coverage ?? null;
+        if (api.available === false) {
+          session.d1Unavailable = true;
+          onChunk?.(session);
+          return session;
+        }
+        if (api.pending) {
+          session.pendingBuild = true;
+          session.pendingStatus = api.status;
+          session.pendingPosition = api.position ?? null;
+          session.pendingProgress = api.progress ?? null;
+          onChunk?.(session);
+          return session;
+        }
+        if (api.partners.length) {
+          session.seedFromApiPartners(
+            api.partners.map(p => ({
+              membershipId: p.membershipId,
+              displayName: p.displayName,
+              activitiesTogether: p.activitiesTogether,
+              timeTogetherSeconds: p.timeTogetherSeconds,
+              firstPlayedTogether: p.firstPlayedTogether,
+              lastPlayedTogether: p.lastPlayedTogether,
+              firstInstanceId: p.firstInstanceId,
+              lastInstanceId: p.lastInstanceId,
+              perAccount: p.perAccount
+            }))
+          );
+        }
+        // Never rememberPartners for D1 — same membership ID exists in D2 and would overwrite Tyra/D2 bags.
+        onChunk?.(session);
+        return session;
+      }
       if (api) {
         session.accounts = api.accounts ?? [];
         session.partial = !!api.partial;
@@ -637,6 +688,13 @@ export class FireteamStatsService {
         onChunk?.(session);
         return session;
       }
+    }
+
+    if (opts.game === 'D1') {
+      session.fromApi = true;
+      session.d1Error = true;
+      onChunk?.(session);
+      return session;
     }
 
     const chunkSize = 400;

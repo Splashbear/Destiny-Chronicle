@@ -5,6 +5,7 @@ import { Database } from 'duckdb-async';
 import { logger } from '../utils/logger';
 import {
   d1CoverageCaveat,
+  d1CoverageEndFromRoots,
   d1MaxInstanceId,
   filterExistingRoots,
   parseRootList,
@@ -201,6 +202,8 @@ export interface PlayedWithCoverage {
 export interface PlayedWithResult {
   partners: PartnerRow[];
   coverage: PlayedWithCoverage;
+  /** Distinct partner count before LIMIT (from the same grouped CTE). */
+  totalPartners?: number;
 }
 
 export type NameResolver = (instanceId: string, membershipId: string) => Promise<string | null>;
@@ -312,9 +315,23 @@ export class PlayedWithService {
     return this.cfg.d1Root ? 1 : 0;
   }
 
-  /** Coverage note from configured D1 played-with root count (for API 501 / client copy). */
+  /** True when at least one D1 played-with root is configured (feature available). */
+  d1PlayedWithAvailable(): boolean {
+    return this.d1ConfiguredRootCount() > 0;
+  }
+
+  /** Configured D1 played-with roots (for cache fingerprinting). */
+  d1ConfiguredRoots(): string[] {
+    if (this.cfg.d1Roots && this.cfg.d1Roots.length) return [...this.cfg.d1Roots];
+    return this.cfg.d1Root ? [this.cfg.d1Root] : [];
+  }
+
+  /** Coverage note from configured D1 played-with root count (for API / client copy). */
   d1CoverageNote(): string {
-    return d1CoverageCaveat(this.d1ConfiguredRootCount());
+    const n = this.d1ConfiguredRootCount();
+    const roots = this.d1ConfiguredRoots();
+    const end = d1CoverageEndFromRoots(roots);
+    return d1CoverageCaveat(n, end);
   }
 
   /** Done-marker stems currently present (re-read per request so new W38 files appear without restart). */
@@ -420,9 +437,9 @@ export class PlayedWithService {
       compactBands: plan.compact.size,
       minimalBands: plan.minimal.size,
       d1Bands: plan.d1.size,
-      d1CoverageCaveat: plan.d1.size > 0 ? d1CoverageCaveat(this.d1ConfiguredRootCount()) : undefined,
+      d1CoverageCaveat: plan.d1.size > 0 ? this.d1CoverageNote() : undefined,
     };
-    if (!covered.length) return { partners: [], coverage };
+    if (!covered.length) return { partners: [], coverage, totalPartners: 0 };
 
     const tStart = Date.now();
     const db = await this.getDb();
@@ -455,12 +472,13 @@ export class PlayedWithService {
       const per = legacy ? PERIOD_LEGACY : PERIOD_COMPACT;
       const name = legacy ? `NULLIF(display_name, '')` : 'CAST(NULL AS VARCHAR)';
       // Roster rows are one per character (PGCR entries). Window over the whole roster (self included).
+      // membership_id '0' rows in the archive are never partners.
       return `SELECT iid, mid, nm, per FROM (
           SELECT CAST(instance_id AS BIGINT) AS iid, CAST(membership_id AS VARCHAR) AS mid, ${name} AS nm, ${per} AS per,
                  mode AS md, count(*) OVER (PARTITION BY instance_id) AS nrows,
                  bool_or(CAST(membership_id AS VARCHAR) IN (${bots})) OVER (PARTITION BY instance_id) AS hasbot
           FROM ${src} WHERE instance_id IN (${inList})${HUB_CLAUSE}
-        ) WHERE mid NOT IN (${self}) AND NOT hasbot AND ${ROSTER_OK}`;
+        ) WHERE mid NOT IN (${self}) AND mid <> '0' AND mid <> '' AND NOT hasbot AND ${ROSTER_OK}`;
     };
     // Small batches on parallel connections: one big UNION ALL plans every read_parquet serially.
     const batches: BandRead[][] = [];
@@ -491,6 +509,7 @@ export class PlayedWithService {
     const tRead = Date.now();
     const lim = Math.max(1, Math.min(5000, Math.floor(limit)));
     // Account-specific sortBy ranks by that source account's shared games before LIMIT (mergeAccounts parity).
+    // total_partners is the distinct count from the same CTE (not limited), so truncated is honest.
     const sql = sortMid ? `
       WITH shared AS (SELECT r.*, m.duration_seconds FROM pw_rows r JOIN pw_mine m USING (instance_id)),
       per_inst AS (
@@ -512,34 +531,51 @@ export class PlayedWithService {
         INNER JOIN pw_src s ON p.instance_id = s.instance_id
         WHERE s.source_mid = ${sqlStr(sortMid)}
         GROUP BY p.membership_id
+      ),
+      ranked AS (
+        SELECT a.membership_id, a.n, a.t, a.first_period, a.last_period, a.name, a.first_iid, a.last_iid,
+               count(*) OVER() AS total_partners,
+               COALESCE(s.sn, 0) AS sn
+        FROM agg a LEFT JOIN sort_n s USING (membership_id)
       )
-      SELECT a.membership_id, a.n, a.t, a.first_period, a.last_period, a.name, a.first_iid, a.last_iid
-      FROM agg a LEFT JOIN sort_n s USING (membership_id)
-      ORDER BY COALESCE(s.sn, 0) DESC, a.n DESC, a.t DESC
+      SELECT membership_id, n, t, first_period, last_period, name, first_iid, last_iid, total_partners
+      FROM ranked
+      ORDER BY sn DESC, n DESC, t DESC
       LIMIT ${lim}` : `
       WITH shared AS (SELECT r.*, m.duration_seconds FROM pw_rows r JOIN pw_mine m USING (instance_id)),
       per_inst AS (
         SELECT membership_id, instance_id, any_value(duration_seconds) AS d, max(period) AS period,
                max(display_name) FILTER (WHERE display_name IS NOT NULL) AS name
         FROM shared GROUP BY membership_id, instance_id
+      ),
+      agg AS (
+        SELECT membership_id, count(*) AS n, sum(d) AS t,
+               min(period) AS first_period, max(period) AS last_period,
+               arg_max(name, period) FILTER (WHERE name IS NOT NULL) AS name,
+               -- Tie-break same-period games by instance id (min for first, max for last).
+               CAST(arg_min(instance_id, (period, instance_id)) AS VARCHAR) AS first_iid,
+               CAST(arg_max(instance_id, (period, instance_id)) AS VARCHAR) AS last_iid
+        FROM per_inst GROUP BY membership_id
+      ),
+      ranked AS (
+        SELECT *, count(*) OVER() AS total_partners FROM agg
       )
-      SELECT membership_id, count(*) AS n, sum(d) AS t,
-             min(period) AS first_period, max(period) AS last_period,
-             arg_max(name, period) FILTER (WHERE name IS NOT NULL) AS name,
-             -- Tie-break same-period games by instance id (min for first, max for last).
-             CAST(arg_min(instance_id, (period, instance_id)) AS VARCHAR) AS first_iid,
-             CAST(arg_max(instance_id, (period, instance_id)) AS VARCHAR) AS last_iid
-      FROM per_inst GROUP BY membership_id
+      SELECT membership_id, n, t, first_period, last_period, name, first_iid, last_iid, total_partners
+      FROM ranked
       ORDER BY n DESC, t DESC LIMIT ${lim}`;
     const rows = (await db.all(sql)) as Array<{
       membership_id: string; n: number | bigint; t: number | bigint | null;
       first_period: string | null; last_period: string | null; name: string | null;
       first_iid: string | null; last_iid: string | null;
+      total_partners?: number | bigint | null;
     }>;
     await db.all('DROP TABLE IF EXISTS pw_mine');
     await db.all('DROP TABLE IF EXISTS pw_src');
     await db.all('DROP TABLE IF EXISTS pw_rows');
 
+    const totalPartners = rows.length
+      ? Number(rows[0].total_partners ?? rows.length)
+      : 0;
     const partners: PartnerRow[] = rows.map((r) => ({
       membershipId: String(r.membership_id),
       displayName: r.name || '',
@@ -555,8 +591,8 @@ export class PlayedWithService {
     await this.fillFromNameTable(db, partners);
     await this.fillMissingNames(partners);
     for (const p of partners) if (!p.displayName) { p.displayName = PRIVATE_GUARDIAN; p.nameSource = 'private'; }
-    logger.info('Played With timing', { bands: reads.length, instances: covered.length, readMs: tRead - tStart, aggMs: tAgg - tRead, namesMs: Date.now() - tAgg });
-    return { partners, coverage };
+    logger.info('Played With timing', { bands: reads.length, instances: covered.length, readMs: tRead - tStart, aggMs: tAgg - tRead, namesMs: Date.now() - tAgg, totalPartners });
+    return { partners, coverage, totalPartners };
   }
 
   /**

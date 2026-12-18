@@ -9,9 +9,11 @@ export function isRetryableDuckDbError(error: unknown): boolean {
   const msg = String(err?.message || error || '');
   // Intentional cancel on instance-lookup timeout — never retry.
   if (typ === 'INTERRUPT' || /interrupt/i.test(msg)) return false;
-  if (typ === 'Invalid' || typ === 'IO') return true;
+  if (typ === 'Invalid' || typ === 'IO' || typ === 'Serialization') return true;
   // Transient Windows parquet handoff sometimes yields a bare / empty Invalid Error.
   if (/^Invalid Error\s*$/i.test(msg.trim()) || msg === 'Invalid Error') return true;
+  // Concurrent parquet / prepared-statement races seen during D1 Played With + lookup.
+  if (/Serialization Error|Parameter Not Resolved/i.test(msg)) return true;
   return /Invalid Error|IO Error/i.test(msg);
 }
 

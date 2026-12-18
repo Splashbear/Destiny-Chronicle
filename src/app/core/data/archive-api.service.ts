@@ -65,6 +65,10 @@ export interface PlayedWithApiResult {
   /** Some included accounts are still building; partners cover the ready ones. */
   partial?: boolean;
   coverage?: PlayedWithCoverageInfo | null;
+  /** D1 Played With: false when roots are not configured (site keeps today's behaviour). */
+  available?: boolean;
+  game?: 'D1' | 'D2';
+  d1CoverageCaveat?: string | null;
 }
 
 /** One instance roster from POST /played-with/rosters (Activities fireteam toggle). */
@@ -350,9 +354,36 @@ export class PgcrApiService {
     }
   }
 
+  /**
+   * Cheap GET /played-with/capabilities — no archive / parquet work.
+   * Used once per session to gate the D1 Played With UI.
+   */
+  async fetchPlayedWithCapabilities(): Promise<{
+    d1: { available: boolean; coverageNote?: string };
+  } | null> {
+    if (!environment.enablePlayedWith || !this.enabled) {
+      return null;
+    }
+    try {
+      return await firstValueFrom(
+        this.http.get<{ d1?: { available?: boolean; coverageNote?: string } }>(
+          this.url('/played-with/capabilities'),
+          { headers: this.headers() }
+        )
+      ).then((resp) => ({
+        d1: {
+          available: resp?.d1?.available === true,
+          coverageNote: resp?.d1?.coverageNote,
+        },
+      }));
+    } catch {
+      return null;
+    }
+  }
+
   async fetchPlayedWithStats(
     membershipIds: string[],
-    opts: { include?: string[]; sortBy?: string } = {}
+    opts: { include?: string[]; sortBy?: string; game?: 'D1' | 'D2' } = {}
   ): Promise<PlayedWithApiResult | null> {
     if (!environment.enablePlayedWith) {
       return null;
@@ -375,9 +406,18 @@ export class PgcrApiService {
           accounts?: PlayedWithAccount[];
           partial?: boolean;
           coverage?: PlayedWithCoverageInfo | null;
+          available?: boolean;
+          game?: 'D1' | 'D2';
+          d1CoverageCaveat?: string | null;
         }>(
           this.url('/played-with/stats'),
-          { membershipIds, include: opts.include, sortBy: opts.sortBy, limit: 500 },
+          {
+            membershipIds,
+            include: opts.include,
+            sortBy: opts.sortBy,
+            limit: 500,
+            game: opts.game,
+          },
           { headers: this.headers() }
         )
       );
@@ -393,7 +433,10 @@ export class PgcrApiService {
         progress: resp?.progress ?? null,
         accounts: resp?.accounts ?? [],
         partial: !!resp?.partial,
-        coverage: resp?.coverage ?? null
+        coverage: resp?.coverage ?? null,
+        available: resp?.available,
+        game: resp?.game,
+        d1CoverageCaveat: resp?.d1CoverageCaveat ?? null,
       };
     } catch {
       return null;
