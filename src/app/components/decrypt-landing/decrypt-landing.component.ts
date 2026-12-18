@@ -133,7 +133,7 @@ const BODY_LOCK_CLASS = 'dc-engram-gate-open';
             ★ Favorites
           </button>
           <p class="dc-engram-gate__panel-help">
-            Enter after each name, then Decrypt — same multi-name lookup as the site.
+            Enter after each name, then Decrypt.
           </p>
         </div>
       </aside>
@@ -706,7 +706,7 @@ export class DecryptLandingComponent implements OnInit, OnDestroy, OnChanges {
     const who = this.guardianLabel?.trim();
     if (who) return who;
     if (this.searchOpen) {
-      return 'Same lookup as the site · multiple names supported';
+      return 'Multiple names supported';
     }
     // Phones already use the 2D fallback — no drag-to-rotate (MOBILE_UX Phase 0).
     if (this.isPhoneViewport()) return 'Tap to open search';
