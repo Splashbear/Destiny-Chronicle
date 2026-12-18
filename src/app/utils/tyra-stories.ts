@@ -255,11 +255,11 @@ export function buildStoryOverTime(sources: TyraStorySources): TyraStoryLine | n
     const behindRows = raidPartnerCounts
       .filter(p => p.name !== raidLead.name && p.n >= TYRA_STORY_PARTNER_FLOOR)
       .slice(0, 3);
-    const behind = behindRows.map(p => p.name);
+    const behind = behindRows.map(p => `${p.name} (${p.n})`);
     const close =
       behindRows.length > 0 &&
       behindRows.every(p => p.n >= raidLead.n * TYRA_STORY_CLOSE_BEHIND_RATIO);
-    let raidSent = `In raids, ${raidLead.name} is the Guardian you've raided with most, with ${raidLead.n} raid games together`;
+    let raidSent = `In raids, ${raidLead.name} is the Guardian you've raided with most, with ${raidLead.n} raid attempts together`;
     if (behind.length && close) {
       raidSent += `, and ${formatNameList(behind)} ${behind.length === 1 ? 'is' : 'are'} close behind`;
     } else if (behind.length) {
@@ -269,14 +269,14 @@ export function buildStoryOverTime(sources: TyraStorySources): TyraStoryLine | n
     parts.push(raidSent);
 
     if (allLead) {
-      parts.push(`Across all activities, ${allLead.name} leads.`);
+      parts.push(`Across all activities, ${allLead.name} leads with ${allLead.n} activities together.`);
     }
 
     // First-played names the same top raid partner, not the all-modes leader.
     const first = firstTogetherSentence(raidLead.name, sources);
     if (first) parts.push(first);
   } else if (allLead) {
-    parts.push(`Across all activities, ${allLead.name} leads.`);
+    parts.push(`Across all activities, ${allLead.name} leads with ${allLead.n} activities together.`);
   }
 
   // Main fact is raid weeks — already present.
