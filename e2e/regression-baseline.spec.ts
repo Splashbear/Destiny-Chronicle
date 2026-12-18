@@ -93,15 +93,10 @@ test.describe('Regression baseline (Splashbear PSN + Puddlecubs D1)', () => {
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90_000 });
     await waitForProbe(page);
 
-    // Prefer success UI; fall back to probe readiness (stats + firsts maps).
-    try {
-      await page
-        .getByText(/All Profiles Loaded|profile loaded successfully|Successfully loaded/i)
-        .waitFor({ state: 'visible', timeout: Math.min(LOAD_TIMEOUT_MS, 180_000) });
-    } catch {
-      // continue — probe ready is authoritative
-    }
-
+    // Do not wait on the old "All Profiles Loaded" / "Successfully loaded" DOM text:
+    // "All Profiles Loaded" was removed in 19d1489, and showSuccessMessage() calls
+    // window.alert() (returning early under navigator.webdriver) without writing to the DOM.
+    // Waiting on it burned a full 180s timeout before checking the authoritative probe ready().
     try {
       await waitForSnapshotReady(page);
     } catch (err) {

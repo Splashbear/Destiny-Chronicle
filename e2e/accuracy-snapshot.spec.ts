@@ -266,6 +266,7 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
     expect(Number.isFinite(snap.browseReadyMs)).toBe(true);
     expect((snap.browseReadyMs as number) >= 0).toBe(true);
     expect(snap.timingsInformational).toBe(true);
+    expect(snap.timings).toBeDefined();
     expect(snap.timings?.browseReadyDefinition).toBe(ACCURACY_BROWSE_READY_DEFINITION);
     for (const key of [
       'browseReady',
@@ -280,11 +281,10 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
       'timeInActivities',
     ] as const) {
       const span = snap.timings?.[key];
-      if (span) {
-        expect(isValidPhaseTiming(span), `invalid timing for ${key}: ${JSON.stringify(span)}`).toBe(
-          true
-        );
-      }
+      expect(span, `missing timing for ${key}`).toBeDefined();
+      expect(isValidPhaseTiming(span!), `invalid timing for ${key}: ${JSON.stringify(span)}`).toBe(
+        true
+      );
     }
     expect(snap.timezoneId).toBe(ACCURACY_TIMEZONE_ID);
     const unloaded = snap.accounts.filter((a) => a.timeInActivitiesLoaded !== true).map((a) => a.key);

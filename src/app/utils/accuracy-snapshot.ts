@@ -314,7 +314,11 @@ export interface AccuracySnapshot {
   browseReadyMs?: number;
   /** Per-phase and per-account timings (informational only — excluded from diff gates). */
   timings?: AccuracyTimings;
-  /** When true, browseReadyMs and timings are excluded from the gated canonical form. */
+  /**
+   * Marks browseReadyMs and timings as informational only. canonicalAccuracySnapshot
+   * always strips browseReadyMs, timings, and timingsInformational from canonical
+   * snapshots and diffs regardless of this flag's value.
+   */
   timingsInformational?: boolean;
   knownWrong: AccuracyKnownWrong[];
   playedWithProbe: AccuracyPlayedWithProbe;
