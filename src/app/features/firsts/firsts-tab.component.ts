@@ -2,11 +2,14 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ChangeDetectionStrategy, Component, Directive, ElementRef, HostListener, inject, Input, OnChanges, OnDestroy } from '@angular/core';
 import { FIRSTS_HOST } from './firsts-host.token';
+import { GuardianAnniversaryCardComponent } from './guardian-anniversary-card.component';
 import { TyraLineComponent } from '../../components/tyra-line/tyra-line.component';
+import { FireteamStatsService } from '../../services/fireteam-stats.service';
 import { TextViewService } from '../../services/text-view.service';
 import { TyraNarratorService } from '../../services/tyra-narrator.service';
 import { ActivityFirstCompletion } from '../../models/guardian-firsts.model';
 import { resolveGame } from '../../utils/destiny-game';
+import { buildGuardianAnniversaryCard, type GuardianAnniversaryCard } from '../../utils/guardian-anniversary-card';
 import { completedClearRows, firstTags, pageSections, yearsAgoLabel } from '../../utils/text-tab-rows';
 
 const firstsClicks = new WeakMap<HTMLElement, { kind: string; payload: unknown; flag?: boolean }>();
@@ -57,7 +60,7 @@ interface TextFirstRow {
 @Component({
   selector: 'app-firsts-tab',
   standalone: true,
-  imports: [CommonModule, FormsModule, FirstsClickDirective, TyraLineComponent],
+  imports: [CommonModule, FormsModule, FirstsClickDirective, GuardianAnniversaryCardComponent, TyraLineComponent],
   templateUrl: './firsts-tab.component.html',
   styleUrls: ['../../components/player-search/player-search-tab-shared.scss'],
   changeDetection: ChangeDetectionStrategy.Default,
@@ -67,8 +70,77 @@ export class FirstsTabComponent {
   readonly ps = inject(FIRSTS_HOST);
   readonly text = inject(TextViewService);
   readonly tyra = inject(TyraNarratorService);
+  private readonly fireteamStats = inject(FireteamStatsService, { optional: true });
   readonly pageSize = 40;
   textPages = 1;
+  private anniversaryCacheKey = '';
+  private anniversaryCache: GuardianAnniversaryCard | null = null;
+
+  /**
+   * Compact Guardian Anniversary Card built strictly from already-loaded client data.
+   * Zero network/API calls; memoized so change detection stays cheap.
+   */
+  anniversaryCard(): GuardianAnniversaryCard | null {
+    const players: Array<{ displayName?: string; game?: string; membershipId?: string }> = this.ps.selectedPlayers || [];
+    if (!players.length) return null;
+
+    const games: Array<'D1' | 'D2'> = [];
+    if (players.some(p => p.game === 'D1')) games.push('D1');
+    if (players.some(p => p.game === 'D2')) games.push('D2');
+    if (!games.length) return null;
+
+    const firstD1 = games.includes('D1') ? this.ps.getAggregateFirstEver?.('D1') : undefined;
+    const firstD2 = games.includes('D2') ? this.ps.getAggregateFirstEver?.('D2') : undefined;
+    const stats = this.ps.accountStats;
+    const plats: Array<{ timeInActivitiesAtLeast?: boolean }> = this.ps.perPlatformStats || [];
+    const atLeast = Boolean(stats?.totalActivityTimeAtLeast || plats.some(p => p?.timeInActivitiesAtLeast));
+    const firsts: ActivityFirstCompletion[] = this.ps.guardianFirsts || [];
+    const eras = this.ps.tyraInsightEras || null;
+    const dayRollup = this.ps.tyraInsightDayRollup || null;
+    const partners = this.fireteamStats?.getLastKnownPartners?.(this.ps.tyraPartnerLookupKey) || [];
+    const title = this.ps.dossierHeaderTitle || players[0]?.displayName || 'Guardian';
+
+    const key = [
+      title,
+      games.join(','),
+      firstD1?.period || '',
+      firstD2?.period || '',
+      stats?.totalActivities ?? '',
+      stats?.totalActivityTime ?? '',
+      atLeast ? '1' : '0',
+      firsts.length,
+      eras?.length ?? 0,
+      Object.keys(dayRollup?.D1?.daySeconds || {}).length,
+      Object.keys(dayRollup?.D2?.daySeconds || {}).length,
+      partners.length,
+      partners[0]?.displayName || '',
+      partners[0]?.activitiesTogether ?? 0,
+    ].join('|');
+
+    if (key === this.anniversaryCacheKey) return this.anniversaryCache;
+
+    this.anniversaryCacheKey = key;
+    this.anniversaryCache = buildGuardianAnniversaryCard({
+      title,
+      games,
+      firstDays: [
+        firstD1
+          ? { game: 'D1', period: firstD1.period, activityName: this.ps.getActivityName?.(firstD1, true) }
+          : null,
+        firstD2
+          ? { game: 'D2', period: firstD2.period, activityName: this.ps.getActivityName?.(firstD2, false) }
+          : null,
+      ],
+      totalActivities: typeof stats?.totalActivities === 'number' ? stats.totalActivities : null,
+      timeInActivitiesSeconds: typeof stats?.totalActivityTime === 'number' ? stats.totalActivityTime : null,
+      timeInActivitiesAtLeast: atLeast,
+      guardianFirsts: firsts,
+      dayRollup,
+      eras,
+      partners,
+    });
+    return this.anniversaryCache;
+  }
 
   /** ≤1024px headline from already-loaded firsts (no invented counts). */
   mobileHeadline(): { line: string } {
