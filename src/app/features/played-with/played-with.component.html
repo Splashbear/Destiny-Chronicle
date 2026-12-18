@@ -96,7 +96,7 @@
       <div *ngFor="let row of page.sections[0]?.rows || []" class="text-prow">
         <button
           type="button"
-          class="text-day-name text-left hover:underline focus-visible:underline min-h-[44px] inline-flex items-center bg-transparent border-0 p-0 cursor-pointer"
+          class="text-day-name text-left underline underline-offset-2 decoration-white/50 hover:decoration-white focus-visible:decoration-white min-h-[44px] inline-flex items-center bg-transparent border-0 p-0 cursor-pointer"
           (click)="openSharedChronicle(row)">
           {{ partnerName(row.displayName) }}
         </button>
@@ -149,7 +149,7 @@
           <td class="py-1.5 px-4">
             <button
               type="button"
-              class="text-left text-white font-medium hover:text-[var(--destiny-gold)] hover:underline focus-visible:underline transition-colors min-h-[44px] inline-flex items-center"
+              class="text-left text-white font-medium underline underline-offset-2 decoration-white/50 hover:text-[var(--destiny-gold)] hover:decoration-[var(--destiny-gold)] focus-visible:text-[var(--destiny-gold)] focus-visible:decoration-[var(--destiny-gold)] transition-colors min-h-[44px] inline-flex items-center"
               (click)="openSharedChronicle(row)">
               {{ row.displayName }}
             </button>
@@ -175,7 +175,7 @@
       <div class="played-with-partner-card__head">
         <button
           type="button"
-          class="played-with-partner-card__name text-left hover:underline focus-visible:underline min-h-[44px] inline-flex items-center bg-transparent border-0 p-0 cursor-pointer"
+          class="played-with-partner-card__name text-left underline underline-offset-2 decoration-white/50 hover:text-[var(--destiny-gold)] hover:decoration-[var(--destiny-gold)] focus-visible:text-[var(--destiny-gold)] focus-visible:decoration-[var(--destiny-gold)] min-h-[44px] inline-flex items-center bg-transparent border-0 p-0 cursor-pointer"
           (click)="openSharedChronicle(row)">
           {{ row.displayName }}
         </button>
