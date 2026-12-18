@@ -289,9 +289,20 @@ const RELEASE_ORDER_UNKNOWN = 999;
  * showing them separately would mis-categorize them (e.g. under Patrol).
  */
 const EXCLUDE_FROM_BREAKDOWN = new Set<string>([
-  'locus of wailing grief', // Warlord's Ruin encounter
-  // Add more encounter names as needed, e.g. other dungeon/raid encounter nodes
+  // Add encounter names as needed, e.g. other dungeon/raid encounter nodes
 ]);
+
+/**
+ * D2 encounter nodes Bungie reports separately (e.g. under Patrol) that should stay counted
+ * in Breakdown under their parent dungeon/raid rather than being excluded or shown as Patrol.
+ */
+const REBUCKET_ENCOUNTER_ROWS: Record<string, { baseName: string; variantName: string; mode: number }> = {
+  'locus of wailing grief': {
+    baseName: "Warlord's Ruin",
+    variantName: 'Locus of Wailing Grief',
+    mode: 82, // Dungeon
+  },
+};
 
 /**
  * Name-based section overrides. Activities matching these rules are grouped into
@@ -647,17 +658,18 @@ export class ActivityBreakdownService {
     else if (classified.bucket === 'trials-too' || classified.bucket === 'trials-freelance') effectiveMode = 84;
     else if (rawMode === 94 || rawMode === 29) effectiveMode = rawMode;
 
-    const isD1 = game === 'D1';
     const referenceId = String(refId);
-    const { baseName, variantName } = this.namesForReference(referenceId, game);
-    if (EXCLUDE_FROM_BREAKDOWN.has(baseName.toLowerCase().trim())) return null;
+    const { baseName: rawBaseName, variantName: rawVariantName } = this.namesForReference(referenceId, game);
+    const baseNameLower = rawBaseName.toLowerCase().trim();
+    const rebucket = game === 'D2' ? REBUCKET_ENCOUNTER_ROWS[baseNameLower] : undefined;
+    if (!rebucket && EXCLUDE_FROM_BREAKDOWN.has(baseNameLower)) return null;
 
     return {
       referenceId,
       game,
-      baseName,
-      variantName,
-      mode: effectiveMode,
+      baseName: rebucket ? rebucket.baseName : rawBaseName,
+      variantName: rebucket ? rebucket.variantName : rawVariantName,
+      mode: rebucket ? rebucket.mode : effectiveMode,
       runs: 1,
       clears: 0,
       fails: 0,
@@ -775,7 +787,7 @@ export class ActivityBreakdownService {
       const [referenceId, game] = key.split('|');
       const isD1 = game === 'D1';
       const name = this.manifest.getActivityName(referenceId, isD1);
-      const mode = agg.mode ?? 0;
+      let mode = agg.mode ?? 0;
       let baseName: string;
       let variantName: string;
       if (isD1) {
@@ -801,9 +813,15 @@ export class ActivityBreakdownService {
         }
       }
       const baseNameLower = baseName.toLowerCase().trim();
-
-      // Exclude dungeon/raid encounter nodes so they don't appear as standalone activities
-      if (EXCLUDE_FROM_BREAKDOWN.has(baseNameLower)) continue;
+      const rebucket = !isD1 ? REBUCKET_ENCOUNTER_ROWS[baseNameLower] : undefined;
+      if (rebucket) {
+        baseName = rebucket.baseName;
+        variantName = rebucket.variantName;
+        mode = rebucket.mode;
+      } else if (EXCLUDE_FROM_BREAKDOWN.has(baseNameLower)) {
+        // Exclude dungeon/raid encounter nodes so they don't appear as standalone activities
+        continue;
+      }
       const runs = agg.runs;
       const clears = agg.clears;
       const fails = Math.max(0, runs - clears);

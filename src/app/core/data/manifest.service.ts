@@ -352,6 +352,10 @@ export class DestinyManifestService {
     if (!isD1 && isAnyPantheonActivity(refIdStr, activityName)) {
       return 'raid';
     }
+    // Warlord's Ruin encounter node Bungie reports under Patrol (mode 6)
+    if (!isD1 && (resolvedName || '').toLowerCase().trim().startsWith('locus of wailing grief')) {
+      return 'dungeon';
+    }
 
     // D1 raid hashes (all known D1 raid activity referenceIds)
     const D1_RAID_HASHES = [

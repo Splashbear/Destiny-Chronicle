@@ -54,4 +54,18 @@ describe('DestinyManifestService.getActivityType', () => {
     expect(svc.getActivityType('9990002', 0, false)).toBe('patrol');
     expect(svc.getActivityType('9990003', 0, false)).toBe('other');
   });
+
+  it('classifies Locus of Wailing Grief as dungeon even when Bungie reports Patrol mode 6', () => {
+    const http = { get: jasmine.createSpy('get').and.returnValue(new Subject<unknown>()) };
+    const svc = makeService(http);
+    svc.loadFromArchive(
+      {
+        '555001': { displayProperties: { name: 'Locus of Wailing Grief' }, activityModeTypes: [6] },
+      },
+      {}
+    );
+
+    expect(svc.getActivityType('555001', 6, false)).toBe('dungeon');
+    expect(svc.getActivityType('555001', 0, false)).toBe('dungeon');
+  });
 });

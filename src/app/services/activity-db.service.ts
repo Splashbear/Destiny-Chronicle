@@ -1796,6 +1796,15 @@ export class ActivityDbService extends Dexie {
         type = 'raid';
       } else {
         // D2: only raids & dungeons
+        // Encounter sub-nodes (e.g. Locus of Wailing Grief in Warlord's Ruin) are not full dungeon clears.
+        const encounterName = (
+          this.manifest.getActivityName(activityHash, false) ||
+          (this.manifest.getActivityDefinitionRaw?.(activityHash)?.displayProperties as { name?: string } | undefined)?.name ||
+          ''
+        ).toLowerCase().trim();
+        if (encounterName.startsWith('locus of wailing grief')) {
+          continue;
+        }
         // Check if this might be a contest mode raid or dungeon that wasn't identified
         if (type !== 'raid' && type !== 'dungeon') {
           // Check if the manifest name suggests this is a raid or dungeon (e.g., contains "Contest" or known names)
