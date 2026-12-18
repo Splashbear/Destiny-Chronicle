@@ -59,6 +59,8 @@ export interface FilteredActivitiesBrowseHost {
   checkAndShowAnniversaryBanner(): void;
   /** Phase 7: arm ≤1024 scroll beacon when the dossier day load finishes. */
   syncScrollDepthBeacon(): void;
+  /** Recompute Account Summary after browse marks accounts complete (IDB settled). */
+  emitStatsDebounce?(): void;
 }
 
 /**
@@ -223,6 +225,8 @@ export class FilteredActivitiesBrowseService {
 
         if (markAccountsComplete) {
           this.markAccountsComplete(host);
+          // Sync finished writing + status complete → flip timeInActivitiesLoaded.
+          host.emitStatsDebounce?.();
         }
 
         host.detectChanges();

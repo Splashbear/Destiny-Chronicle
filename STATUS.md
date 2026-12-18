@@ -3,6 +3,19 @@
 > **Grokbot / handoff read this section first.**
 > Bot owns `~/agent-tools/cursor-handoff/BOT_DECISIONS.md` (Cursor does not overwrite it).
 
+## Progress (2026-12-16) — timeInActivitiesLoaded after IDB write (review only, no merge)
+
+### Website (branch `fix/time-in-activities-loaded-after-idb-write`, [PR #194](https://github.com/Splashbear/Destiny-Chronicle/pull/194))
+- **#193 flake (partial after strict loaded wait):** `d2-psn-splashbear` acts **17697→17526** / time **18147287→17875316**; `d2-xbox-splashbear` **1749→1743** / **1745898→1738519**; aggregate **28932→28755** / **30438071→30158721**.
+- Root cause: `timeInActivitiesLoaded` flipped true on any IDB rows while chunked `addActivities` / account sync still running (and `loadAccountRows` could overwrite the in-memory cache with a mid-write IDB snapshot).
+- Fix: `ActivityDbService` write-depth around chunked put/add; readers `whenActivityWritesIdle` before cache/IDB read; calculator `loaded` only when rows + `isAccountActivitySyncComplete` + writes idle; UI `statsPending` / `—` while sync or writes in flight.
+- Follow-up: status `error` is **not** sync-complete — `timeInActivitiesLoaded=false` and Account Summary shows **Incomplete — retry** (error styling).
+- Unit: flag stays false until write promise resolves; error → loaded false + incomplete.
+- Five cold-IDB gated accuracy captures back-to-back: all **MATCH** baseline (`28932` / `30438071`), no retries.
+- Cold 6-account loadMs (same machine, cold IDB, 2 runs each): **master** 295313 / 299224; **this branch** 297138 / 295272 (~same).
+- Gated accuracy once after incomplete follow-up: **MATCH**.
+- **Do not merge** until Travis reviews.
+
 ## Progress (2026-12-16) — Step 2 Fix 5 GA page_location path only (review only, no merge)
 
 ### Website (branch `fix/ga-page-location-path`, [PR #193](https://github.com/Splashbear/Destiny-Chronicle/pull/193))

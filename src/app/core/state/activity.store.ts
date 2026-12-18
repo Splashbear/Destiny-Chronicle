@@ -8,6 +8,7 @@ export interface ActivityPlatformStat {
   timeInActivitiesSeconds?: number;
   timeInActivitiesAtLeast?: boolean;
   timeInActivitiesLoaded?: boolean;
+  timeInActivitiesIncomplete?: boolean;
   totalActivities: number;
   totalSeals: number;
   game: 'D1' | 'D2';
@@ -25,6 +26,11 @@ export interface ActivityAggregates {
   timeInLoadedActivities: number;
   /** True when timeInLoadedActivities includes uint16-capped rows. */
   timeInLoadedActivitiesAtLeast: boolean;
+  /**
+   * False until account sync finished writing to IDB — UI shows "not loaded" / pending.
+   * Never infer solely from totalActivities > 0 (partial mid-sync rows).
+   */
+  timeInActivitiesLoaded: boolean;
   /** Bungie character minutesPlayed (seconds) — includes orbit. */
   timeFromBungie: number;
   totalSeals: number;
@@ -47,6 +53,7 @@ const EMPTY_AGGREGATES: ActivityAggregates = {
   totalActivities: 0,
   timeInLoadedActivities: 0,
   timeInLoadedActivitiesAtLeast: false,
+  timeInActivitiesLoaded: false,
   timeFromBungie: 0,
   totalSeals: 0,
   perType: {}
@@ -62,6 +69,8 @@ export class ActivityStore {
   private readonly _perPlatform = signal<ActivityPlatformStat[]>([]);
   private readonly _loadingStats = signal(false);
   private readonly _profileLoadInProgress = signal(false);
+  /** True while account sync / IDB writes mean summary numbers are not settled yet. */
+  private readonly _activityDataPending = signal(false);
   private readonly _selectedPlayerCount = signal(0);
 
   readonly aggregates = this._aggregates.asReadonly();
@@ -76,13 +85,15 @@ export class ActivityStore {
   readonly totalSeals = computed(() => this._aggregates().totalSeals);
 
   /**
-   * While true, UI must show `—` for count/time — never a misleading 0.
+   * While true, UI must show `—` for count/time — never a misleading 0 or partial mid-sync total.
    * Matches former PlayerSearchComponent.accountStatsPending.
    */
   readonly statsPending = computed(() => {
     if (this._loadingStats()) return true;
+    if (this._activityDataPending()) return true;
     if (this._selectedPlayerCount() === 0) return false;
-    return this._profileLoadInProgress() && this._aggregates().totalActivities === 0;
+    // Profile load in progress: keep loading state even after the first IDB rows land.
+    return this._profileLoadInProgress();
   });
 
   /** null while pending — templates render as `—`. */
@@ -102,8 +113,7 @@ export class ActivityStore {
       totalTime: a.timeInLoadedActivities,
       totalActivityTime: a.timeInLoadedActivities,
       totalActivityTimeAtLeast: a.timeInLoadedActivitiesAtLeast,
-      // Loaded once we have any IDB activity rows (or explicit flag from setFromAccountStats).
-      totalActivityTimeLoaded: a.totalActivities > 0,
+      totalActivityTimeLoaded: a.timeInActivitiesLoaded,
       bungieTotalTime: a.timeFromBungie,
       totalActivityCount: a.totalActivities,
       totalSeals: a.totalSeals,
@@ -117,6 +127,11 @@ export class ActivityStore {
 
   setProfileLoadInProgress(v: boolean): void {
     this._profileLoadInProgress.set(!!v);
+  }
+
+  /** Sync incomplete or IDB activity writes still in flight — show `—`, not a number. */
+  setActivityDataPending(v: boolean): void {
+    this._activityDataPending.set(!!v);
   }
 
   setLoadingStats(v: boolean): void {
@@ -152,13 +167,15 @@ export class ActivityStore {
     perPlatform: ActivityPlatformStat[] = []
   ): void {
     const count = stats.totalActivityCount ?? 0;
-    const loaded = stats.totalActivityTimeLoaded ?? count > 0;
+    // Explicit false wins — do not infer loaded from row count (mid-sync partials).
+    const loaded = stats.totalActivityTimeLoaded === true;
     // Never fall back to Bungie profile minutes for activity time.
     const timeInLoaded = loaded ? (stats.totalActivityTime ?? 0) : 0;
     this._aggregates.set({
       totalActivities: count,
       timeInLoadedActivities: timeInLoaded,
       timeInLoadedActivitiesAtLeast: !!stats.totalActivityTimeAtLeast,
+      timeInActivitiesLoaded: loaded,
       timeFromBungie: stats.bungieTotalTime ?? 0,
       totalSeals: stats.totalSeals ?? 0,
       perType: stats.perType ? { ...stats.perType } : {}

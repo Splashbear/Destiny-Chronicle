@@ -75,6 +75,13 @@ export interface AccountStatsCalculatorHost {
   syncActivityStore(): void;
   detectChanges(): void;
   checkAndShowAnniversaryBanner(): void;
+  /**
+   * True once this account's activity history sync finished successfully (status
+   * complete, or idle recalculation with no in-progress load). Never true for error.
+   */
+  isAccountActivitySyncComplete(player: PlayerSearchDisplay): boolean;
+  /** True when account loading status is terminal error — UI shows Incomplete — retry. */
+  isAccountActivitySyncFailed(player: PlayerSearchDisplay): boolean;
 }
 
 /**
@@ -110,7 +117,7 @@ export class AccountStatsCalculatorService {
       const activityCountByKey = new Map<string, number>();
       const activityTimeByKey = new Map<
         string,
-        { seconds: number; atLeast: boolean; loaded: boolean }
+        { seconds: number; atLeast: boolean; loaded: boolean; incomplete: boolean }
       >();
       let totalActivities = 0;
       let totalActivityTime = 0;
@@ -131,18 +138,29 @@ export class AccountStatsCalculatorService {
           .map(getCharacterId)
           .filter((id): id is string => !!id);
 
+        // Await chunked write/tx completion before reading — never sum a mid-write cache.
+        if (typeof this.activityDb.whenActivityWritesIdle === 'function') {
+          await this.activityDb.whenActivityWritesIdle(pl.membershipId, game);
+        }
+
         // Game-aware IDB read — D1 and D2 never mix. Current characters only.
         const acts = await this.activityDb.getActivitiesForMembershipAndGame(
           pl.membershipId,
           game
         );
         const forChars = filterStoredActivitiesByCharacterIds(acts, charIds);
-        const loaded = forChars.length > 0;
+        // Loaded only after this account's sync finished writing to IDB (await write/tx,
+        // not fetch). Mid-sync / mid-chunk / error must not flip timeInActivitiesLoaded.
+        const syncComplete = host.isAccountActivitySyncComplete(pl);
+        const syncFailed = host.isAccountActivitySyncFailed(pl);
+        const writesIdle = !this.activityDb.hasActivityWritesInFlight(pl.membershipId, game);
+        const loaded = forChars.length > 0 && syncComplete && writesIdle && !syncFailed;
         const sum = sumStoredActivityTime(forChars);
         activityTimeByKey.set(key, {
           seconds: loaded ? sum.seconds : 0,
           atLeast: loaded ? sum.atLeast : false,
           loaded,
+          incomplete: syncFailed,
         });
         if (loaded) {
           anyActivityTimeLoaded = true;

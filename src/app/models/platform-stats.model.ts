@@ -16,6 +16,11 @@ export interface PlatformStats {
    * UI shows "not loaded", never 0h.
    */
   timeInActivitiesLoaded?: boolean;
+  /**
+   * True when account sync ended in error — UI shows "Incomplete — retry"
+   * (not a final number; same error styling as not-loaded).
+   */
+  timeInActivitiesIncomplete?: boolean;
   totalActivities: number;
   totalSeals: number;
   game: 'D1' | 'D2';

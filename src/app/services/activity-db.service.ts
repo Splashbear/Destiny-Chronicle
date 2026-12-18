@@ -31,7 +31,7 @@ import { canonicalAccountKey } from '../utils/account-key';
 import { flawlessFromPgcr, soloFromPgcr } from '../utils/solo-from-pgcr';
 import { countClearsByBaseName } from '../utils/family-clear-counts';
 import { baseActivityNameFromVersioned } from '../utils/date-activity-grouping';
-import { chunkedBulkAddAssignIds, chunkedBulkPut } from '../utils/chunked-table-write';
+import { chunkedBulkAddAssignIds, chunkedBulkPut, yieldToUi } from '../utils/chunked-table-write';
 import {
   mergeEarliestFlawlessRaidClear,
   type FlawlessRaidClear,
@@ -141,6 +141,12 @@ export class ActivityDbService extends Dexie {
   /** Full rows for an account, filled by the first read and updated after writes. */
   private readonly accountRows = new MembershipRowCache<StoredActivity[]>();
   private readonly accountReadLocks = new Map<string, Promise<StoredActivity[]>>();
+  /**
+   * In-flight chunked IDB writes (addActivities). Account Summary must not treat
+   * partial rows as loaded while depth > 0 — accuracy probes were capturing mid-write.
+   */
+  private activityWriteDepth = 0;
+  private readonly activityWriteDepthByAccount = new Map<string, number>();
   private filteredActivitiesCache: LRUCache<StoredActivity[]> = { maxSize: 100, data: new Map() };
   private firstEverActivities: LRUCache<ActivityFirstCompletion> = { maxSize: 50, data: new Map() };
   private guardianFirstsCache: LRUCache<ActivityFirstCompletion[]> = { maxSize: 100, data: new Map() };
@@ -568,25 +574,71 @@ export class ActivityDbService extends Dexie {
     return activityMatchesMembershipGame(row, game);
   }
 
+  /**
+   * True while addActivities still has an open chunked write (await write/tx, not fetch).
+   * Pass membershipId+game to scope to one account; omit for any in-flight write.
+   */
+  hasActivityWritesInFlight(membershipId?: string, game?: 'D1' | 'D2'): boolean {
+    if (membershipId && game) {
+      return (this.activityWriteDepthByAccount.get(this.accountGameKey(membershipId, game)) || 0) > 0;
+    }
+    return this.activityWriteDepth > 0;
+  }
+
+  /** Wait until chunked IDB writes for this membership|game (or any) have finished. */
+  async whenActivityWritesIdle(membershipId?: string, game?: 'D1' | 'D2'): Promise<void> {
+    const key =
+      membershipId && game ? this.accountGameKey(membershipId, game) : null;
+    while (key ? (this.activityWriteDepthByAccount.get(key) || 0) > 0 : this.activityWriteDepth > 0) {
+      await yieldToUi();
+    }
+  }
+
+  private beginActivityWrite(accountKeys: Iterable<string>): void {
+    this.activityWriteDepth++;
+    for (const key of accountKeys) {
+      this.activityWriteDepthByAccount.set(
+        key,
+        (this.activityWriteDepthByAccount.get(key) || 0) + 1
+      );
+    }
+  }
+
+  private endActivityWrite(accountKeys: Iterable<string>): void {
+    this.activityWriteDepth = Math.max(0, this.activityWriteDepth - 1);
+    for (const key of accountKeys) {
+      const next = (this.activityWriteDepthByAccount.get(key) || 1) - 1;
+      if (next <= 0) {
+        this.activityWriteDepthByAccount.delete(key);
+      } else {
+        this.activityWriteDepthByAccount.set(key, next);
+      }
+    }
+  }
+
   async addActivities(activities: StoredActivity[]) {
     await this.initPromise;
+    const membershipIds = [...new Set(activities.map(activity => activity.membershipId).filter(Boolean))];
+    const gamePairs = new Map<string, 'D1' | 'D2'>();
+    for (const activity of activities) {
+      if (!activity.membershipId) continue;
+      const g = activity.game === 'D1' ? 'D1' : 'D2';
+      gamePairs.set(this.accountGameKey(activity.membershipId, g), g);
+    }
+    const writeKeys = [...gamePairs.keys()];
+    // Read/plan before raising write depth — readers await idle and must not deadlock us.
+    for (const [key, game] of gamePairs) {
+      const membershipId = key.slice(0, key.lastIndexOf('|'));
+      await this.readAccountRows(membershipId, game);
+    }
+    const uniqueActivities = this.accountWriteIndex.plan(membershipIds, activities) as StoredActivity[];
+    if (uniqueActivities.length === 0) {
+      return;
+    }
+    this.beginActivityWrite(writeKeys);
     try {
-      const membershipIds = [...new Set(activities.map(activity => activity.membershipId).filter(Boolean))];
-      const gamePairs = new Map<string, 'D1' | 'D2'>();
-      for (const activity of activities) {
-        if (!activity.membershipId) continue;
-        const g = activity.game === 'D1' ? 'D1' : 'D2';
-        gamePairs.set(this.accountGameKey(activity.membershipId, g), g);
-      }
-      for (const [key, game] of gamePairs) {
-        const membershipId = key.slice(0, key.lastIndexOf('|'));
-        await this.readAccountRows(membershipId, game);
-      }
-      const uniqueActivities = this.accountWriteIndex.plan(membershipIds, activities) as StoredActivity[];
-      if (uniqueActivities.length === 0) {
-        return;
-      }
       // Chunked bulk writes (own transactions per chunk) keep large syncs responsive.
+      // Depth stays elevated until every chunk's transaction completes (incl. yield gaps).
       const withIds = uniqueActivities.filter(row => row.id != null);
       const withoutIds = uniqueActivities.filter(row => row.id == null);
       if (withIds.length) {
@@ -604,6 +656,8 @@ export class ActivityDbService extends Dexie {
     } catch (error) {
       console.error('[Dexie] Error adding activities:', error);
       throw error;
+    } finally {
+      this.endActivityWrite(writeKeys);
     }
   }
 
@@ -619,6 +673,9 @@ export class ActivityDbService extends Dexie {
       return [];
     }
     const key = this.accountGameKey(membershipId, game);
+    // Never serve / refill the cache while chunked writes are mid-transaction —
+    // a concurrent loadAccountRows was overwriting rememberAccountRows with partial IDB.
+    await this.whenActivityWritesIdle(membershipId, game);
     if (this.accountRows.has(key)) {
       return this.accountRows.get(key) || [];
     }
@@ -640,11 +697,16 @@ export class ActivityDbService extends Dexie {
     game: 'D1' | 'D2'
   ): Promise<StoredActivity[]> {
     const key = this.accountGameKey(membershipId, game);
+    await this.whenActivityWritesIdle(membershipId, game);
     const rows = await this.activities
       .where('membershipId')
       .equals(membershipId)
       .and(a => this.rowMatchesGame(a, game))
       .toArray();
+    // Writer may have started after our idle wait — retry rather than cache a partial.
+    if ((this.activityWriteDepthByAccount.get(key) || 0) > 0) {
+      return this.loadAccountRows(membershipId, game);
+    }
     noteIdbRead('accountRows', rows.length);
     const drop = placeholderIdsToDrop(rows);
     let kept = rows;
@@ -652,6 +714,9 @@ export class ActivityDbService extends Dexie {
       await this.activities.bulkDelete(drop);
       const dropSet = new Set(drop);
       kept = rows.filter(row => row.id == null || !dropSet.has(row.id as number));
+    }
+    if ((this.activityWriteDepthByAccount.get(key) || 0) > 0) {
+      return this.loadAccountRows(membershipId, game);
     }
     this.accountRows.set(key, kept);
     if (!this.accountWriteIndex.has(membershipId)) {

@@ -12,6 +12,7 @@ import { EmptyStateComponent } from '../../shared/ui/empty-state.component';
 import { d2PlayedWithMembershipIds } from '../../utils/played-with-accounts';
 import { FireteamLineView } from '../../utils/activities-fireteam-line';
 import { ACTIVITIES_HOST } from './activities-host.token';
+import { timeInActivitiesDisplayLabel } from '../../utils/time-in-activities-label';
 
 interface TextDaySection {
   year: string;
@@ -46,6 +47,23 @@ export class ActivitiesTabComponent implements DoCheck {
   private textCache: { sections: TextDaySection[]; total: number; shown: number } | null = null;
   /** Last host fingerprint that triggered a fireteam sync (never kick from the template). */
   private fireteamKickSig = '';
+
+  /** Per-account Time in activities chip — Incomplete — retry on sync error. */
+  timeInActivitiesLabel(plat: {
+    timeInActivitiesLoaded?: boolean;
+    timeInActivitiesIncomplete?: boolean;
+    timeInActivitiesSeconds?: number;
+    timeInActivitiesAtLeast?: boolean;
+  }): string {
+    return timeInActivitiesDisplayLabel({
+      pending: this.activityStore.statsPending(),
+      loaded: plat.timeInActivitiesLoaded === true,
+      incomplete: plat.timeInActivitiesIncomplete === true,
+      seconds: plat.timeInActivitiesSeconds || 0,
+      atLeast: !!plat.timeInActivitiesAtLeast,
+      formatSeconds: (s, opts) => this.ps.formatSecondsToHoursMinutes(s, opts),
+    });
+  }
 
   /**
    * Drive fireteam sync from host fingerprint changes (date / lookup / rows / expand),
