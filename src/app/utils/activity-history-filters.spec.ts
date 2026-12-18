@@ -61,4 +61,14 @@ describe('activity-history-filters', () => {
     ];
     expect(dedupeByInstanceId(rows).map(r => r.n)).toEqual([1, 3, 5]);
   });
+
+  it('dedupes same-character and cross-character rows sharing an instanceId on the same account', () => {
+    const rows = [
+      { membershipId: '4611', game: 'D1', characterId: 'c1', instanceId: '500' },
+      { membershipId: '4611', game: 'D1', characterId: 'c1', instanceId: '500' },
+      { membershipId: '4611', game: 'D1', characterId: 'c2', instanceId: '500' },
+      { membershipId: '4611', game: 'D1', characterId: 'c2', instanceId: '501' },
+    ];
+    expect(dedupeByInstanceId(rows).map(r => r.instanceId)).toEqual(['500', '501']);
+  });
 });

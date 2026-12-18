@@ -85,4 +85,33 @@ describe('account-stats-rollup', () => {
     expect(rows[0].emblemIcon).toBe('/e.png');
     expect(rows[0].className).toBe('Hunter');
   });
+
+  it('dedupes duplicate instanceId rows within each account key (same and cross-character) while keeping D1 and D2 separate', () => {
+    const act = (instanceId: string, characterId: string, mode: number, secs: number) =>
+      ({
+        characterId,
+        activityDetails: { instanceId, referenceId: mode, mode },
+        values: { timePlayedSeconds: { basic: { value: secs } } },
+      }) as unknown as ActivityHistory;
+
+    const { perType } = aggregatePerTypeFromActivities(
+      {
+        // Shared membershipId 4611: D1 has same-char dup ('100') and cross-char dup ('200')
+        'D1|1|4611': [
+          act('100', 'char-a', 4, 600),
+          act('100', 'char-a', 4, 600),
+          act('200', 'char-a', 4, 900),
+          act('200', 'char-b', 4, 900),
+        ],
+        // D2 on same membershipId 4611 also has instanceId '100' — must NOT collide with D1
+        'D2|1|4611': [
+          act('100', 'char-c', 4, 1200),
+          act('100', 'char-d', 4, 1200),
+        ],
+      },
+      () => 'raid',
+      (a) => Number((a as any).values.timePlayedSeconds.basic.value)
+    );
+    expect(perType['raid']).toEqual({ count: 3, time: 600 + 900 + 1200 });
+  });
 });
