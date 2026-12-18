@@ -3,10 +3,231 @@
   "label": "accuracy-splashbear-6",
   "source": "local-prod-archive",
   "baseUrl": "http://127.0.0.1:4200",
-  "capturedAt": "2026-12-16T04:30:10.589Z",
+  "capturedAt": "2026-12-18T05:52:47.106Z",
   "timezoneId": "America/New_York",
-  "loadTimeMs": 304453,
+  "loadTimeMs": 76135,
   "loadTimeInformational": true,
+  "browseReadyMs": 48342,
+  "timings": {
+    "browseReadyDefinition": "probe ready() returns true after initial profiles are loaded, before titles, tab stepping, breakdown, Played With, journal dates, medals, and time-in-activities",
+    "browseReady": {
+      "startMs": 0,
+      "endMs": 48342,
+      "durationMs": 48342
+    },
+    "titles": {
+      "startMs": 48342,
+      "endMs": 49152,
+      "durationMs": 810
+    },
+    "tabs": {
+      "startMs": 49152,
+      "endMs": 62931,
+      "durationMs": 13779,
+      "combinedWith": [
+        "breakdownTabLoad",
+        "playedWith"
+      ],
+      "perTab": {
+        "activities": {
+          "startMs": 49152,
+          "endMs": 49688,
+          "durationMs": 536
+        },
+        "firsts": {
+          "startMs": 49688,
+          "endMs": 50265,
+          "durationMs": 577
+        },
+        "breakdown": {
+          "startMs": 50265,
+          "endMs": 50835,
+          "durationMs": 570
+        },
+        "titles": {
+          "startMs": 50835,
+          "endMs": 51493,
+          "durationMs": 658
+        },
+        "playedWith": {
+          "startMs": 51493,
+          "endMs": 52336,
+          "durationMs": 843
+        },
+        "tyra": {
+          "startMs": 62330,
+          "endMs": 62930,
+          "durationMs": 600
+        }
+      }
+    },
+    "breakdownTabLoad": {
+      "startMs": 50265,
+      "endMs": 50835,
+      "durationMs": 570
+    },
+    "breakdown": {
+      "startMs": 67091,
+      "endMs": 67224,
+      "durationMs": 133,
+      "perAccount": {
+        "d2-xbox-splashbear": {
+          "startMs": 67091,
+          "endMs": 67102,
+          "durationMs": 11
+        },
+        "d2-psn-splashbear": {
+          "startMs": 67102,
+          "endMs": 67180,
+          "durationMs": 78
+        },
+        "d2-steam-splashbear": {
+          "startMs": 67180,
+          "endMs": 67185,
+          "durationMs": 5
+        },
+        "d1-xbox-splashbear": {
+          "startMs": 67185,
+          "endMs": 67209,
+          "durationMs": 24
+        },
+        "d1-psn-splashbear": {
+          "startMs": 67209,
+          "endMs": 67213,
+          "durationMs": 4
+        },
+        "d1-psn-puddlecubs": {
+          "startMs": 67213,
+          "endMs": 67224,
+          "durationMs": 11
+        }
+      }
+    },
+    "playedWith": {
+      "startMs": 51493,
+      "endMs": 62330,
+      "durationMs": 10837,
+      "perAccount": {
+        "d2-xbox-splashbear": {
+          "startMs": 52336,
+          "endMs": 61925,
+          "durationMs": 9589
+        },
+        "d2-psn-splashbear": {
+          "startMs": 61925,
+          "endMs": 62240,
+          "durationMs": 315
+        },
+        "d2-steam-splashbear": {
+          "startMs": 62240,
+          "endMs": 62330,
+          "durationMs": 90
+        }
+      }
+    },
+    "journal": {
+      "startMs": 62931,
+      "endMs": 67091,
+      "durationMs": 4160,
+      "perDate": {
+        "2015-09-15": {
+          "startMs": 63515,
+          "endMs": 64100,
+          "durationMs": 585
+        },
+        "2017-07-24": {
+          "startMs": 64100,
+          "endMs": 64701,
+          "durationMs": 601
+        },
+        "2017-09-06": {
+          "startMs": 64701,
+          "endMs": 65316,
+          "durationMs": 615
+        },
+        "2018-09-14": {
+          "startMs": 65316,
+          "endMs": 65914,
+          "durationMs": 598
+        },
+        "2020-11-10": {
+          "startMs": 65915,
+          "endMs": 66500,
+          "durationMs": 585
+        },
+        "2024-04-23": {
+          "startMs": 66500,
+          "endMs": 67091,
+          "durationMs": 591
+        }
+      }
+    },
+    "typeCounts": {
+      "startMs": 67224,
+      "endMs": 67255,
+      "durationMs": 31,
+      "perAccount": {
+        "d2-xbox-splashbear": {
+          "startMs": 67224,
+          "endMs": 67225,
+          "durationMs": 1
+        },
+        "d2-psn-splashbear": {
+          "startMs": 67225,
+          "endMs": 67246,
+          "durationMs": 21
+        },
+        "d2-steam-splashbear": {
+          "startMs": 67246,
+          "endMs": 67247,
+          "durationMs": 1
+        },
+        "d1-xbox-splashbear": {
+          "startMs": 67247,
+          "endMs": 67251,
+          "durationMs": 4
+        },
+        "d1-psn-splashbear": {
+          "startMs": 67251,
+          "endMs": 67252,
+          "durationMs": 1
+        },
+        "d1-psn-puddlecubs": {
+          "startMs": 67252,
+          "endMs": 67255,
+          "durationMs": 3
+        }
+      }
+    },
+    "medals": {
+      "startMs": 67255,
+      "endMs": 69716,
+      "durationMs": 2461,
+      "perAccount": {
+        "d1-xbox-splashbear": {
+          "startMs": 67256,
+          "endMs": 68433,
+          "durationMs": 1177
+        },
+        "d1-psn-splashbear": {
+          "startMs": 68433,
+          "endMs": 69106,
+          "durationMs": 673
+        },
+        "d1-psn-puddlecubs": {
+          "startMs": 69106,
+          "endMs": 69716,
+          "durationMs": 610
+        }
+      }
+    },
+    "timeInActivities": {
+      "startMs": 69716,
+      "endMs": 76135,
+      "durationMs": 6419
+    }
+  },
+  "timingsInformational": true,
   "knownWrong": [
     {
       "path": "accounts[d1-xbox-splashbear].totalActivities",
@@ -48,6 +269,7 @@
       "cardTotalTimeSeconds": 3953880,
       "timeInActivitiesSeconds": 2869234,
       "timeInActivitiesAtLeast": false,
+      "timeInActivitiesLoaded": true,
       "totalSeals": 0,
       "activityTypeCounts": {
         "patrol": 427,
@@ -133,8 +355,7 @@
         "2024-04-23": 0
       },
       "playedWithPartnerCount": 0,
-      "playedWithTop10": [],
-      "timeInActivitiesLoaded": true
+      "playedWithTop10": []
     },
     {
       "key": "d1-psn-splashbear",
@@ -145,6 +366,7 @@
       "cardTotalTimeSeconds": 1000560,
       "timeInActivitiesSeconds": 710892,
       "timeInActivitiesAtLeast": false,
+      "timeInActivitiesLoaded": true,
       "totalSeals": 0,
       "activityTypeCounts": {
         "patrol": 138,
@@ -218,8 +440,7 @@
         "2024-04-23": 0
       },
       "playedWithPartnerCount": 0,
-      "playedWithTop10": [],
-      "timeInActivitiesLoaded": true
+      "playedWithTop10": []
     },
     {
       "key": "d1-xbox-splashbear",
@@ -230,6 +451,7 @@
       "cardTotalTimeSeconds": 7984860,
       "timeInActivitiesSeconds": 5961420,
       "timeInActivitiesAtLeast": false,
+      "timeInActivitiesLoaded": true,
       "totalSeals": 0,
       "activityTypeCounts": {
         "nightfall": 36,
@@ -315,34 +537,34 @@
         "2024-04-23": 14
       },
       "playedWithPartnerCount": 0,
-      "playedWithTop10": [],
-      "timeInActivitiesLoaded": true
+      "playedWithTop10": []
     },
     {
       "key": "d2-psn-splashbear",
       "game": "D2",
       "membershipId": "4611686018465122437",
       "membershipType": 2,
-      "totalActivities": 17697,
-      "cardTotalTimeSeconds": 25164540,
-      "timeInActivitiesSeconds": 18147287,
+      "totalActivities": 17698,
+      "cardTotalTimeSeconds": 25164600,
+      "timeInActivitiesSeconds": 18194410,
       "timeInActivitiesAtLeast": true,
+      "timeInActivitiesLoaded": true,
       "totalSeals": 74,
       "activityTypeCounts": {
-        "strike": 2178,
-        "patrol": 4508,
-        "nightfall": 212,
-        "raid": 1912,
+        "patrol": 4518,
         "story": 2148,
         "dungeon": 594,
-        "crucible": 3436,
+        "raid": 1912,
+        "strike": 2178,
         "gambit": 1267,
-        "other": 881,
+        "other": 904,
+        "crucible": 3389,
+        "lost-sector": 63,
+        "seasonal-event": 180,
+        "nightfall": 212,
         "exotic-mission": 220,
         "seasonal": 82,
-        "lost-sector": 63,
-        "sparrow-racing-league": 31,
-        "seasonal-event": 165
+        "sparrow-racing-league": 31
       },
       "firstsCount": 72,
       "firstsTop10": [
@@ -407,8 +629,8 @@
           "referenceId": "548750096"
         }
       ],
-      "breakdownRowCount": 1359,
-      "breakdownTotalCount": 17640,
+      "breakdownRowCount": 1363,
+      "breakdownTotalCount": 17641,
       "d1MedalCount": 0,
       "journalCounts": {
         "2015-09-15": 0,
@@ -430,7 +652,7 @@
         },
         {
           "displayName": "KaiserHughes",
-          "activitiesTogether": 1555
+          "activitiesTogether": 1556
         },
         {
           "displayName": "Aramis L",
@@ -438,7 +660,7 @@
         },
         {
           "displayName": "Tons of Fun Sr",
-          "activitiesTogether": 843
+          "activitiesTogether": 845
         },
         {
           "displayName": "hollz333",
@@ -450,7 +672,7 @@
         },
         {
           "displayName": "Rocaveda",
-          "activitiesTogether": 581
+          "activitiesTogether": 587
         },
         {
           "displayName": "hugie18",
@@ -460,8 +682,7 @@
           "displayName": "Lunaef8752",
           "activitiesTogether": 561
         }
-      ],
-      "timeInActivitiesLoaded": true
+      ]
     },
     {
       "key": "d2-steam-splashbear",
@@ -472,6 +693,7 @@
       "cardTotalTimeSeconds": 1358220,
       "timeInActivitiesSeconds": 1003340,
       "timeInActivitiesAtLeast": false,
+      "timeInActivitiesLoaded": true,
       "totalSeals": 0,
       "activityTypeCounts": {
         "patrol": 506,
@@ -587,8 +809,7 @@
           "displayName": "High Aldwyn",
           "activitiesTogether": 12
         }
-      ],
-      "timeInActivitiesLoaded": true
+      ]
     },
     {
       "key": "d2-xbox-splashbear",
@@ -599,6 +820,7 @@
       "cardTotalTimeSeconds": 2372880,
       "timeInActivitiesSeconds": 1745898,
       "timeInActivitiesAtLeast": false,
+      "timeInActivitiesLoaded": true,
       "totalSeals": 0,
       "activityTypeCounts": {
         "patrol": 763,
@@ -715,31 +937,30 @@
           "displayName": "BrianFlyinLion",
           "activitiesTogether": 16
         }
-      ],
-      "timeInActivitiesLoaded": true
+      ]
     }
   ],
   "aggregate": {
-    "totalActivities": 28932,
-    "timeInActivitiesSeconds": 30438071,
+    "totalActivities": 28933,
+    "timeInActivitiesSeconds": 30485194,
     "timeInActivitiesAtLeast": true,
-    "bungiePlayedSeconds": 41834940,
+    "bungiePlayedSeconds": 41835000,
     "sealCount": 74,
     "perTypeCounts": {
-      "patrol": 7272,
+      "patrol": 7282,
       "story": 4078,
       "dungeon": 623,
-      "crucible": 7483,
+      "crucible": 7436,
       "strike": 3588,
       "raid": 2558,
-      "other": 883,
+      "other": 906,
       "nightfall": 306,
       "gambit": 1399,
+      "lost-sector": 63,
+      "seasonal-event": 180,
       "exotic-mission": 220,
       "seasonal": 82,
-      "lost-sector": 63,
       "sparrow-racing-league": 31,
-      "seasonal-event": 165,
       "prison-of-elders": 181
     }
   },
