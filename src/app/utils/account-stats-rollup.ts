@@ -4,6 +4,7 @@ import { PlayerSearchDisplay } from '../models/player-search-display.model';
 import { ActivityHistory } from '../models/activity-history.model';
 import { canonicalAccountKey } from './account-key';
 import { isDurationCappedSeconds } from './activity-duration-seconds';
+import { dedupeByInstanceId } from './activity-history-filters';
 
 const ALLOWED_PER_TYPES = [
   'raid',
@@ -33,7 +34,7 @@ export function aggregatePerTypeFromActivities(
   const perType: PerTypeStats = {};
   let capped = false;
   for (const key of Object.keys(activitiesByKey)) {
-    const list = activitiesByKey[key] || [];
+    const list = dedupeByInstanceId(activitiesByKey[key] || []);
     for (const act of list) {
       const typeName = getActivityType(act.activityDetails?.referenceId, act.activityDetails?.mode);
       const safeType = (ALLOWED_PER_TYPES as readonly string[]).includes(typeName)

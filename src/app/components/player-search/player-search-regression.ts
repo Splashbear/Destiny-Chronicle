@@ -17,6 +17,7 @@ import {
   type AccuracyTimings,
 } from '../../utils/accuracy-snapshot';
 import { canonicalAccountKey } from '../../utils/account-key';
+import { dedupeByInstanceId } from '../../utils/activity-history-filters';
 import { regressionDateOnly } from '../../utils/regression-baseline';
 import { AccomplishmentsD1Service } from '../../services/accomplishments-d1.service';
 
@@ -559,8 +560,9 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
     const acctStart = rel();
     typeCountsByAccount[acct.key] = {};
     try {
-      const acts =
-        (await c.activityDb?.getActivitiesForMembershipAndGame?.(acct.membershipId, acct.game)) || [];
+      const acts = dedupeByInstanceId(
+        (await c.activityDb?.getActivitiesForMembershipAndGame?.(acct.membershipId, acct.game)) || []
+      );
       const counts: Record<string, number> = {};
       for (const act of acts) {
         let typeName = 'other';

@@ -26,7 +26,7 @@ import { MembershipRowCache } from '../utils/membership-row-cache';
 import { fireteamNamesFromPgcr } from '../utils/firsts-fireteam';
 import { activityDurationSeconds } from '../utils/activity-duration-seconds';
 import { sumStoredActivityTime } from '../utils/sum-stored-activity-time';
-import { isD2ManifestSocialModeZero } from '../utils/activity-history-filters';
+import { dedupeByInstanceId, isD2ManifestSocialModeZero } from '../utils/activity-history-filters';
 import { ARCHIVE_PGCR_MAX_PARALLEL, isPgcrCooldownError } from '../utils/pgcr-fetch-policy';
 import { activityMatchesMembershipGame } from '../utils/membership-game-idb';
 import { canonicalAccountKey } from '../utils/account-key';
@@ -3336,11 +3336,11 @@ export class ActivityDbService extends Dexie {
   async countActivitiesForMembershipAndGame(membershipId: string, game: 'D1' | 'D2'): Promise<number> {
     await this.initPromise;
     if (!membershipId) return 0;
-    return this.activities
-      .where('membershipId')
-      .equals(membershipId)
-      .and(a => this.rowMatchesGame(a, game) && !this.isExcludedSocialRow(a, game))
-      .count();
+    // Read-side dedupe by instanceId within (membershipId, game) so Total Activities
+    // reflects unique games without rewriting IndexedDB rows or mixing D1/D2.
+    // Reuses readAccountRows (which also awaits idle writes and excludes D2 mode-0 social rows).
+    const rows = await this.readAccountRows(membershipId, game);
+    return dedupeByInstanceId(rows).length;
   }
 
   /**
@@ -3656,7 +3656,7 @@ export class ActivityDbService extends Dexie {
     totalFirsts: number;
   }> {
     await this.initPromise;
-    const acts = await this.readAccountRows(membershipId, game);
+    const acts = dedupeByInstanceId(await this.readAccountRows(membershipId, game));
 
     const totalActivities = acts.length;
     const totalTime = acts.reduce((sum, a) => sum + this.getActivityDurationSeconds(a), 0);
