@@ -100,13 +100,20 @@ export class FirstsTabComponent {
     const partners = this.fireteamStats?.getLastKnownPartners?.(this.ps.tyraPartnerLookupKey) || [];
     const title = this.ps.dossierHeaderTitle || players[0]?.displayName || 'Guardian';
 
+    const timeLoaded = stats?.totalActivityTimeLoaded === true;
+    const totalActivityCount =
+      typeof stats?.totalActivityCount === 'number' ? stats.totalActivityCount : null;
+    const timeInActivitiesSeconds =
+      timeLoaded && typeof stats?.totalActivityTime === 'number' ? stats.totalActivityTime : null;
+
     const key = [
       title,
       games.join(','),
       firstD1?.period || '',
       firstD2?.period || '',
-      stats?.totalActivities ?? '',
-      stats?.totalActivityTime ?? '',
+      totalActivityCount ?? '',
+      timeLoaded ? '1' : '0',
+      timeInActivitiesSeconds ?? '',
       atLeast ? '1' : '0',
       firsts.length,
       eras?.length ?? 0,
@@ -131,8 +138,8 @@ export class FirstsTabComponent {
           ? { game: 'D2', period: firstD2.period, activityName: this.ps.getActivityName?.(firstD2, false) }
           : null,
       ],
-      totalActivities: typeof stats?.totalActivities === 'number' ? stats.totalActivities : null,
-      timeInActivitiesSeconds: typeof stats?.totalActivityTime === 'number' ? stats.totalActivityTime : null,
+      totalActivities: totalActivityCount,
+      timeInActivitiesSeconds,
       timeInActivitiesAtLeast: atLeast,
       guardianFirsts: firsts,
       dayRollup,
