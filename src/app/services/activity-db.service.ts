@@ -24,7 +24,7 @@ import { localDayWindow, matchesCalendarDay, parseLocalCalendarDate, scanYears, 
 import { noteIdbRead } from '../utils/idb-read-log';
 import { MembershipRowCache } from '../utils/membership-row-cache';
 import { fireteamNamesFromPgcr } from '../utils/firsts-fireteam';
-import { activityDurationSeconds } from '../utils/activity-duration-seconds';
+import { activityDurationSeconds, isDurationCappedSeconds } from '../utils/activity-duration-seconds';
 import { sumStoredActivityTime } from '../utils/sum-stored-activity-time';
 import { dedupeByInstanceId, isD2ManifestSocialModeZero } from '../utils/activity-history-filters';
 import { ARCHIVE_PGCR_MAX_PARALLEL, isPgcrCooldownError } from '../utils/pgcr-fetch-policy';
@@ -3651,6 +3651,7 @@ export class ActivityDbService extends Dexie {
     game: 'D1' | 'D2'
   ): Promise<{
     totalTime: number;
+    totalTimeAtLeast: boolean;
     totalActivities: number;
     totalSeals: number;
     totalFirsts: number;
@@ -3659,7 +3660,15 @@ export class ActivityDbService extends Dexie {
     const acts = dedupeByInstanceId(await this.readAccountRows(membershipId, game));
 
     const totalActivities = acts.length;
-    const totalTime = acts.reduce((sum, a) => sum + this.getActivityDurationSeconds(a), 0);
+    let totalTime = 0;
+    let totalTimeAtLeast = false;
+    for (const a of acts) {
+      const seconds = this.getActivityDurationSeconds(a);
+      totalTime += seconds;
+      if (isDurationCappedSeconds(seconds)) {
+        totalTimeAtLeast = true;
+      }
+    }
 
     // Unique families with at least one valid completion
     const completedFamilies = new Set<string>();
@@ -3684,6 +3693,7 @@ export class ActivityDbService extends Dexie {
 
     return {
       totalTime,
+      totalTimeAtLeast,
       totalActivities,
       totalSeals: 0,
       totalFirsts: completedFamilies.size,

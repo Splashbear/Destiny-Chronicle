@@ -17,6 +17,7 @@ import type { UnifiedBreakdownSource } from '../utils/unified-breakdown-year';
 import { timeStorySourceSeconds, type TimeStorySourceRow } from '../utils/time-story-source';
 import { GAMBIT_MODES } from '../utils/gambit-modes';
 import { isD2ManifestSocialModeZero } from '../utils/activity-history-filters';
+import { isDurationCappedSeconds } from '../utils/activity-duration-seconds';
 
 /** One membership + game scope for Breakdown (avoids D1/D2 bleed on shared mids). */
 export interface BreakdownMembershipScope {
@@ -41,6 +42,8 @@ export interface ActivityCountRow {
   fails: number;
   /** Total time played across all runs, in seconds */
   timeSeconds: number;
+  /** True when any included run hit the 32,767 s API duration cap. */
+  atLeast?: boolean;
   /** ISO timestamp of the most recent run for this activity (if known). */
   lastPlayed?: string;
   /** Instance id of the most recent run (for PGCR link). */
@@ -684,7 +687,7 @@ export class ActivityBreakdownService {
   ): Promise<ActivityCountRow[]> {
 
     // Aggregate per (referenceId, game, effectiveMode). Never merge Trials into Control on the same map.
-    const aggByKey = new Map<string, { runs: number; clears: number; timeSeconds: number; mode: number; lastPlayed?: string; lastPlayedInstanceId?: string }>();
+    const aggByKey = new Map<string, { runs: number; clears: number; timeSeconds: number; atLeast?: boolean; mode: number; lastPlayed?: string; lastPlayedInstanceId?: string }>();
     const instanceIdsByKey = new Map<string, string[]>();
     /** First-pass winner per PGCR instance; prefer clear / longer duration over ghost copies. */
     const chosenByInstance = new Map<string, StoredActivity>();
@@ -747,6 +750,9 @@ export class ActivityBreakdownService {
       }
       const seconds = this.getActivityDurationSeconds(a);
       existing.timeSeconds += seconds;
+      if (isDurationCappedSeconds(seconds)) {
+        existing.atLeast = true;
+      }
       existing.mode = effectiveMode;
       const instanceId = a.activityDetails?.instanceId != null ? String(a.activityDetails.instanceId) : undefined;
       const period = a.period;
@@ -811,6 +817,7 @@ export class ActivityBreakdownService {
         clears,
         fails,
         timeSeconds: agg.timeSeconds,
+        ...(agg.atLeast ? { atLeast: true } : {}),
         lastPlayed: agg.lastPlayed,
         lastPlayedInstanceId: agg.lastPlayedInstanceId
       });
@@ -840,7 +847,10 @@ export class ActivityBreakdownService {
         let sum = 0;
         for (const id of ids) {
           const pgcr = pgcrBatch.get(id);
-          if (pgcr?.duration != null) sum += pgcr.duration;
+          if (pgcr?.duration != null) {
+            sum += pgcr.duration;
+            if (isDurationCappedSeconds(pgcr.duration)) row.atLeast = true;
+          }
         }
         if (sum > 0) row.timeSeconds = sum;
       }
@@ -863,6 +873,7 @@ export class ActivityBreakdownService {
         existing.clears += row.clears;
         existing.fails += row.fails;
         existing.timeSeconds += row.timeSeconds;
+        if (row.atLeast) existing.atLeast = true;
         if (row.lastPlayed) {
           if (!existing.lastPlayed || new Date(row.lastPlayed).getTime() > new Date(existing.lastPlayed).getTime()) {
             existing.lastPlayed = row.lastPlayed;

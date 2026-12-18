@@ -5,6 +5,7 @@ import { TitleService, TitleItem } from './title.service';
 import { ActivityFirstCompletion } from '../models/guardian-firsts.model';
 import { DestinyManifestService } from './destiny-manifest.service';
 import { canonicalAccountKey } from '../utils/account-key';
+import { formatSecondsToHoursMinutes as formatDurationHm } from '../utils/format-duration';
 
 export interface ExportRequest {
   from: Date;
@@ -41,8 +42,8 @@ export interface ExportContext {
   getPlayerKey: (player: any) => string;
   titleService: TitleService;
   /** Optional Activity Breakdown data from the current view (used when includeBreakdown is true). */
-  breakdownSummary?: { label: string; runs: number; clears: number; timeSeconds: number; clearRate: number }[];
-  breakdownGroups?: { label: string; rows: { baseName: string; variantName: string; game: string; runs: number; clears: number; fails: number; timeSeconds: number }[] }[];
+  breakdownSummary?: { label: string; runs: number; clears: number; timeSeconds: number; clearRate: number; atLeast?: boolean }[];
+  breakdownGroups?: { label: string; rows: { baseName: string; variantName: string; game: string; runs: number; clears: number; fails: number; timeSeconds: number; atLeast?: boolean }[] }[];
 }
 
 @Injectable({ providedIn: 'root' })
@@ -192,12 +193,11 @@ export class ExportService {
    * Utility for formatting seconds as "Hh MMm" for human-readable sheets.
    * Mirrors the helper used in PlayerSearchComponent.
    */
-  private formatSecondsToHoursMinutes(totalSeconds: number | undefined | null): string {
-    const seconds = totalSeconds ?? 0;
-    const hours = Math.floor(seconds / 3600);
-    const minutes = Math.floor((seconds % 3600) / 60);
-    const pad = (n: number) => n.toString().padStart(2, '0');
-    return `${hours}h ${pad(minutes)}m`;
+  private formatSecondsToHoursMinutes(
+    totalSeconds: number | undefined | null,
+    opts?: { atLeast?: boolean }
+  ): string {
+    return formatDurationHm(totalSeconds, opts);
   }
 
   /**
@@ -488,6 +488,8 @@ export class ExportService {
           Game: player.game,
           Platform: player.platform,
           TotalTimeSeconds: stats.totalTime,
+          'TotalTime (h:m)': this.formatSecondsToHoursMinutes(stats.totalTime, { atLeast: stats.totalTimeAtLeast }),
+          TotalTimeAtLeast: Boolean(stats.totalTimeAtLeast),
           TotalActivities: stats.totalActivities,
           TotalSeals: totalSeals,
           TotalFirsts: stats.totalFirsts,
@@ -500,7 +502,7 @@ export class ExportService {
     if (options.includeBreakdown && breakdownSummary && breakdownSummary.length && breakdownGroups && breakdownGroups.length) {
       sheets['Breakdown Summary'] = breakdownSummary.map(c => ({
         'Activity Type': c.label,
-        'Total Time (h:m)': this.formatSecondsToHoursMinutes(c.timeSeconds),
+        'Total Time (h:m)': this.formatSecondsToHoursMinutes(c.timeSeconds, { atLeast: c.atLeast }),
         'Time (seconds)': c.timeSeconds,
         'Runs': c.runs,
         'Clears': c.clears,
@@ -518,7 +520,7 @@ export class ExportService {
             'Runs': row.runs,
             'Clears': row.clears,
             'Fails': row.fails,
-            'Time (h:m)': this.formatSecondsToHoursMinutes(row.timeSeconds),
+            'Time (h:m)': this.formatSecondsToHoursMinutes(row.timeSeconds, { atLeast: row.atLeast }),
             'Time (seconds)': row.timeSeconds,
           });
         }
@@ -527,25 +529,29 @@ export class ExportService {
     }
 
     // 2. Generate the workbook
-    const XLSX = await import('xlsx');
-    const wb = XLSX.utils.book_new();
-    let hasData = false;
-    for (const [sheetName, data] of Object.entries(sheets)) {
-      if (data.length > 0) {
-        hasData = true;
-        const ws = XLSX.utils.json_to_sheet(data);
-        XLSX.utils.book_append_sheet(wb, ws, sheetName);
-      }
-    }
+    const hasData = await this.writeWorkbook(
+      sheets,
+      `destiny-chronicle-export-${new Date().toISOString().slice(0, 10)}.xlsx`
+    );
     if (!hasData) {
       // Fallback: export all activities as CSV so user still gets a file
       const allActs = await this.activityDb.activities.toArray();
       const csv = this.generateCsv(allActs);
       this.downloadCsv('destiny-chronicle-export.csv', csv);
-      return;
     }
-    const filename = `destiny-chronicle-export-${new Date().toISOString().slice(0, 10)}.xlsx`;
+  }
+
+  protected async writeWorkbook(sheets: Record<string, any[]>, filename: string): Promise<boolean> {
+    const entries = Object.entries(sheets).filter(([, data]) => data.length > 0);
+    if (!entries.length) return false;
+    const XLSX = await import('xlsx');
+    const wb = XLSX.utils.book_new();
+    for (const [sheetName, data] of entries) {
+      const ws = XLSX.utils.json_to_sheet(data);
+      XLSX.utils.book_append_sheet(wb, ws, sheetName);
+    }
     XLSX.writeFile(wb, filename);
+    return true;
   }
 
   /**
@@ -553,9 +559,9 @@ export class ExportService {
    * Compatible with Excel and Google Sheets.
    */
   async exportActivityBreakdownToExcel(payload: {
-    summaryCards: { label: string; runs: number; clears: number; timeSeconds: number; clearRate: number }[];
-    groups: { label: string; rows: { baseName: string; variantName: string; game: string; runs: number; clears: number; fails: number; timeSeconds: number; lastPlayed?: string }[] }[];
-    formatTime: (seconds: number) => string;
+    summaryCards: { label: string; runs: number; clears: number; timeSeconds: number; clearRate: number; atLeast?: boolean }[];
+    groups: { label: string; rows: { baseName: string; variantName: string; game: string; runs: number; clears: number; fails: number; timeSeconds: number; atLeast?: boolean; lastPlayed?: string }[] }[];
+    formatTime: (seconds: number, opts?: { atLeast?: boolean }) => string;
   }): Promise<void> {
     const { summaryCards, groups, formatTime } = payload;
     const sheets: { [name: string]: any[] } = {};
@@ -563,7 +569,7 @@ export class ExportService {
     // Summary sheet: one row per activity type
     sheets['Breakdown Summary'] = summaryCards.map(c => ({
       'Activity Type': c.label,
-      'Total Time (h:m)': formatTime(c.timeSeconds),
+      'Total Time (h:m)': formatTime(c.timeSeconds, { atLeast: c.atLeast }),
       'Time (seconds)': c.timeSeconds,
       'Runs': c.runs,
       'Clears': c.clears,
@@ -583,22 +589,16 @@ export class ExportService {
           'Clears': row.clears,
           'Fails': row.fails,
           'Last played': row.lastPlayed ?? '',
-          'Time (h:m)': formatTime(row.timeSeconds),
+          'Time (h:m)': formatTime(row.timeSeconds, { atLeast: row.atLeast }),
           'Time (seconds)': row.timeSeconds,
         });
       }
     }
     sheets['Breakdown Detail'] = detailRows;
 
-    const XLSX = await import('xlsx');
-    const wb = XLSX.utils.book_new();
-    for (const [sheetName, data] of Object.entries(sheets)) {
-      if (data.length > 0) {
-        const ws = XLSX.utils.json_to_sheet(data);
-        XLSX.utils.book_append_sheet(wb, ws, sheetName);
-      }
-    }
-    const filename = `destiny-chronicle-breakdown-${new Date().toISOString().slice(0, 10)}.xlsx`;
-    XLSX.writeFile(wb, filename);
+    await this.writeWorkbook(
+      sheets,
+      `destiny-chronicle-breakdown-${new Date().toISOString().slice(0, 10)}.xlsx`
+    );
   }
 } 

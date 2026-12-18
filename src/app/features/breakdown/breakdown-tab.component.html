@@ -14,13 +14,13 @@
     </div>
     <p *ngIf="ps.loadingActivityBreakdown" class="text-day-dim">Loading activity breakdown…</p>
     <ng-container *ngIf="!ps.loadingActivityBreakdown">
-      <p title="Activity time only — excludes orbit, Tower, and social spaces.">Total in activities <strong>{{ ps.accountStatsPending ? '—' : ps.formatSecondsToHoursMinutes(ps.activityBreakdownTotalTimeSeconds) }}</strong></p>
+      <p title="Activity time only — excludes orbit, Tower, and social spaces.">Total in activities <strong>{{ ps.accountStatsPending ? '—' : ps.formatSecondsToHoursMinutes(ps.activityBreakdownTotalTimeSeconds, { atLeast: ps.activityBreakdownTotalTimeAtLeast }) }}</strong></p>
       <ng-container *ngIf="textBars() as bars">
         <div *ngFor="let bar of bars" class="text-brow">
           <span class="text-day-name">{{ bar.label }}</span>
           <span class="text-bbar">{{ bar.bar }}</span>
           <span>{{ bar.pct | number:'1.0-0' }}%</span>
-          <span class="text-day-dim">{{ ps.formatSecondsToHoursMinutes(bar.timeSeconds) }}</span>
+          <span class="text-day-dim">{{ ps.formatSecondsToHoursMinutes(bar.timeSeconds, { atLeast: bar.atLeast }) }}</span>
         </div>
         <p *ngIf="bars.length === 0" class="text-day-dim">No activity time for this selection.</p>
       </ng-container>
@@ -121,7 +121,7 @@
            'breakdown-tile-selected': ps.isBreakdownCardSelected(card.label)
          }">
       <div class="font-medium text-slate-200 text-sm leading-snug break-words line-clamp-2 min-h-[2.5rem]" [title]="card.label">{{ card.label }}</div>
-      <div class="destiny-stat-value text-lg">{{ ps.formatSecondsToHoursMinutes(card.timeSeconds) }}</div>
+      <div class="destiny-stat-value text-lg">{{ ps.formatSecondsToHoursMinutes(card.timeSeconds, { atLeast: card.atLeast }) }}</div>
       <div class="text-xs text-slate-400">{{ card.runs | number }} runs, {{ card.clears | number }} clears ({{ card.clearRate | number:'1.0-0' }}%)</div>
     </div>
     </div>
@@ -134,7 +134,7 @@
           {{ ps.breakdownView.isExpanded(group) ? 'Hide' : 'Show' }}
           · {{ group.rows.length | number }} activities
           · {{ ps.breakdownGroupTotals(group).runs | number }} runs
-          · {{ ps.formatSecondsToHoursMinutes(ps.breakdownGroupTotals(group).timeSeconds) }}
+          · {{ ps.formatSecondsToHoursMinutes(ps.breakdownGroupTotals(group).timeSeconds, { atLeast: ps.breakdownGroupTotals(group).atLeast }) }}
         </span>
       </h3>
     </button>
@@ -183,7 +183,7 @@
                 <span class="breakdown-elapsed">{{ ps.formatBreakdownElapsedSince(row.lastPlayed) }}</span>
               </td>
               <td class="py-2 pl-2 sm:pl-4 pr-0 text-right font-mono text-xs sm:text-sm break-words" style="color: var(--destiny-gold)">
-                <span class="inline-block">Runs: {{ row.runs | number }} ({{ row.clears | number }}c/{{ row.fails | number }}f) · {{ ps.formatSecondsToHoursMinutes(row.timeSeconds) }}</span>
+                <span class="inline-block">Runs: {{ row.runs | number }} ({{ row.clears | number }}c/{{ row.fails | number }}f) · {{ ps.formatSecondsToHoursMinutes(row.timeSeconds, { atLeast: row.atLeast }) }}</span>
               </td>
             </tr>
           </tbody>
@@ -231,7 +231,7 @@
               <dd>
                 Runs: {{ row.runs | number }}
                 ({{ row.clears | number }}c/{{ row.fails | number }}f)
-                · {{ ps.formatSecondsToHoursMinutes(row.timeSeconds) }}
+                · {{ ps.formatSecondsToHoursMinutes(row.timeSeconds, { atLeast: row.atLeast }) }}
               </dd>
             </div>
           </dl>

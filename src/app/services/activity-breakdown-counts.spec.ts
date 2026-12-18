@@ -69,5 +69,17 @@ describe('ActivityBreakdownService.getActivityCounts', () => {
     const rows = await breakdown.getActivityCounts(['splash', 'puddle'], identity);
     expect(rows[0].runs).toBe(2);
     expect(rows[0].timeSeconds).toBe(5400);
+    expect(rows[0].atLeast).toBeUndefined();
+  });
+
+  it('sets atLeast when an included run hits the 32,767 s duration cap', async () => {
+    const breakdown = service([
+      stored('ps', 'raid-1', 1800),
+      stored('ps', 'raid-2', 32767),
+    ]);
+    const rows = await breakdown.getActivityCounts(['ps'], { ps: 'D2:player#1' });
+    expect(rows[0].runs).toBe(2);
+    expect(rows[0].timeSeconds).toBe(34567);
+    expect(rows[0].atLeast).toBeTrue();
   });
 });

@@ -12,7 +12,7 @@ import {
   selectBreakdownChartItems,
   tileLabelsForChartCategory,
 } from '../../utils/breakdown-chart';
-import { buildBreakdownChartDataFromItems, sumBreakdownCardTimeSeconds } from '../../utils/breakdown-chart-data';
+import { anyBreakdownCardAtLeast, buildBreakdownChartDataFromItems, sumBreakdownCardTimeSeconds } from '../../utils/breakdown-chart-data';
 import { getBreakdownProfileTotalTimeSeconds as getBreakdownProfileTotalTimeSecondsUtil } from '../../utils/breakdown-profile-time';
 import { getBreakdownMembershipIds as getBreakdownMembershipIdsUtil } from '../../utils/breakdown-membership-ids';
 import { breakdownIdentityByMembership } from '../../utils/breakdown-account-identity';
@@ -130,6 +130,14 @@ export abstract class PlayerSearchBreakdownMixin extends PlayerSearchFirstsMixin
    */
   get activityBreakdownTotalTimeSeconds(): number {
     return sumBreakdownCardTimeSeconds(
+      this.activityBreakdownSummaryCards,
+      this.selectedBreakdownCardLabels
+    );
+  }
+
+  /** True when any card included in activityBreakdownTotalTimeSeconds contains a capped (32,767 s) activity. */
+  get activityBreakdownTotalTimeAtLeast(): boolean {
+    return anyBreakdownCardAtLeast(
       this.activityBreakdownSummaryCards,
       this.selectedBreakdownCardLabels
     );
@@ -292,7 +300,7 @@ export abstract class PlayerSearchBreakdownMixin extends PlayerSearchFirstsMixin
   visibleBreakdownRows(group: BreakdownGroup): ActivityCountRow[] {
     return this.breakdownView.visibleRows(group);
   }
-  breakdownGroupTotals(group: BreakdownGroup): { runs: number; clears: number; timeSeconds: number } {
+  breakdownGroupTotals(group: BreakdownGroup): { runs: number; clears: number; timeSeconds: number; atLeast?: boolean } {
     return sumBreakdownGroupTotals(group.rows);
   }
   onBreakdownTilesClick(event: Event): void {

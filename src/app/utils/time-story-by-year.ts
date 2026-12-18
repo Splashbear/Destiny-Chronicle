@@ -1,4 +1,4 @@
-import { activityDurationSeconds } from './activity-duration-seconds';
+import { activityDurationSeconds, isDurationCappedSeconds } from './activity-duration-seconds';
 import {
   TIME_STORY_GROUP_IDS,
   type TimeStoryGroupId,
@@ -14,6 +14,8 @@ export interface TimeStoryGroupStat {
   group: string;
   seconds: number;
   games: number;
+  /** True when any included activity hit the 32,767 s API duration cap. */
+  atLeast?: boolean;
 }
 
 export interface TimeStoryYearBar {
@@ -21,6 +23,8 @@ export interface TimeStoryYearBar {
   seconds: number;
   games: number;
   groups: TimeStoryGroupStat[];
+  /** True when any included activity in this year hit the 32,767 s API duration cap. */
+  atLeast?: boolean;
 }
 
 export interface TimeStoryByYearResult {
@@ -28,6 +32,8 @@ export interface TimeStoryByYearResult {
   /** Sum of every year's seconds (time in activities). */
   totalSeconds: number;
   totalGames: number;
+  /** True when any included activity across all years hit the 32,767 s API duration cap. */
+  atLeast?: boolean;
 }
 
 const ONE_MINUTE = 60;
@@ -90,7 +96,7 @@ export function buildTimeStoryByYear(
   timeZone?: string,
   groupOrder?: readonly string[]
 ): TimeStoryByYearResult {
-  const byYear = new Map<number, { seconds: number; games: number; groups: Map<string, TimeStoryGroupStat> }>();
+  const byYear = new Map<number, { seconds: number; games: number; atLeast?: boolean; groups: Map<string, TimeStoryGroupStat> }>();
 
   for (const row of activities) {
     const activity = (row.activity ?? row) as TimeStoryActivityLike & Record<string, unknown>;
@@ -101,6 +107,7 @@ export function buildTimeStoryByYear(
     const seconds =
       typeof row.timeSeconds === 'number' ? row.timeSeconds : activityDurationSeconds(activity);
     if (!Number.isFinite(seconds) || seconds < 0) continue;
+    const capped = isDurationCappedSeconds(seconds);
 
     let bucket = byYear.get(year);
     if (!bucket) {
@@ -109,9 +116,11 @@ export function buildTimeStoryByYear(
     }
     bucket.seconds += seconds;
     bucket.games += 1;
+    if (capped) bucket.atLeast = true;
     const current = bucket.groups.get(group) || { group, seconds: 0, games: 0 };
     current.seconds += seconds;
     current.games += 1;
+    if (capped) current.atLeast = true;
     bucket.groups.set(group, current);
   }
 
@@ -125,11 +134,13 @@ export function buildTimeStoryByYear(
       groups: orderedGroupIds(bucket.groups.keys(), groupOrder).map(
         group => bucket.groups.get(group) || { group, seconds: 0, games: 0 }
       ).filter(stat => stat.games > 0 || stat.seconds > 0),
+      ...(bucket.atLeast ? { atLeast: true } : {}),
     }));
 
   const totalSeconds = years.reduce((sum, bar) => sum + bar.seconds, 0);
   const totalGames = years.reduce((sum, bar) => sum + bar.games, 0);
-  return { years, totalSeconds, totalGames };
+  const atLeast = years.some(bar => bar.atLeast);
+  return { years, totalSeconds, totalGames, ...(atLeast ? { atLeast: true } : {}) };
 }
 
 /** True when every year's group seconds add up to the year total within 1 minute. */
@@ -155,6 +166,7 @@ export interface TimeStoryGroupTableRow {
   seconds: number;
   games: number;
   percent: number;
+  atLeast?: boolean;
 }
 
 export interface TimeStoryGroupTable {
@@ -162,6 +174,7 @@ export interface TimeStoryGroupTable {
   seconds: number;
   games: number;
   rows: TimeStoryGroupTableRow[];
+  atLeast?: boolean;
 }
 
 /** Group rows for one year or all years, using the same totals as the year bars. */
@@ -173,16 +186,19 @@ export function timeStoryGroupTable(
   if (!result?.years.length) return empty;
   const bars = year === 'all' ? result.years : result.years.filter(bar => bar.year === year);
   if (!bars.length) return empty;
-  const byGroup = new Map<string, { seconds: number; games: number }>();
+  const byGroup = new Map<string, { seconds: number; games: number; atLeast?: boolean }>();
   let seconds = 0;
   let games = 0;
+  let atLeast = false;
   for (const bar of bars) {
     seconds += bar.seconds;
     games += bar.games;
+    if (bar.atLeast) atLeast = true;
     for (const part of bar.groups) {
       const cur = byGroup.get(part.group) || { seconds: 0, games: 0 };
       cur.seconds += part.seconds;
       cur.games += part.games;
+      if (part.atLeast) cur.atLeast = true;
       byGroup.set(part.group, cur);
     }
   }
@@ -193,7 +209,8 @@ export function timeStoryGroupTable(
       seconds: cur.seconds,
       games: cur.games,
       percent: groupSharePercent(cur.seconds, seconds),
+      ...(cur.atLeast ? { atLeast: true } : {}),
     };
   }).filter(row => row.games > 0 || row.seconds > 0);
-  return { year, seconds, games, rows };
+  return { year, seconds, games, rows, ...(atLeast ? { atLeast: true } : {}) };
 }

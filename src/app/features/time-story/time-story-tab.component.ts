@@ -13,6 +13,7 @@ import { DestinyLoaderComponent } from '../../components/destiny-loader/destiny-
 import { EmptyStateComponent } from '../../shared/ui/empty-state.component';
 import { BreakdownMembershipScope, type ActivityCountRow } from '../../services/activity-breakdown.service';
 import { TimeStoryService } from '../../services/time-story.service';
+import { isDurationCappedSeconds } from '../../utils/activity-duration-seconds';
 import { formatSecondsToHoursMinutes } from '../../utils/format-duration';
 import { groupSharePercent, timeStoryGroupTable, type TimeStoryByYearResult, type TimeStoryGroupTableRow, type TimeStoryYearBar, type TimeStoryYearFilter } from '../../utils/time-story-by-year';
 import { aggregateUnifiedCountRows, breakdownSectionColor, filterUnifiedByYear, type UnifiedBreakdownSource } from '../../utils/unified-breakdown-year';
@@ -66,6 +67,7 @@ interface TimeStorySelection {
   seconds: number;
   games: number;
   percent: number;
+  atLeast?: boolean;
 }
 
 @Component({
@@ -97,6 +99,7 @@ export class TimeStoryTabComponent implements OnChanges {
   readonly labels = TIME_STORY_GROUP_LABELS;
   readonly colors = TIME_STORY_GROUP_COLORS;
   readonly formatTime = formatSecondsToHoursMinutes;
+  readonly isDurationCapped = isDurationCappedSeconds;
   readonly share = groupSharePercent;
   readonly titleText = TIME_STORY_TITLE;
   readonly labelText = TIME_STORY_LABEL;
@@ -203,14 +206,14 @@ export class TimeStoryTabComponent implements OnChanges {
     return (bar.seconds / this.maxYearSeconds) * 100;
   }
 
-  segmentLabel(bar: TimeStoryYearBar, group: string, seconds: number, games: number): string {
-    const hours = formatSecondsToHoursMinutes(seconds);
+  segmentLabel(bar: TimeStoryYearBar, group: string, seconds: number, games: number, atLeast?: boolean): string {
+    const hours = formatSecondsToHoursMinutes(seconds, { atLeast });
     const pct = groupSharePercent(seconds, bar.seconds).toFixed(1);
     return `${bar.year} ${this.groupLabel(group)}: ${hours}, ${pct}%, ${games} ${games === 1 ? 'game' : 'games'}`;
   }
 
   /** Click/tap or native button activation (Enter/Space). Hover and focus alone do not select. */
-  selectSegment(bar: TimeStoryYearBar, group: string, seconds: number, games: number): void {
+  selectSegment(bar: TimeStoryYearBar, group: string, seconds: number, games: number, atLeast?: boolean): void {
     this.yearFilter = bar.year;
     this.selection = {
       year: bar.year,
@@ -218,6 +221,7 @@ export class TimeStoryTabComponent implements OnChanges {
       seconds,
       games,
       percent: groupSharePercent(seconds, bar.seconds),
+      ...(atLeast ? { atLeast: true } : {}),
     };
     this.emitYearView();
     this.cdr.markForCheck();
@@ -245,6 +249,7 @@ export class TimeStoryTabComponent implements OnChanges {
         seconds: part.seconds,
         games: part.games,
         percent: groupSharePercent(part.seconds, bar.seconds),
+        ...(part.atLeast ? { atLeast: true } : {}),
       };
     }
     this.emitYearView();
@@ -324,6 +329,7 @@ export class TimeStoryTabComponent implements OnChanges {
       seconds: row.seconds,
       games: row.games,
       percent: row.percent,
+      ...(row.atLeast ? { atLeast: true } : {}),
     };
     void this.viewSelectedActivities(this.yearFilter);
   }
@@ -497,6 +503,7 @@ export class TimeStoryTabComponent implements OnChanges {
           seconds: part.seconds,
           games: part.games,
           percent: groupSharePercent(part.seconds, year.seconds),
+          ...(part.atLeast ? { atLeast: true } : {}),
         };
         return;
       }
@@ -514,6 +521,7 @@ export class TimeStoryTabComponent implements OnChanges {
       seconds: part.seconds,
       games: part.games,
       percent: groupSharePercent(part.seconds, year.seconds),
+      ...(part.atLeast ? { atLeast: true } : {}),
     };
   }
 }

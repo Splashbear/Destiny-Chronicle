@@ -61,3 +61,16 @@ export function sumBreakdownCardTimeSeconds(
   if (!list?.length) return 0;
   return list.reduce((sum, c) => sum + (c.timeSeconds ?? 0), 0);
 }
+
+/** True when any included summary card contains a 32,767 s duration-capped activity. */
+export function anyBreakdownCardAtLeast(
+  cards: { label: string; atLeast?: boolean }[],
+  selectedLabels: Set<string>
+): boolean {
+  const list =
+    selectedLabels.size > 0
+      ? cards.filter((c) => selectedLabels.has(c.label))
+      : cards;
+  if (!list?.length) return false;
+  return list.some((c) => Boolean(c.atLeast));
+}

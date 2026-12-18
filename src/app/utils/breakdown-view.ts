@@ -15,6 +15,7 @@ export interface BreakdownCard {
   clears: number;
   timeSeconds: number;
   clearRate: number;
+  atLeast?: boolean;
 }
 
 const NO_ROWS: ActivityCountRow[] = [];
@@ -33,6 +34,7 @@ export interface BreakdownTextBar {
   bar: string;
   timeSeconds: number;
   runs: number;
+  atLeast?: boolean;
 }
 
 /** One text bar per category, longest time first. The bar is that category's share of the total. */
@@ -52,6 +54,7 @@ export function breakdownTextBars(cards: BreakdownCard[], width = 20): Breakdown
       bar: `${'█'.repeat(filled)}${'░'.repeat(width - filled)}`,
       timeSeconds: card.timeSeconds,
       runs: card.runs ?? 0,
+      ...(card.atLeast ? { atLeast: true } : {}),
     };
   });
 }
@@ -61,10 +64,12 @@ export function breakdownCards(groups: BreakdownGroup[]): BreakdownCard[] {
     let runs = 0;
     let clears = 0;
     let timeSeconds = 0;
+    let atLeast = false;
     for (const row of group.rows) {
       runs += row.runs ?? 0;
       clears += row.clears ?? 0;
       timeSeconds += row.timeSeconds ?? 0;
+      if (row.atLeast) atLeast = true;
     }
     return {
       label: group.label,
@@ -72,6 +77,7 @@ export function breakdownCards(groups: BreakdownGroup[]): BreakdownCard[] {
       clears,
       timeSeconds,
       clearRate: runs > 0 ? (clears / runs) * 100 : 0,
+      ...(atLeast ? { atLeast: true } : {}),
     };
   });
 }
