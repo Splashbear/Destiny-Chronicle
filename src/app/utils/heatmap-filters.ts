@@ -504,3 +504,62 @@ export function weekMonthLabels(weeks: HeatmapWeekDay[][]): (string | null)[] {
     return weekMonthLabel(week, { isFirstVisibleWeek });
   });
 }
+
+export interface HeatmapWeekdayLabel {
+  readonly short: string;
+  readonly label: string;
+}
+
+/** Monday–Sunday column headers for the activity heatmap (matches Tyra). */
+export const HEATMAP_WEEKDAY_LABELS: readonly HeatmapWeekdayLabel[] = [
+  { short: 'M', label: 'Monday' },
+  { short: 'T', label: 'Tuesday' },
+  { short: 'W', label: 'Wednesday' },
+  { short: 'T', label: 'Thursday' },
+  { short: 'F', label: 'Friday' },
+  { short: 'S', label: 'Saturday' },
+  { short: 'S', label: 'Sunday' },
+];
+
+/** Monday = 0, Tuesday = 1, ..., Saturday = 5, Sunday = 6 (local calendar date). */
+export function mondayBasedWeekdayIndex(date: Date): number {
+  return (date.getDay() + 6) % 7;
+}
+
+/**
+ * Group inclusive local calendar dates `[start, end]` into 7-cell Monday–Sunday
+ * weeks, padding the leading and trailing edges with `makePadCell()`.
+ * Does not mutate `start` or `end`.
+ */
+export function buildMondayStartWeeks<T>(
+  start: Date,
+  end: Date,
+  makeDayCell: (date: Date) => T,
+  makePadCell: () => T
+): T[][] {
+  if (end < start) return [];
+  const weeks: T[][] = [];
+  let currentWeek: T[] = [];
+
+  const leadingPads = mondayBasedWeekdayIndex(start);
+  for (let i = 0; i < leadingPads; i++) {
+    currentWeek.push(makePadCell());
+  }
+
+  for (let d = new Date(start.getFullYear(), start.getMonth(), start.getDate()); d <= end; d.setDate(d.getDate() + 1)) {
+    currentWeek.push(makeDayCell(new Date(d)));
+    if (currentWeek.length === 7) {
+      weeks.push(currentWeek);
+      currentWeek = [];
+    }
+  }
+
+  if (currentWeek.length > 0) {
+    while (currentWeek.length < 7) {
+      currentWeek.push(makePadCell());
+    }
+    weeks.push(currentWeek);
+  }
+
+  return weeks;
+}

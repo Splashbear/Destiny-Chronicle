@@ -298,3 +298,109 @@ describe('heatmap reload guard', () => {
     expect((projected as { extraField?: string }).extraField).toBeUndefined();
   });
 });
+
+import { buildMondayStartWeeks, HEATMAP_WEEKDAY_LABELS, mondayBasedWeekdayIndex } from './heatmap-filters';
+
+describe('Monday-start heatmap weeks', () => {
+  const pad = () => ({ day: 0, date: new Date(0), count: 0 });
+
+  it('maps Monday to 0 and Sunday to 6', () => {
+    // 2026-01-05 is Monday; 2026-01-11 is Sunday
+    expect(mondayBasedWeekdayIndex(new Date(2026, 0, 5))).toBe(0);
+    expect(mondayBasedWeekdayIndex(new Date(2026, 0, 6))).toBe(1);
+    expect(mondayBasedWeekdayIndex(new Date(2026, 0, 7))).toBe(2);
+    expect(mondayBasedWeekdayIndex(new Date(2026, 0, 8))).toBe(3);
+    expect(mondayBasedWeekdayIndex(new Date(2026, 0, 9))).toBe(4);
+    expect(mondayBasedWeekdayIndex(new Date(2026, 0, 10))).toBe(5);
+    expect(mondayBasedWeekdayIndex(new Date(2026, 0, 11))).toBe(6);
+  });
+
+  it('orders weekday header labels Monday through Sunday', () => {
+    expect(HEATMAP_WEEKDAY_LABELS.map(w => w.short)).toEqual(['M', 'T', 'W', 'T', 'F', 'S', 'S']);
+    expect(HEATMAP_WEEKDAY_LABELS[0].label).toBe('Monday');
+    expect(HEATMAP_WEEKDAY_LABELS[6].label).toBe('Sunday');
+  });
+
+  it('places a Sunday start in column 6 with 6 leading pads and Monday in the next week column 0', () => {
+    // 2025-06-01 is Sunday, 2025-06-02 is Monday
+    const weeks = buildMondayStartWeeks(
+      new Date(2025, 5, 1),
+      new Date(2025, 5, 2),
+      d => ({ day: d.getDate(), date: d, count: d.getDate() * 10 }),
+      pad
+    );
+    expect(weeks.length).toBe(2);
+    expect(weeks[0].slice(0, 6).every(c => c.day === 0)).toBe(true);
+    expect(weeks[0][6].day).toBe(1);
+    expect(weeks[0][6].count).toBe(10);
+    expect(weeks[1][0].day).toBe(2);
+    expect(weeks[1][0].count).toBe(20);
+    expect(weeks[1].slice(1).every(c => c.day === 0)).toBe(true);
+  });
+
+  it('starts with zero leading pads on a Monday', () => {
+    // 2025-09-01 is Monday
+    const weeks = buildMondayStartWeeks(
+      new Date(2025, 8, 1),
+      new Date(2025, 8, 7),
+      d => ({ day: d.getDate(), date: d, count: 1 }),
+      pad
+    );
+    expect(weeks.length).toBe(1);
+    expect(weeks[0].map(c => c.day)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  });
+
+  it('anchors exact dates, counts, and month labels across month and year boundaries without off-by-one shifts', () => {
+    // 2025-12-29 (Mon) .. 2026-01-04 (Sun) spans year boundary; 2026-01-01 is Thursday (index 3)
+    const counts = new Map<string, number>([
+      ['2025-12-29', 3],
+      ['2025-12-31', 7],
+      ['2026-01-01', 11],
+      ['2026-01-04', 5],
+      ['2026-02-28', 2],
+      ['2026-03-01', 9],
+    ]);
+    const keyOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+    const yearWeeks = buildMondayStartWeeks(
+      new Date(2025, 11, 29),
+      new Date(2026, 0, 4),
+      d => ({ day: d.getDate(), date: d, count: counts.get(keyOf(d)) ?? 0 }),
+      pad
+    );
+    expect(yearWeeks.length).toBe(1);
+    expect(yearWeeks[0][0].day).toBe(29);
+    expect(yearWeeks[0][0].count).toBe(3);
+    expect(yearWeeks[0][2].day).toBe(31);
+    expect(yearWeeks[0][2].count).toBe(7);
+    expect(yearWeeks[0][3].day).toBe(1);
+    expect(yearWeeks[0][3].date.getFullYear()).toBe(2026);
+    expect(yearWeeks[0][3].count).toBe(11);
+    expect(yearWeeks[0][6].day).toBe(4);
+    expect(yearWeeks[0][6].count).toBe(5);
+    expect(weekMonthLabels(yearWeeks)).toEqual(['Jan']);
+
+    // 2026-02-26 (Thu) .. 2026-03-03 (Tue): 2026-02-28 is Sat (5), 2026-03-01 is Sun (6)
+    const monthWeeks = buildMondayStartWeeks(
+      new Date(2026, 1, 26),
+      new Date(2026, 2, 3),
+      d => ({ day: d.getDate(), date: d, count: counts.get(keyOf(d)) ?? 0 }),
+      pad
+    );
+    expect(monthWeeks.length).toBe(2);
+    expect(monthWeeks[0].map(c => c.day)).toEqual([0, 0, 0, 26, 27, 28, 1]);
+    expect(monthWeeks[0][5].count).toBe(2);
+    expect(monthWeeks[0][6].count).toBe(9);
+    expect(monthWeeks[1].map(c => c.day)).toEqual([2, 3, 0, 0, 0, 0, 0]);
+    expect(weekMonthLabels(monthWeeks)).toEqual(['Mar', null]);
+
+    // Every non-pad cell's weekday column matches mondayBasedWeekdayIndex(cell.date)
+    for (const week of [...yearWeeks, ...monthWeeks]) {
+      week.forEach((cell, col) => {
+        if (cell.day > 0) {
+          expect(mondayBasedWeekdayIndex(cell.date)).toBe(col);
+        }
+      });
+    }
+  });
+});
