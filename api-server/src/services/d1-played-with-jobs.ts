@@ -160,15 +160,18 @@ export class D1PlayedWithJobStore {
   }
 
   /**
-   * Client disconnect / abandon: release one waiter.
-   * Never discards a finished result. Only cancels a job that has not started
-   * and has zero remaining waiters.
+   * Release one waiter for a job (on disconnect/abort or normal response finish).
+   * Never discards a finished result. Only cancels an unstarted queued job when
+   * `cancelIfIdle` is true (default, for client disconnects) — a normal 202
+   * response decrements waiters without cancelling the queued build the client
+   * is about to poll.
    */
-  releaseWaiter(key: string): void {
+  releaseWaiter(key: string, opts?: { cancelIfIdle?: boolean }): void {
     const job = this.jobs.get(key);
     if (!job) return;
     job.waiters = Math.max(0, (job.waiters || 0) - 1);
-    if (job.status === 'queued' && job.waiters === 0 && !job.finished) {
+    const cancelIfIdle = opts?.cancelIfIdle !== false;
+    if (cancelIfIdle && job.status === 'queued' && job.waiters === 0 && !job.finished) {
       job.aborted = true;
       job.signal.aborted = true;
       this.queuedKeys = this.queuedKeys.filter((k) => k !== key);

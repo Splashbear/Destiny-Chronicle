@@ -363,52 +363,82 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
     const include = Array.isArray(body.include)
       ? ids.filter((x) => (body.include as unknown[]).map(String).includes(x))
       : ids;
-    // Cap concurrent multi-account cold builds: at most 3 ids per request (client can poll).
-    const scanIds = include.slice(0, 3);
     const sortBy =
-      typeof body.sortBy === 'string' && scanIds.includes(body.sortBy) ? body.sortBy : 'total';
+      typeof body.sortBy === 'string' && include.includes(body.sortBy) ? body.sortBy : 'total';
     const roots = d1ConfiguredRoots();
     const rootsFp = d1RootsFingerprint(roots);
     d1PlayedWithJobs.invalidateIfRootsChanged(rootsFp);
 
-    const t0 = Date.now();
-    // Disconnect only releases this request's waiters — never discards a finished build.
-    const waiterKeys: string[] = [];
-    const onClose = () => {
-      for (const k of waiterKeys) d1PlayedWithJobs.releaseWaiter(k);
-    };
-    req.on('aborted', onClose);
-    res.on('close', () => {
-      if (!res.writableFinished) onClose();
+    // Cap concurrent uncached cold builds at 3; cached accounts are always served
+    // immediately so remaining accounts (>3) dequeue and build on subsequent polls.
+    const MAX_COLD_BUILDS = 3;
+    const cachedByMid = new Map<string, D1PlayedWithCached>();
+    const uncachedIds: string[] = [];
+    for (const mid of include) {
+      const hit = d1PlayedWithJobs.getCached(d1AccountCacheKey(mid, rootsFp));
+      if (hit) cachedByMid.set(mid, hit);
+      else uncachedIds.push(mid);
+    }
+    const activeUncached = uncachedIds.filter((mid) => {
+      const existing = d1PlayedWithJobs.getJob(d1AccountCacheKey(mid, rootsFp));
+      return existing && !existing.finished;
     });
+    const remainingSlots = Math.max(0, MAX_COLD_BUILDS - activeUncached.length);
+    const newColdIds = uncachedIds
+      .filter((mid) => !activeUncached.includes(mid))
+      .slice(0, remainingSlots);
+    const scanIds = [...activeUncached, ...newColdIds];
+    const deferredIds = uncachedIds.filter((mid) => !scanIds.includes(mid));
 
+    const t0 = Date.now();
+    // Decrement each waiter at most once per request. Disconnect/abort may cancel
+    // an unstarted queued job; normal response finish decrements without cancelling
+    // a queued build the client is polling.
+    const waiterKeys: string[] = [];
+    let released = false;
+    const releaseAll = (cancelIfIdle: boolean) => {
+      if (released) return;
+      released = true;
+      for (const k of waiterKeys) d1PlayedWithJobs.releaseWaiter(k, { cancelIfIdle });
+    };
+    req.on('aborted', () => releaseAll(true));
+    res.on('finish', () => releaseAll(false));
+    res.on('close', () => releaseAll(!res.writableFinished));
+
+    const jobByMid = new Map<string, ReturnType<typeof d1PlayedWithJobs.ensureJob>>();
     const jobs = scanIds.map((mid) => {
       const key = d1AccountCacheKey(mid, rootsFp);
       waiterKeys.push(key);
-      return d1PlayedWithJobs.ensureJob(key, mid, (job, signal) =>
-        buildD1Account(mid, rootsFp, caveat, job, signal)
+      const job = d1PlayedWithJobs.ensureJob(key, mid, (j, signal) =>
+        buildD1Account(mid, rootsFp, caveat, j, signal)
       );
+      jobByMid.set(mid, job);
+      return job;
     });
 
-    await Promise.race([
-      Promise.all(jobs.map((j) => j.promise)),
-      new Promise((r) => setTimeout(r, D1_PW_WAIT_MS)),
-    ]);
+    if (jobs.length > 0) {
+      await Promise.race([
+        Promise.all(jobs.map((j) => j.promise)),
+        new Promise((r) => setTimeout(r, D1_PW_WAIT_MS)),
+      ]);
+    }
 
     if (res.headersSent) return;
 
     const accounts: D1PlayedWithAccountRow[] = [];
     const ready: D1PlayedWithCached[] = [];
     let anyPending = false;
-    for (let i = 0; i < scanIds.length; i++) {
-      const mid = scanIds[i];
-      const job = jobs[i];
+    for (const mid of include) {
+      const job = jobByMid.get(mid);
       // Prefer live job result; fall back to cache (e.g. finished after disconnect of another waiter).
-      const cached = job.result || d1PlayedWithJobs.getCached(d1AccountCacheKey(mid, rootsFp));
+      const cached =
+        cachedByMid.get(mid) ||
+        job?.result ||
+        d1PlayedWithJobs.getCached(d1AccountCacheKey(mid, rootsFp));
       if (cached) {
         accounts.push({ ...cached.account, included: true });
         ready.push(cached);
-      } else if (job.error && job.finished) {
+      } else if (job?.error && job.finished) {
         accounts.push({
           id: mid,
           name: null,
@@ -419,7 +449,7 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
           included: true,
           games: 0,
         });
-      } else {
+      } else if (job) {
         anyPending = true;
         accounts.push({
           id: mid,
@@ -433,24 +463,23 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
           position: job.position,
           progress: job.progress,
         });
+      } else if (deferredIds.includes(mid)) {
+        // Deferred past the 3-concurrent-cold-build cap; will start automatically once a slot opens.
+        anyPending = true;
+        accounts.push({
+          id: mid,
+          name: null,
+          membershipType: null,
+          platform: null,
+          game: 'D1',
+          status: 'queued',
+          included: true,
+          games: 0,
+        });
       }
     }
-    // Excluded ids (beyond cap) stay queued labels so the client can poll them.
-    for (const mid of include.slice(3)) {
-      accounts.push({
-        id: mid,
-        name: null,
-        membershipType: null,
-        platform: null,
-        game: 'D1',
-        status: 'queued',
-        included: true,
-        games: 0,
-      });
-      anyPending = true;
-    }
 
-    if (anyPending || ready.length < scanIds.length) {
+    if (anyPending) {
       const b = accounts.find((a) => a.status === 'building') || accounts.find((a) => a.status === 'queued');
       return safeJson(
         res,

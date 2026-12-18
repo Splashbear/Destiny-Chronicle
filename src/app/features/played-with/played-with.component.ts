@@ -274,8 +274,9 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
     if (!period) {
       return;
     }
+    const isD1 = this.game === 'D1';
     let instanceId = which === 'first' ? row.firstInstanceId : row.lastInstanceId;
-    if (!instanceId && this.selectedId) {
+    if (!isD1 && !instanceId && this.selectedId) {
       const activity = await this.activityDb.findD2ActivityByMembershipPeriod(this.selectedId, period);
       instanceId = activity?.activityDetails?.instanceId || activity?.instanceId;
     }
@@ -284,7 +285,7 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
     }
     this.pgcrModal.openPgcrLite({
       instanceId: String(instanceId),
-      isD1: false,
+      isD1,
       membershipId: this.selectedId || undefined,
       period,
       activityLabel: which === 'first' ? 'First played together' : 'Last played together',

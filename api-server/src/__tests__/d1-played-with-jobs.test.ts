@@ -350,7 +350,7 @@ describe('GET /played-with/capabilities + D1 stats limit/truncate', () => {
     }
   });
 
-  test('3-account merge counts shared partners once; extras beyond cap stay queued', async () => {
+  test('3-account merge counts shared partners once; 4th account dequeues instead of staying stuck', async () => {
     process.env.D1_PLAYED_WITH_WAIT_MS = '30';
     const mkPartners = (offset: number, shared: boolean) => {
       const list = Array.from({ length: 8 }, (_, i) => ({
@@ -401,6 +401,8 @@ describe('GET /played-with/capabilities + D1 stats limit/truncate', () => {
         body: JSON.stringify({ membershipIds: ids, game: 'D1', limit: 50 }),
       });
       let j: any = await r.json();
+      // Initial poll caps concurrent cold builds at 3 → 4th id starts queued
+      expect(j.accounts.some((a: any) => a.id === '1000000000004' && a.status === 'queued')).toBe(true);
       for (let i = 0; i < 60 && j.pending; i++) {
         await new Promise((x) => setTimeout(x, 40));
         r = await fetch(`http://127.0.0.1:${port}/played-with/stats`, {
@@ -410,14 +412,13 @@ describe('GET /played-with/capabilities + D1 stats limit/truncate', () => {
         });
         j = await r.json();
       }
-      // 4th id capped → queued
-      expect(j.accounts.some((a: any) => a.id === '1000000000004' && a.status === 'queued')).toBe(true);
-      // When first 3 ready: 8*3 + 1 shared = 25 distinct
-      if (!j.pending) {
-        expect(j.totalPartners).toBe(25);
-        expect(j.partners.filter((p: any) => p.membershipId === '4000000000999')).toHaveLength(1);
-        expect(j.partners.some((p: any) => ids.includes(p.membershipId))).toBe(false);
-      }
+      // Once polling settles, all 4 accounts are ready (none stuck in queued)
+      expect(j.pending).toBe(false);
+      expect(j.accounts.every((a: any) => a.status === 'ready')).toBe(true);
+      // 8*3 + 1 shared = 25 distinct (4th reuses offset 200 in this mock)
+      expect(j.totalPartners).toBe(25);
+      expect(j.partners.filter((p: any) => p.membershipId === '4000000000999')).toHaveLength(1);
+      expect(j.partners.some((p: any) => ids.includes(p.membershipId))).toBe(false);
     } finally {
       srv.close();
       delete process.env.D1_PLAYED_WITH_WAIT_MS;
@@ -453,6 +454,124 @@ describe('GET /played-with/capabilities + D1 stats limit/truncate', () => {
       expect(j.available).toBe(true);
       expect(j.probe).toBe(true);
       expect(archiveCalls).toBe(0);
+    } finally {
+      srv.close();
+    }
+  });
+
+  test('decrements job waiters at most once on response finish without cancelling a queued job', async () => {
+    const store = new D1PlayedWithJobStore('');
+    let releaseFirst!: () => void;
+    const blocker = new Promise<void>((r) => { releaseFirst = r; });
+    const k1 = d1AccountCacheKey('1001', 'fp');
+    const k2 = d1AccountCacheKey('1002', 'fp');
+    store.ensureJob(k1, '1001', async () => { await blocker; return bag('1001', 'fp', 0, 0); });
+    const j2 = store.ensureJob(k2, '1002', async () => bag('1002', 'fp', 0, 0));
+    expect(j2.status).toBe('queued');
+    expect(j2.waiters).toBe(1);
+
+    // Normal 202 response finish decrements waiter to 0 without aborting the queued job
+    store.releaseWaiter(k2, { cancelIfIdle: false });
+    expect(j2.waiters).toBe(0);
+    expect(j2.aborted).toBe(false);
+    expect(j2.status).toBe('queued');
+
+    // Also verify HTTP 202 finish + close decrements route waiter count cleanly back to 0 (at most once)
+    const rootsFp = d1RootsFingerprint(['root-waiter']);
+    const mid = '1000000000099';
+    const key = d1AccountCacheKey(mid, rootsFp);
+    let releaseHttp!: () => void;
+    const httpBlocker = new Promise<void>((r) => { releaseHttp = r; });
+    const archive = {
+      getPlayerActivitiesMultiTier: async () => {
+        await httpBlocker;
+        return { activities: [] };
+      },
+      getPlayerActivitiesForPlayedWith: async function (this: any, m: string, opts: any) {
+        return this.getPlayerActivitiesMultiTier(m, opts);
+      },
+    };
+    const pw = {
+      d1PlayedWithAvailable: () => true,
+      d1ConfiguredRoots: () => ['root-waiter'],
+      d1CoverageNote: () => 'note',
+      getPartners: async () => ({ partners: [], coverage: {} }),
+    };
+    const releaseSpy = jest.spyOn(d1PlayedWithJobs, 'releaseWaiter');
+    const app = express();
+    app.use(express.json());
+    app.use('/played-with', createPlayedWithRouter(archive as any, pw as any));
+    const srv = app.listen(0);
+    const port = (srv.address() as AddressInfo).port;
+    try {
+      const r = await fetch(`http://127.0.0.1:${port}/played-with/stats`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ membershipIds: [mid], game: 'D1', limit: 10 }),
+      });
+      expect(r.status).toBe(202);
+      await new Promise((res) => setTimeout(res, 25));
+      const job = d1PlayedWithJobs.getJob(key);
+      expect(job).toBeDefined();
+      expect(job!.waiters).toBe(0);
+      expect(job!.aborted).toBe(false);
+      // Both 'finish' and 'close' can fire for the response, but releaseWaiter must run once for this key.
+      const callsForKey = releaseSpy.mock.calls.filter((c) => c[0] === key);
+      expect(callsForKey).toHaveLength(1);
+    } finally {
+      releaseSpy.mockRestore();
+      releaseHttp();
+      releaseFirst();
+      srv.close();
+    }
+  });
+
+  test('POST /stats with >3 D1 accounts dequeues and finishes remaining accounts across polls', async () => {
+    const ids = ['1000000000011', '1000000000012', '1000000000013', '1000000000014'];
+    const built = new Set<string>();
+    const archive = {
+      getPlayerActivitiesMultiTier: async (mid: string) => {
+        built.add(mid);
+        return { activities: [] };
+      },
+      getPlayerActivitiesForPlayedWith: async function (this: any, mid: string, opts: any) {
+        return this.getPlayerActivitiesMultiTier(mid, opts);
+      },
+    };
+    const pw = {
+      d1PlayedWithAvailable: () => true,
+      d1ConfiguredRoots: () => ['root-four'],
+      d1CoverageNote: () => 'note',
+      getPartners: async () => ({ partners: [], coverage: {} }),
+    };
+    const app = express();
+    app.use(express.json());
+    app.use('/played-with', createPlayedWithRouter(archive as any, pw as any));
+    const srv = app.listen(0);
+    const port = (srv.address() as AddressInfo).port;
+    try {
+      // First request builds up to 3 uncached accounts and marks the 4th queued
+      const r1 = await fetch(`http://127.0.0.1:${port}/played-with/stats`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ membershipIds: ids, game: 'D1', limit: 10 }),
+      });
+      const j1: any = await r1.json();
+      expect(r1.status).toBe(202);
+      expect(j1.pending).toBe(true);
+      expect(j1.accounts.find((a: any) => a.id === ids[3])?.status).toBe('queued');
+
+      // Second request serves the 3 cached accounts and builds the 4th (never stuck in queued)
+      const r2 = await fetch(`http://127.0.0.1:${port}/played-with/stats`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ membershipIds: ids, game: 'D1', limit: 10 }),
+      });
+      const j2: any = await r2.json();
+      expect(r2.status).toBe(200);
+      expect(j2.pending).toBe(false);
+      expect(j2.accounts.length).toBe(4);
+      expect(built.size).toBe(4);
     } finally {
       srv.close();
     }

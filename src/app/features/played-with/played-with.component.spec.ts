@@ -402,3 +402,68 @@ describe('formatBuildProgress Bungie step', () => {
       .toBe('Loading 1,600 newer games from Bungie: 40 of 1,600');
   });
 });
+
+describe('PlayedWithComponent D1 date-click isolation', () => {
+  it('opens PGCR with isD1: true and never calls findD2ActivityByMembershipPeriod when game is D1', async () => {
+    const openPgcrLite = jasmine.createSpy('openPgcrLite');
+    const findD2ActivityByMembershipPeriod = jasmine.createSpy('findD2ActivityByMembershipPeriod');
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: TextViewService, useValue: { enabled: () => false } },
+        { provide: ActivityDbService, useValue: { findD2ActivityByMembershipPeriod } },
+        { provide: PGCRModalService, useValue: { openPgcrLite } },
+      ],
+    });
+    const comp = TestBed.runInInjectionContext(
+      () =>
+        new PlayedWithComponent(
+          { t: (k: string) => k } as any,
+          {
+            createSession: jasmine.createSpy('createSession'),
+            getPartnersEpoch: () => 0,
+            peekPartnerFocus: () => null,
+            consumePartnerFocus: () => null,
+          } as any,
+          { cancel: () => {}, progress$: { subscribe: () => ({ unsubscribe() {} }) } } as any,
+          { markForCheck: () => {} } as any,
+          { trackFeatureView: () => {} } as any
+        )
+    );
+    comp.game = 'D1';
+    comp.selectedId = '4611686018429785995';
+
+    await comp.openPartnerGame(
+      {
+        membershipId: '2',
+        displayName: 'Partner',
+        activitiesTogether: 5,
+        timeTogetherSeconds: 3600,
+        firstPlayedTogether: '2015-09-18T20:00:00Z',
+        firstInstanceId: '123456789',
+        lastPlayedTogether: '2016-01-01T12:00:00Z',
+        // lastInstanceId intentionally missing
+      } as any,
+      'first'
+    );
+    expect(openPgcrLite).toHaveBeenCalledWith(
+      jasmine.objectContaining({ instanceId: '123456789', isD1: true })
+    );
+    expect(findD2ActivityByMembershipPeriod).not.toHaveBeenCalled();
+
+    openPgcrLite.calls.reset();
+    await comp.openPartnerGame(
+      {
+        membershipId: '2',
+        displayName: 'Partner',
+        activitiesTogether: 5,
+        timeTogetherSeconds: 3600,
+        lastPlayedTogether: '2016-01-01T12:00:00Z',
+      } as any,
+      'last'
+    );
+    expect(findD2ActivityByMembershipPeriod).not.toHaveBeenCalled();
+    expect(openPgcrLite).not.toHaveBeenCalled();
+    comp.ngOnDestroy();
+  });
+});
