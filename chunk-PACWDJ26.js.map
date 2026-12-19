@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "sources": ["src/app/features/year-in-review/year-in-review-host.token.ts"],
+  "sourcesContent": ["import { InjectionToken } from '@angular/core';\n\n/** Host is PlayerSearchComponent today (CODE_CLEANUP_SPEC). */\nexport const YEAR_IN_REVIEW_HOST = new InjectionToken<any>('YEAR_IN_REVIEW_HOST');\n"],
+  "mappings": "wCAGO,IAAMA,EAAsB,IAAIC,EAAoB,qBAAqB",
+  "names": ["YEAR_IN_REVIEW_HOST", "InjectionToken"]
+}
