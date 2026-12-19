@@ -576,4 +576,46 @@ describe('GET /played-with/capabilities + D1 stats limit/truncate', () => {
       srv.close();
     }
   });
+
+  test('POST /stats forwards coveredInstances and totalInstances in D1 coverage', async () => {
+    const archive = {
+      getPlayerActivitiesMultiTier: async () => ({
+        activities: [
+          { instance_id: '1', membership_type: 1, duration_seconds: 60, period: '2015-01-01T00:00:00Z', mode: 4, activity_hash: 1 },
+          { instance_id: '2', membership_type: 1, duration_seconds: 60, period: '2016-10-01T00:00:00Z', mode: 4, activity_hash: 1 },
+        ],
+      }),
+      getPlayerActivitiesForPlayedWith: async function (this: any, mid: string, opts: any) {
+        return this.getPlayerActivitiesMultiTier(mid, opts);
+      },
+    };
+    const pw = {
+      d1PlayedWithAvailable: () => true,
+      d1ConfiguredRoots: () => ['root-cov'],
+      d1CoverageNote: () => 'note',
+      getPartners: async () => ({
+        partners: [],
+        coverage: { complete: false, coveredInstances: 1, totalInstances: 2 },
+      }),
+    };
+    const app = express();
+    app.use(express.json());
+    app.use('/played-with', createPlayedWithRouter(archive as any, pw as any));
+    const srv = app.listen(0);
+    const port = (srv.address() as AddressInfo).port;
+    try {
+      const r = await fetch(`http://127.0.0.1:${port}/played-with/stats`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ membershipIds: ['1000000000077'], game: 'D1', limit: 10 }),
+      });
+      const j: any = await r.json();
+      expect(r.status).toBe(200);
+      expect(j.coverage.coveredInstances).toBe(1);
+      expect(j.coverage.totalInstances).toBe(2);
+      expect(j.coverage.complete).toBe(false);
+    } finally {
+      srv.close();
+    }
+  });
 });

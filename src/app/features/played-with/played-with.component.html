@@ -34,8 +34,9 @@
     <span *ngIf="cov.d1GamesNotCounted">{{ cov.d1GamesNotCounted }} Destiny 1 games are not counted (Played With covers Destiny 2 only).</span>
   </p>
 
-  <!-- Local 0/N during pendingBuild is IndexedDB count, not archive coverage — hide while building. -->
-  <div *ngIf="coverage && !building" class="played-with-panel rounded-lg p-4">
+  <!-- Local 0/N during pendingBuild is IndexedDB count, not archive coverage — hide while building.
+       On D1, also hide when totalActivities is 0 (older API responses without coveredInstances/totalInstances). -->
+  <div *ngIf="coverage && !building && (game !== 'D1' || coverage.totalActivities > 0)" class="played-with-panel rounded-lg p-4">
     <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
       <span class="text-sm text-slate-300">{{ uiI18n.t('playedWith.coverage') }}</span>
       <span class="text-sm font-mono played-with-accent">

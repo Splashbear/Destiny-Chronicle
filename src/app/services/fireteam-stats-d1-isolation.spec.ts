@@ -54,4 +54,41 @@ describe('FireteamStatsService D1/D2 partner isolation', () => {
     expect(svc.getStoryPartners(`D2|1|${mid}`, [mid]).map(p => p.membershipId)).toEqual(['99']);
     expect(svc.getLastKnownPartners().map(p => p.membershipId)).toEqual(['99']);
   });
+
+  it('populates D1 coverage from coveredInstances/totalInstances without fabricating 100% when omitted', async () => {
+    const mid = '4611686018429785995';
+    const fetchPlayedWithStats = jasmine.createSpy('fetchPlayedWithStats').and.resolveTo({
+      pending: false,
+      available: true,
+      partners: [{ membershipId: '88', displayName: 'D1Pal', activitiesTogether: 2, timeTogetherSeconds: 200 }],
+      accounts: [],
+      coverage: { complete: false, games: 5116, coveredInstances: 3420, totalInstances: 5116 },
+    });
+    const svc = new FireteamStatsService(
+      { getActivityIdentityForMembership: async () => [] } as any,
+      { getBatch: async () => new Map() } as any,
+      { enabled: true, fetchPlayedWithStats } as any
+    );
+
+    const withCounts = await svc.createSession([mid], undefined, { game: 'D1' });
+    expect(withCounts.coverage).toEqual({
+      pgcrCached: 3420,
+      totalActivities: 5116,
+      percent: 67,
+    });
+
+    fetchPlayedWithStats.and.resolveTo({
+      pending: false,
+      available: true,
+      partners: [],
+      accounts: [],
+      coverage: { complete: false, games: 5116 },
+    });
+    const withoutCounts = await svc.createSession([mid], undefined, { game: 'D1' });
+    expect(withoutCounts.coverage).toEqual({
+      pgcrCached: 0,
+      totalActivities: 0,
+      percent: 0,
+    });
+  });
 });

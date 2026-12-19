@@ -43,7 +43,7 @@ export class FireteamStatsSession {
   private readonly processedIds = new Set<string>();
   private readonly ourIds: Set<string>;
 
-  readonly totalActivities: number;
+  totalActivities: number;
   pgcrCached = 0;
   fromApi = false;
   /** True when the archive API queued a Played With summary build (no partners yet). */
@@ -185,6 +185,14 @@ export class FireteamStatsSession {
           return (a.activitiesTogether - b.activitiesTogether) * dir;
       }
     });
+  }
+
+  /** Update coverage explicitly from server-reported instance counts (e.g. partial D1 archive roots). */
+  setCoverage(covered: number, total: number): void {
+    const safeTotal = Math.max(0, Math.round(Number(total) || 0));
+    const safeCovered = Math.max(0, Math.min(safeTotal, Math.round(Number(covered) || 0)));
+    this.totalActivities = safeTotal;
+    this.pgcrCached = safeCovered;
   }
 
   /** Preload partner rows from Chronicle PGCR API (full corpus). */
@@ -617,6 +625,13 @@ export class FireteamStatsService {
               perAccount: p.perAccount
             }))
           );
+        }
+        // Populate honest D1 root coverage when the API reports coveredInstances/totalInstances.
+        // Never fabricate 100% from api.games alone because D1 roots cover only configured billions.
+        const covered = api.coverage?.coveredInstances;
+        const total = api.coverage?.totalInstances;
+        if (typeof total === 'number' && total > 0 && typeof covered === 'number' && covered >= 0) {
+          session.setCoverage(covered, total);
         }
         // Never rememberPartners for D1 — same membership ID exists in D2 and would overwrite Tyra/D2 bags.
         onChunk?.(session);
