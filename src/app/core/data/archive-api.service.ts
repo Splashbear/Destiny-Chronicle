@@ -43,6 +43,8 @@ export interface PlayedWithAccount {
 export interface PlayedWithCoverageInfo {
   complete?: boolean;
   games?: number;
+  coveredInstances?: number;
+  totalInstances?: number;
   bungieGames?: number;
   d1GamesNotCounted?: number;
   accountsReady?: number;

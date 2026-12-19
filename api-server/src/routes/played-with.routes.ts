@@ -592,6 +592,16 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
     const partners = merged.slice(0, limit);
     const truncated = totalPartners > partners.length;
     const games = ready.reduce((n, r) => n + r.games, 0);
+    const hasInstanceCoverage = ready.every((r) => {
+      const c = r.coverage as { coveredInstances?: unknown; totalInstances?: unknown } | undefined;
+      return typeof c?.coveredInstances === 'number' && typeof c?.totalInstances === 'number';
+    });
+    const coveredInstances = hasInstanceCoverage
+      ? ready.reduce((n, r) => n + Number((r.coverage as { coveredInstances: number }).coveredInstances), 0)
+      : undefined;
+    const totalInstances = hasInstanceCoverage
+      ? ready.reduce((n, r) => n + Number((r.coverage as { totalInstances: number }).totalInstances), 0)
+      : undefined;
     return safeJson(res, {
       pending: false,
       available: true,
@@ -607,6 +617,7 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
       coverage: {
         complete: false,
         games,
+        ...(hasInstanceCoverage ? { coveredInstances, totalInstances } : {}),
         d1CoverageCaveat: caveat,
       },
       d1CoverageCaveat: caveat,
