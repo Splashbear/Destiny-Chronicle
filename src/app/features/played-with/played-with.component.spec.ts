@@ -1,6 +1,7 @@
 import { SimpleChange } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { TextViewService } from '../../services/text-view.service';
+import { BungieApiService } from '../../core/data/bungie-api.service';
 import { ActivityDbService } from '../../services/activity-db.service';
 import { PGCRModalService } from '../../services/pgcr-modal.service';
 import { FireteamStatsService } from '../../services/fireteam-stats.service';
@@ -18,6 +19,7 @@ describe('PlayedWithComponent reload guard', () => {
     TestBed.configureTestingModule({
       providers: [
         { provide: TextViewService, useValue: { enabled: () => false } },
+        { provide: BungieApiService, useValue: {} },
         { provide: ActivityDbService, useValue: {} },
         { provide: PGCRModalService, useValue: { openPgcrLite: () => {} } }
       ]
@@ -303,6 +305,7 @@ describe('PlayedWithComponent reload guard', () => {
       imports: [PlayedWithComponent],
       providers: [
         { provide: TextViewService, useValue: { enabled: () => false } },
+        { provide: BungieApiService, useValue: {} },
         { provide: ActivityDbService, useValue: {} },
         { provide: PGCRModalService, useValue: { openPgcrLite: () => {} } },
         {
@@ -411,6 +414,7 @@ describe('PlayedWithComponent D1 date-click isolation', () => {
     TestBed.configureTestingModule({
       providers: [
         { provide: TextViewService, useValue: { enabled: () => false } },
+        { provide: BungieApiService, useValue: {} },
         { provide: ActivityDbService, useValue: { findD2ActivityByMembershipPeriod } },
         { provide: PGCRModalService, useValue: { openPgcrLite } },
       ],
@@ -496,6 +500,7 @@ describe('PlayedWithComponent Shared Chronicle card', () => {
       imports: [PlayedWithComponent],
       providers: [
         { provide: TextViewService, useValue: { enabled: () => false } },
+        { provide: BungieApiService, useValue: {} },
         { provide: ActivityDbService, useValue: { findD2ActivityByMembershipPeriod } },
         { provide: PGCRModalService, useValue: { openPgcrLite } },
         {

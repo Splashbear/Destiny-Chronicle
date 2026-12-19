@@ -94,12 +94,18 @@
         <span>{{ uiI18n.t('playedWith.lastPlayed') }}</span>
       </div>
       <div *ngFor="let row of page.sections[0]?.rows || []" class="text-prow">
-        <button
-          type="button"
-          class="text-day-name text-left underline underline-offset-2 decoration-white/50 hover:decoration-white focus-visible:decoration-white min-h-[44px] inline-flex items-center bg-transparent border-0 p-0 cursor-pointer"
-          (click)="openSharedChronicle(row)">
-          {{ partnerName(row.displayName) }}
-        </button>
+        <span class="text-day-name inline-flex flex-wrap items-center gap-1.5 min-w-0">
+          <button
+            type="button"
+            class="text-day-name text-left underline underline-offset-2 decoration-white/50 hover:decoration-white focus-visible:decoration-white min-h-[44px] inline-flex items-center bg-transparent border-0 p-0 cursor-pointer"
+            (click)="openSharedChronicle(row)">
+            {{ partnerName(row.displayName) }}
+          </button>
+          <span
+            *ngIf="hasExactOtherGameMatch(row)"
+            class="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase tracking-wide bg-amber-500/15 text-amber-200 border border-amber-400/30 shrink-0"
+            data-d1-d2-badge>D1 + D2</span>
+        </span>
         <span>{{ row.activitiesTogether }}</span>
         <button type="button" class="text-day-link" (click)="openPartnerGame(row, 'first')">{{ formatDate(row.firstPlayedTogether) }}</button>
         <button type="button" class="text-day-link" (click)="openPartnerGame(row, 'last')">{{ formatDate(row.lastPlayedTogether) }}</button>
@@ -147,12 +153,18 @@
           [class.played-with-row--focus]="isFocusedPartner(row)">
           <td class="py-2.5 px-4 text-slate-500">{{ i + 1 }}</td>
           <td class="py-1.5 px-4">
-            <button
-              type="button"
-              class="text-left text-white font-medium underline underline-offset-2 decoration-white/50 hover:text-[var(--destiny-gold)] hover:decoration-[var(--destiny-gold)] focus-visible:text-[var(--destiny-gold)] focus-visible:decoration-[var(--destiny-gold)] transition-colors min-h-[44px] inline-flex items-center"
-              (click)="openSharedChronicle(row)">
-              {{ row.displayName }}
-            </button>
+            <div class="inline-flex flex-wrap items-center gap-2 min-w-0">
+              <button
+                type="button"
+                class="text-left text-white font-medium underline underline-offset-2 decoration-white/50 hover:text-[var(--destiny-gold)] hover:decoration-[var(--destiny-gold)] focus-visible:text-[var(--destiny-gold)] focus-visible:decoration-[var(--destiny-gold)] transition-colors min-h-[44px] inline-flex items-center"
+                (click)="openSharedChronicle(row)">
+                {{ row.displayName }}
+              </button>
+              <span
+                *ngIf="hasExactOtherGameMatch(row)"
+                class="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase tracking-wide bg-amber-500/15 text-amber-200 border border-amber-400/30 shrink-0"
+                data-d1-d2-badge>D1 + D2</span>
+            </div>
           </td>
           <td class="py-2.5 px-4 text-right font-mono played-with-accent">{{ row.activitiesTogether }}</td>
           <td class="py-2.5 px-4 text-right font-mono text-slate-300">{{ formatDuration(row.timeTogetherSeconds) }}</td>
@@ -173,12 +185,18 @@
              class="played-with-partner-card"
              [class.played-with-row--focus]="isFocusedPartner(row)">
       <div class="played-with-partner-card__head">
-        <button
-          type="button"
-          class="played-with-partner-card__name text-left underline underline-offset-2 decoration-white/50 hover:text-[var(--destiny-gold)] hover:decoration-[var(--destiny-gold)] focus-visible:text-[var(--destiny-gold)] focus-visible:decoration-[var(--destiny-gold)] min-h-[44px] inline-flex items-center bg-transparent border-0 p-0 cursor-pointer"
-          (click)="openSharedChronicle(row)">
-          {{ row.displayName }}
-        </button>
+        <div class="inline-flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
+          <button
+            type="button"
+            class="played-with-partner-card__name text-left underline underline-offset-2 decoration-white/50 hover:text-[var(--destiny-gold)] hover:decoration-[var(--destiny-gold)] focus-visible:text-[var(--destiny-gold)] focus-visible:decoration-[var(--destiny-gold)] min-h-[44px] inline-flex items-center bg-transparent border-0 p-0 cursor-pointer"
+            (click)="openSharedChronicle(row)">
+            {{ row.displayName }}
+          </button>
+          <span
+            *ngIf="hasExactOtherGameMatch(row)"
+            class="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase tracking-wide bg-amber-500/15 text-amber-200 border border-amber-400/30 shrink-0"
+            data-d1-d2-badge>D1 + D2</span>
+        </div>
         <span class="played-with-partner-card__rank">#{{ i + 1 }}</span>
       </div>
       <dl class="played-with-card-stats">

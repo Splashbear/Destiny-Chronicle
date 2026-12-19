@@ -123,6 +123,52 @@ import type { SharedChronicleCard } from '../../utils/shared-chronicle-card';
           <span class="font-medium text-white">{{ card.spanLabel }}</span>
         </div>
 
+        <div *ngIf="card.crossGameSummary as cg" class="mt-3 destiny-modal-section rounded-lg p-3 min-w-0 border border-amber-400/25">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <span class="text-[11px] uppercase tracking-wider font-semibold text-amber-200">
+              Combined D1 + D2
+            </span>
+            <span class="text-[10px] uppercase tracking-wide text-slate-400">
+              Verified link
+            </span>
+          </div>
+
+          <p *ngIf="cg.combined.earliestDate && cg.combined.earliestGame" class="text-xs text-slate-200 mb-2">
+            First played together:
+            <span class="font-semibold text-amber-200">{{ cg.combined.earliestDate.label }}</span>
+            in {{ cg.combined.earliestGame }}
+          </p>
+
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-3 text-xs">
+            <div class="rounded bg-slate-900/60 px-2.5 py-1.5 min-w-0">
+              <div class="text-[10px] uppercase tracking-wide text-slate-400">Total games</div>
+              <div class="font-semibold text-white font-mono">{{ cg.combined.totalActivities | number }}</div>
+            </div>
+            <div class="rounded bg-slate-900/60 px-2.5 py-1.5 min-w-0">
+              <div class="text-[10px] uppercase tracking-wide text-slate-400">Total time</div>
+              <div class="font-semibold text-white font-mono">{{ cg.combined.totalTime }}</div>
+            </div>
+            <div *ngIf="cg.combined.spanLabel" class="rounded bg-slate-900/60 px-2.5 py-1.5 min-w-0 col-span-2 sm:col-span-1">
+              <div class="text-[10px] uppercase tracking-wide text-slate-400">Full span</div>
+              <div class="font-semibold text-white truncate" [attr.title]="cg.combined.spanLabel">{{ cg.combined.spanLabel }}</div>
+            </div>
+          </div>
+
+          <ul class="space-y-1.5 text-xs border-t border-slate-700/60 pt-2">
+            <li *ngFor="let row of [cg.d1, cg.d2]" class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 min-w-0">
+              <span class="text-slate-200 font-medium min-w-0">
+                {{ row.gameLabel }}
+                <span *ngIf="altNamesLabel(row.matchedNames, card.partnerName) as alts" class="text-slate-400 font-normal">
+                  ({{ alts }})
+                </span>
+              </span>
+              <span class="text-slate-300 font-mono shrink-0">
+                {{ row.activitiesTogether | number }} {{ row.activitiesTogether === 1 ? 'game' : 'games' }} · {{ row.timeTogether }}
+              </span>
+            </li>
+          </ul>
+        </div>
+
         <div *ngIf="card.perAccountRows.length > 0" class="mt-3 destiny-modal-section rounded-lg p-3 min-w-0">
           <div class="text-[11px] uppercase tracking-wide text-slate-400 mb-2">By account</div>
           <ul class="space-y-1.5 text-xs">
@@ -172,6 +218,14 @@ export class SharedChronicleCardComponent implements OnDestroy {
     if (this.status === 'downloaded') return 'Downloaded PNG';
     if (this.status === 'error') return 'Export failed';
     return 'Copy card';
+  }
+
+  altNamesLabel(matchedNames: ReadonlyArray<string>, primaryName: string): string {
+    const primary = String(primaryName || '').trim().toLowerCase();
+    const alts = (matchedNames || [])
+      .map(n => String(n || '').trim())
+      .filter(n => n && n.toLowerCase() !== primary);
+    return alts.join(', ');
   }
 
   async onCopyCard(): Promise<void> {
