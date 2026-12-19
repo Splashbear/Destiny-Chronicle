@@ -97,7 +97,7 @@ import {   type ActivitiesViewMode,
   } from '../../utils/activities-view-prefs';
 import {   type RegressionBaseline } from '../../utils/regression-baseline';
 import { ActivityHeatmapComponent } from '../../features/heatmap/activity-heatmap.component';
-import { PlayedWithComponent } from '../../features/played-with/played-with.component';
+import { PlayedWithTabComponent } from '../../features/played-with/played-with-tab.component';
 import { DecryptedShareCardComponent } from '../decrypted-share-card/decrypted-share-card.component';
 import { LoadEngramComponent } from '../../shared/ui/load-engram.component';
 import { DecryptLandingComponent } from '../decrypt-landing/decrypt-landing.component';
@@ -154,7 +154,7 @@ export type {
     DecryptLandingComponent,
     DecryptedShareCardComponent,
     ActivityHeatmapComponent,
-    PlayedWithComponent,
+    PlayedWithTabComponent,
     TyraLineComponent,
   ],
   providers: [

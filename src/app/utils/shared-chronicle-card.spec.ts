@@ -2,6 +2,8 @@ import type { FireteamPartnerRow } from '../services/fireteam-stats.service';
 import {
   buildSharedChronicleCard,
   computeOverallPartnerRank,
+  extractLinkedMembershipIds,
+  findMatchedOtherGamePartners,
 } from './shared-chronicle-card';
 
 function makePartner(overrides: Partial<FireteamPartnerRow> = {}): FireteamPartnerRow {
@@ -202,5 +204,130 @@ describe('computeOverallPartnerRank', () => {
     expect(computeOverallPartnerRank(partners, 'c')).toBe(2);
     expect(computeOverallPartnerRank(partners, 'a')).toBe(3);
     expect(computeOverallPartnerRank(partners, 'missing')).toBeUndefined();
+  });
+});
+
+describe('cross-game matching and combined D1+D2 Shared Chronicle', () => {
+  it('matches strictly by exact membershipId and rejects same-name different-membershipId rows', () => {
+    const primary = makePartner({
+      membershipId: '4611686018465122437',
+      displayName: 'KaiserHughes',
+      activitiesTogether: 500,
+      timeTogetherSeconds: 100 * 3600,
+      firstPlayedTogether: '2017-10-18T20:00:00Z',
+      lastPlayedTogether: '2026-01-18T20:00:00Z',
+    });
+    const otherGame = [
+      // Same display name, DIFFERENT membershipId — must NEVER match
+      makePartner({
+        membershipId: '9999999999999999999',
+        displayName: 'KaiserHughes',
+        activitiesTogether: 999,
+        timeTogetherSeconds: 500 * 3600,
+      }),
+      // Exact membershipId match
+      makePartner({
+        membershipId: '4611686018465122437',
+        displayName: 'KaiserHughes',
+        activitiesTogether: 120,
+        timeTogetherSeconds: 40 * 3600,
+        firstPlayedTogether: '2015-09-18T20:00:00Z',
+        lastPlayedTogether: '2017-08-01T20:00:00Z',
+      }),
+    ];
+
+    const matched = findMatchedOtherGamePartners(primary, otherGame);
+    expect(matched).not.toBeNull();
+    expect(matched!.rows.length).toBe(1);
+    expect(matched!.activitiesTogether).toBe(120);
+
+    // Without exact ID and without linkedMembershipIds, same name returns null
+    const noMatch = findMatchedOtherGamePartners(primary, [otherGame[0]]);
+    expect(noMatch).toBeNull();
+    const cardNoMatch = buildSharedChronicleCard({
+      playerLabel: 'Splashbear',
+      partner: primary,
+      game: 'D2',
+      otherGamePartners: [otherGame[0]],
+      timeZone: 'UTC',
+    });
+    expect(cardNoMatch.crossGameSummary).toBeUndefined();
+  });
+
+  it('combines multi-platform linkedMembershipIds (e.g. D1 Xbox + different-name D1 PS4) with D2 and formats 10-year span', () => {
+    const d2Partner = makePartner({
+      membershipId: 'd2-steam-1',
+      displayName: 'BigCush#1234',
+      activitiesTogether: 800,
+      timeTogetherSeconds: 400 * 3600,
+      firstPlayedTogether: '2017-09-10T18:00:00Z',
+      lastPlayedTogether: '2025-12-20T22:00:00Z',
+    });
+    const d1Partners = [
+      makePartner({
+        membershipId: 'd1-xbox-1',
+        displayName: 'BigCushXbox',
+        activitiesTogether: 150,
+        timeTogetherSeconds: 60 * 3600,
+        firstPlayedTogether: '2015-09-15T18:00:00Z',
+        lastPlayedTogether: '2016-11-01T18:00:00Z',
+      }),
+      makePartner({
+        membershipId: 'd1-ps4-1',
+        displayName: 'CushPS4',
+        activitiesTogether: 75,
+        timeTogetherSeconds: 30 * 3600,
+        firstPlayedTogether: '2016-06-01T18:00:00Z',
+        lastPlayedTogether: '2017-07-04T18:00:00Z',
+      }),
+      // Unlinked stranger with same name — excluded
+      makePartner({
+        membershipId: 'd1-stranger',
+        displayName: 'BigCush#1234',
+        activitiesTogether: 500,
+      }),
+    ];
+
+    const card = buildSharedChronicleCard({
+      playerLabel: 'Splashbear#1078',
+      partner: d2Partner,
+      game: 'D2',
+      otherGamePartners: d1Partners,
+      linkedMembershipIds: ['d2-steam-1', 'd1-xbox-1', 'd1-ps4-1'],
+      timeZone: 'UTC',
+    });
+
+    const cg = card.crossGameSummary;
+    expect(cg).toBeDefined();
+    expect(cg!.d1.activitiesTogether).toBe(225);
+    expect(cg!.d1.timeTogether).toBe('90h 00m');
+    expect(cg!.d1.matchedNames).toEqual(['BigCushXbox', 'CushPS4']);
+    expect(cg!.d2.activitiesTogether).toBe(800);
+    expect(cg!.d2.timeTogether).toBe('400h 00m');
+    expect(cg!.combined.totalActivities).toBe(1025);
+    expect(cg!.combined.totalTime).toBe('490h 00m');
+    expect(cg!.combined.earliestGame).toBe('Destiny 1');
+    expect(cg!.combined.earliestDate?.label).toBe('Sep 15, 2015');
+    expect(cg!.combined.latestDate?.label).toBe('Dec 20, 2025');
+    expect(cg!.combined.spanLabel).toBe('10 years, 3 months');
+  });
+
+  it('extracts membership IDs from Bungie GetLinkedProfiles profiles and profilesWithErrors', () => {
+    const ids = extractLinkedMembershipIds({
+      Response: {
+        profiles: [
+          { membershipId: '111' },
+          { membershipId: '222' },
+        ],
+        profilesWithErrors: [
+          { infoCard: { membershipId: '333' } },
+          { infoCard: { membershipId: '111' } },
+          {},
+        ],
+      },
+    });
+    expect(ids).toEqual(['111', '222', '333']);
+    expect(extractLinkedMembershipIds({})).toEqual([]);
+    expect(extractLinkedMembershipIds(null)).toEqual([]);
   });
 });

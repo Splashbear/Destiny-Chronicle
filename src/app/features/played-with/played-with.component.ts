@@ -11,7 +11,9 @@ import {
   SimpleChanges
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { Subscription } from 'rxjs';
+import { firstValueFrom, Subscription } from 'rxjs';
+import type { BungieMembershipType } from 'bungie-api-ts/user';
+import { BungieApiService } from '../../core/data/bungie-api.service';
 import {
   FireteamCoverage,
   FireteamPartnerRow,
@@ -37,6 +39,7 @@ import { environment } from '../../../environments/environment';
 import {
   buildSharedChronicleCard,
   computeOverallPartnerRank,
+  extractLinkedMembershipIds,
   type SharedChronicleCard,
 } from '../../utils/shared-chronicle-card';
 import { SharedChronicleCardComponent } from './shared-chronicle-card.component';
@@ -101,6 +104,13 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
   readonly text = inject(TextViewService);
   private readonly activityDb = inject(ActivityDbService);
   private readonly pgcrModal = inject(PGCRModalService);
+  private readonly bungieApi = inject(BungieApiService, { optional: true });
+  /** Session cache of Bungie-verified linked membership IDs per partner membershipId. */
+  private static readonly linkedIdsCache = new Map<string, string[]>();
+
+  static clearLinkedIdsCache(): void {
+    PlayedWithComponent.linkedIdsCache.clear();
+  }
   readonly pageSize = 40;
   textPages = 1;
   /** Destiny 2 accounts the parent loaded. The dropdown selects one; the list is that account only. */
@@ -115,8 +125,12 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
   @Input() partnerLookupKey = '';
   /** D1 vs D2 — never merge. D1 only when the API has played-with roots configured. */
   @Input() game: 'D1' | 'D2' = 'D2';
+  /** Loaded partner rows from the opposite game (used only for exact-ID badge + verified Shared Chronicle enrichment). */
+  @Input() otherGamePartners: ReadonlyArray<FireteamPartnerRow> = [];
   /** Parent republishes Tyra notes once when partners are ready for stories. */
   @Output() partnersReady = new EventEmitter<void>();
+  /** Emits the latest loaded partner rows for this game (for the opposite game's cross-game badge/card). */
+  @Output() partnersLoaded = new EventEmitter<FireteamPartnerRow[]>();
   selectedId = '';
   private accountKeysKey = '';
   /** Last FireteamStats partnersEpoch we emitted for — skip polls with unchanged data. */
@@ -151,6 +165,8 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
 
   private subs = new Subscription();
   private reloadToken = 0;
+  private sharedChronicleToken = 0;
+  private otherGamePartnerIds = new Set<string>();
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
   private static readonly POLL_MS = 15_000;
   static MAX_BUILD_WAIT_MS = 20 * 60_000;
@@ -168,6 +184,19 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
   ) {}
 
   ngOnChanges(changes: SimpleChanges): void {
+    if (changes['otherGamePartners']) {
+      const ids = new Set<string>();
+      for (const p of this.otherGamePartners || []) {
+        const id = p?.membershipId != null ? String(p.membershipId).trim() : '';
+        if (id) ids.add(id);
+      }
+      this.otherGamePartnerIds = ids;
+      if (this.selectedPartner) {
+        const cached = PlayedWithComponent.linkedIdsCache.get(String(this.selectedPartner.membershipId).trim());
+        this.selectedPartnerCard = this.buildPartnerCard(this.selectedPartner, cached);
+        this.cdr.markForCheck();
+      }
+    }
     if (changes['game'] && !changes['game'].firstChange) {
       this.closeSharedChronicle();
     }
@@ -224,6 +253,7 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.sharedChronicleToken += 1;
     this.selectedPartner = null;
     this.selectedPartnerCard = null;
     this.clearPoll();
@@ -285,7 +315,15 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
     return playedWithDisplayName(name);
   }
 
-  openSharedChronicle(row: FireteamPartnerRow): void {
+  hasExactOtherGameMatch(row: FireteamPartnerRow): boolean {
+    const id = row?.membershipId != null ? String(row.membershipId).trim() : '';
+    return !!id && this.otherGamePartnerIds.has(id);
+  }
+
+  private buildPartnerCard(
+    row: FireteamPartnerRow,
+    linkedMembershipIds?: ReadonlyArray<string>
+  ): SharedChronicleCard {
     const allPartners =
       typeof (this.session as { getPartners?: () => FireteamPartnerRow[] } | null)?.getPartners === 'function'
         ? this.session!.getPartners()
@@ -299,18 +337,68 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
       (this.accounts || []).find(a => a.id === this.selectedId)?.label ||
       (this.accounts || [])[0]?.label ||
       'Guardian';
-    this.selectedPartner = row;
-    this.selectedPartnerCard = buildSharedChronicleCard({
+    return buildSharedChronicleCard({
       playerLabel,
       partner: row,
       game: this.game === 'D1' ? 'D1' : 'D2',
       rank,
       accountLabelsById,
+      otherGamePartners: this.otherGamePartners,
+      linkedMembershipIds,
     });
+  }
+
+  openSharedChronicle(row: FireteamPartnerRow): void {
+    const openToken = ++this.sharedChronicleToken;
+    const partnerId = row?.membershipId != null ? String(row.membershipId).trim() : '';
+    const cachedLinked = partnerId ? PlayedWithComponent.linkedIdsCache.get(partnerId) : undefined;
+
+    this.selectedPartner = row;
+    this.selectedPartnerCard = this.buildPartnerCard(row, cachedLinked);
     this.cdr.markForCheck();
+
+    // On-click Bungie GetLinkedProfiles enrichment (zero cold-load cost, session-cached, token-guarded).
+    if (
+      !cachedLinked &&
+      partnerId &&
+      (this.otherGamePartners?.length || 0) > 0 &&
+      this.bungieApi?.getLinkedProfiles
+    ) {
+      void this.enrichSharedChronicleWithLinkedProfiles(partnerId, openToken);
+    }
+  }
+
+  private async enrichSharedChronicleWithLinkedProfiles(
+    partnerId: string,
+    openToken: number
+  ): Promise<void> {
+    try {
+      const resp = await firstValueFrom(
+        this.bungieApi!.getLinkedProfiles(-1 as BungieMembershipType, partnerId)
+      );
+      if (
+        openToken !== this.sharedChronicleToken ||
+        !this.selectedPartner ||
+        String(this.selectedPartner.membershipId).trim() !== partnerId
+      ) {
+        return;
+      }
+      if (!resp || typeof resp !== 'object' || !(resp as { Response?: unknown }).Response) {
+        return;
+      }
+      const linkedIds = extractLinkedMembershipIds(resp);
+      PlayedWithComponent.linkedIdsCache.set(partnerId, linkedIds);
+      const hasAdditional = linkedIds.some(id => id !== partnerId);
+      if (!hasAdditional) return;
+      this.selectedPartnerCard = this.buildPartnerCard(this.selectedPartner, linkedIds);
+      this.cdr.markForCheck();
+    } catch {
+      // Silently ignore API errors; the instant card stays open.
+    }
   }
 
   closeSharedChronicle(): void {
+    this.sharedChronicleToken += 1;
     if (!this.selectedPartner && !this.selectedPartnerCard) return;
     this.selectedPartner = null;
     this.selectedPartnerCard = null;
@@ -384,11 +472,13 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
     this.clearPoll();
 
     if (!this.selectedId) {
+      this.sharedChronicleToken += 1;
       this.selectedPartner = null;
       this.selectedPartnerCard = null;
       this.session = null;
       this.coverage = null;
       this.sortedPartners = [];
+      this.partnersLoaded.emit([]);
       this.loading = false;
       this.building = false;
       this.prefetchActive = false;
@@ -513,6 +603,11 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
     this.session = session;
     this.coverage = session.coverage;
     this.applySort();
+    const allPartners =
+      typeof (session as { getPartners?: () => FireteamPartnerRow[] }).getPartners === 'function'
+        ? session.getPartners()
+        : this.sortedPartners;
+    this.partnersLoaded.emit(allPartners);
     this.loading = false;
     this.building = !!session.pendingBuild;
     this.buildingStatus = session.pendingStatus || '';
