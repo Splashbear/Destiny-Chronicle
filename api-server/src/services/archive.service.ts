@@ -21,6 +21,7 @@ import {
   type GameDataRootDescriptor,
 } from '../utils/pgcr-archive-roster';
 import { ENV_KEYS } from '../types/config.types';
+import { orderRootsForInstance, parseInstanceId, type RootIdRange } from '../utils/root-id-range';
 
 /**
  * Tier information for multi-tier archive lookups.
@@ -150,6 +151,18 @@ export class ArchiveService {
     6,
     parseInt(process.env[ENV_KEYS.PGCR_D1_INSTANCE_MAX_ROSTER] || '48', 10) || 48
   );
+  /**
+   * Per gap/extra root [min, max] instance_id, read once from parquet footers on a separate
+   * DuckDB (never the instance queue, never awaited by startup or lookups). Roots without an entry
+   * are "unknown" and are always queried, so a missing or failed probe can only cost time, never
+   * produce a false miss.
+   */
+  private gapRootRanges = new Map<string, RootIdRange>();
+  private gapRootRangesAt = 0;
+  private gapRootRangeProbe: Promise<void> | null = null;
+  /** Ranges are refreshed in the background after this long (roots can be extended). */
+  private static GAP_ROOT_RANGE_TTL_MS = 10 * 60 * 1000;
+  private static GAP_ROOT_RANGE_RETRY_MS = 60 * 1000;
   private instanceDbReset: Promise<void> | null = null;
   /** Lookup context for the instance DuckDB queries issued under withInstanceLookupTimeout. */
   private instanceLookupCtx = new AsyncLocalStorage<InstanceLookupCtx>();
@@ -520,6 +533,8 @@ export class ArchiveService {
       await this.initializeBucketHashType();
       
       this.archiveAvailable = true;
+      // Fire-and-forget: startup and /health never wait on the root range probe.
+      this.maybeRefreshGapRootRanges();
       logger.info('Archive initialized', {
         leanActivitiesPath: this.leanActivitiesPath,
         membershipPath: this.membershipPath,
@@ -788,6 +803,7 @@ export class ArchiveService {
       }
       return fromIndex;
     } catch (error) {
+      if (error instanceof InstanceLookupCancelled) throw error; // timeout, not an archive failure
       logger.error('Failed to read activities from archive', { error, instanceId, game });
       throw error;
     }
@@ -1019,6 +1035,7 @@ export class ArchiveService {
               r.membership_id && r.membership_id !== '0' && Number.isFinite(r.bucket)
           );
       } catch (err) {
+        if (err instanceof InstanceLookupCancelled) throw err;
         const message = err instanceof Error ? err.message : String(err);
         logger.error('Instance fireteam-index root read error; treating lookup as miss', {
           instanceId,
@@ -1082,6 +1099,7 @@ export class ArchiveService {
           }
         }
       } catch (err) {
+        if (err instanceof InstanceLookupCancelled) throw err;
         const message = err instanceof Error ? err.message : String(err);
         logger.error('Instance fireteam-index root read error; treating lookup as miss', {
           instanceId,
@@ -1098,17 +1116,115 @@ export class ArchiveService {
     return Array.from(byKey.values());
   }
 
+  /** Every configured D2 gap / extra root, in lookup-priority order, without duplicates. */
+  private configuredGapRoots(): string[] {
+    return [...new Set([this.gapIndexSortedRoot, this.gapIndexRoot, ...this.gapExtraRoots].filter(Boolean))];
+  }
+
+  /** Kick off a background range refresh when none is running and the cached ranges are stale. */
+  private maybeRefreshGapRootRanges(): void {
+    if (this.gapRootRangeProbe || !this.enableGapLean) return;
+    if (Date.now() - this.gapRootRangesAt < ArchiveService.GAP_ROOT_RANGE_TTL_MS) return;
+    void this.refreshGapRootRanges();
+  }
+
+  /**
+   * Read each configured gap root's instance_id [min, max] from parquet row-group statistics
+   * (footers only, no data scan). Runs on its own small DuckDB so it never queues behind or in front
+   * of a visitor's lookup. Never throws; a root that cannot be read stays "unknown" (always queried).
+   */
+  refreshGapRootRanges(): Promise<void> {
+    if (this.gapRootRangeProbe) return this.gapRootRangeProbe;
+    const probe: Promise<void> = (async () => {
+      const roots = filterExistingRoots(this.configuredGapRoots(), 'Gap index root');
+      if (!roots.length) return;
+      let probeDb: Database | null = null;
+      let failed = false;
+      try {
+        probeDb = await Database.create(':memory:');
+        await probeDb.all('SET threads=2');
+        await probeDb.all("SET memory_limit='1GB'");
+        for (const root of roots) {
+          try {
+            const range = await this.probeGapRootRange(probeDb, root);
+            if (range) this.gapRootRanges.set(root, range);
+            else this.gapRootRanges.delete(root);
+          } catch (error) {
+            failed = true;
+            this.gapRootRanges.delete(root);
+            logger.warn('Gap root instance range probe failed; root stays unknown (always queried)', {
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+        }
+      } catch (error) {
+        failed = true;
+        logger.warn('Gap root range probe could not start; ranges stay unknown', {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      } finally {
+        await probeDb?.close().catch(() => undefined);
+        // On failure retry soon; otherwise refresh after the normal TTL.
+        this.gapRootRangesAt = failed
+          ? Date.now() - ArchiveService.GAP_ROOT_RANGE_TTL_MS + ArchiveService.GAP_ROOT_RANGE_RETRY_MS
+          : Date.now();
+      }
+    })()
+      .catch(() => undefined)
+      .finally(() => {
+        if (this.gapRootRangeProbe === probe) this.gapRootRangeProbe = null;
+      });
+    this.gapRootRangeProbe = probe;
+    return probe;
+  }
+
+  /**
+   * [min, max] instance_id of one root from its parquet footers, or null when it cannot be proven
+   * (no files, an instance_id column that is not an integer type, or missing statistics in any row
+   * group). Never a guess: null means "unknown", which the lookup treats as "must query".
+   */
+  private async probeGapRootRange(probeDb: Database, root: string): Promise<RootIdRange | null> {
+    const pathMod = await import('path');
+    const glob = pathMod.join(root, 'mid_bucket=*', 'instances.parquet').replace(/\\/g, '/');
+    const rows = await probeDb.all(
+      `SELECT
+         CAST(min(TRY_CAST(stats_min_value AS BIGINT)) FILTER (WHERE type IN ('INT32','INT64')) AS VARCHAR) AS mn,
+         CAST(max(TRY_CAST(stats_max_value AS BIGINT)) FILTER (WHERE type IN ('INT32','INT64')) AS VARCHAR) AS mx,
+         CAST(count(*) AS VARCHAR) AS total,
+         CAST(count(*) FILTER (WHERE type IN ('INT32','INT64')
+                                 AND TRY_CAST(stats_min_value AS BIGINT) IS NOT NULL
+                                 AND TRY_CAST(stats_max_value AS BIGINT) IS NOT NULL) AS VARCHAR) AS usable
+       FROM parquet_metadata(?)
+       WHERE path_in_schema = 'instance_id'`,
+      glob
+    );
+    const row = rows[0];
+    if (!row || !row.mn || !row.mx) return null;
+    if (Number(row.total) === 0 || row.total !== row.usable) return null;
+    const range = { min: BigInt(String(row.mn)), max: BigInt(String(row.mx)) };
+    return range.min <= range.max ? range : null;
+  }
+
   /** D2 gap / 10–16B instance hive glob on the instance DuckDB connection. */
   private async queryD2InstanceAcrossGapRoots(instanceId: string): Promise<LeanActivity[]> {
     const pathMod = await import('path');
-    const gapRoots = [
-      this.gapIndexSortedRoot,
-      this.gapIndexRoot,
-      ...this.gapExtraRoots,
-    ].filter(Boolean);
+    const existingRoots = filterExistingRoots(this.configuredGapRoots(), 'Gap index root');
+    this.maybeRefreshGapRootRanges();
+    // Only roots whose known range can hold this id, best match first; unknown roots always stay.
+    const id = parseInstanceId(instanceId);
+    const gapRoots = id === null ? existingRoots : orderRootsForInstance(existingRoots, this.gapRootRanges, id);
+    if (gapRoots.length < existingRoots.length) {
+      logger.debug('Gap roots pruned by instance id range', {
+        instanceId,
+        queried: gapRoots.length,
+        skipped: existingRoots.length - gapRoots.length,
+      });
+    }
     const byKey = new Map<string, LeanActivity>();
 
-    for (const root of filterExistingRoots(gapRoots, 'Gap index root')) {
+    for (const root of gapRoots) {
+      // A full roster from an earlier (better-matching) root settles it; a partial one keeps going.
+      if (byKey.size > 0 && !isPartialArchiveRoster([...byKey.values()])) break;
       const sample = await this.findFirstInstanceParquet(root, false);
       if (!sample) continue;
       const glob = pathMod.join(root, 'mid_bucket=*', 'instances.parquet').replace(/\\/g, '/');
@@ -1131,6 +1247,8 @@ export class ArchiveService {
           }
         }
       } catch (err) {
+        // A timed-out/cancelled lookup is not a root failure: stop quietly (already a miss).
+        if (err instanceof InstanceLookupCancelled) throw err;
         const message = err instanceof Error ? err.message : String(err);
         logger.error('Instance fireteam-index root read error; treating lookup as miss', {
           instanceId,
