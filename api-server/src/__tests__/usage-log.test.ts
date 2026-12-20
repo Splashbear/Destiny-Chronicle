@@ -3,7 +3,86 @@ import os from 'os';
 import path from 'path';
 import express from 'express';
 import request from 'supertest';
-import { clientSource, extractLookup, installApiGuard } from '../usage/usage';
+import { classifyDevice, clientCountry, clientSource, extractLookup, installApiGuard } from '../usage/usage';
+
+const UA = {
+  iphone: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1',
+  androidPhone: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
+  androidTablet: 'Mozilla/5.0 (Linux; Android 13; SM-X700) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+  ipad: 'Mozilla/5.0 (iPad; CPU OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1',
+  windows: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+  mac: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15',
+  linux: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+  chromeos: 'Mozilla/5.0 (X11; CrOS x86_64 15662.76.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+  windowsPhone: 'Mozilla/5.0 (Windows Phone 10.0; Android 6.0.1; Microsoft; Lumia 950) AppleWebKit/537.36 Mobile Safari/537.36 Edge/14.14263',
+  silk: 'Mozilla/5.0 (Linux; Android 11; KFRAWI) AppleWebKit/537.36 (KHTML, like Gecko) Silk/120.1.1 like Chrome/120.0.0.0 Safari/537.36',
+};
+
+const hdr = (headers: Record<string, string | string[]>) => ({ headers: headers as any });
+
+describe('classifyDevice', () => {
+  it('classifies phones, tablets and desktops from the User-Agent', () => {
+    expect(classifyDevice(hdr({ 'user-agent': UA.iphone }), 'web')).toBe('mobile');
+    expect(classifyDevice(hdr({ 'user-agent': UA.androidPhone }), 'web')).toBe('mobile');
+    expect(classifyDevice(hdr({ 'user-agent': UA.windowsPhone }), 'web')).toBe('mobile');
+    expect(classifyDevice(hdr({ 'user-agent': UA.androidTablet }), 'web')).toBe('tablet');
+    expect(classifyDevice(hdr({ 'user-agent': UA.ipad }), 'web')).toBe('tablet');
+    expect(classifyDevice(hdr({ 'user-agent': UA.silk }), 'web')).toBe('tablet');
+    expect(classifyDevice(hdr({ 'user-agent': UA.windows }), 'web')).toBe('desktop');
+    expect(classifyDevice(hdr({ 'user-agent': UA.mac }), 'web')).toBe('desktop');
+    expect(classifyDevice(hdr({ 'user-agent': UA.linux }), 'web')).toBe('desktop');
+    expect(classifyDevice(hdr({ 'user-agent': UA.chromeos }), 'web')).toBe('desktop');
+  });
+  it('counts iPadOS Safari (desktop Mac UA) as desktop: the documented known limit', () => {
+    expect(classifyDevice(hdr({ 'user-agent': UA.mac }), 'web')).toBe('desktop');
+  });
+  it('labels crawlers, HTTP libraries and the Discord bot as bot', () => {
+    for (const ua of ['curl/8.4.0', 'Wget/1.21', 'python-requests/2.31.0', 'Go-http-client/1.1', 'node', 'node-fetch/1.0', 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 'Mozilla/5.0 (compatible; Discordbot/2.0)', 'Mozilla/5.0 HeadlessChrome/124.0']) {
+      expect(classifyDevice(hdr({ 'user-agent': ua }), 'web')).toBe('bot');
+    }
+    // X-DC-Client: discord-bot wins even with a browser-looking User-Agent
+    expect(classifyDevice(hdr({ 'user-agent': UA.windows }), 'bot')).toBe('bot');
+    expect(classifyDevice(hdr({}), 'bot')).toBe('bot');
+    // a bot User-Agent beats the mobile client hint
+    expect(classifyDevice(hdr({ 'user-agent': 'Googlebot-Mobile', 'sec-ch-ua-mobile': '?1' }), 'web')).toBe('bot');
+  });
+  it('uses Sec-CH-UA-Mobile ?1 as mobile; ?0 does not force desktop', () => {
+    expect(classifyDevice(hdr({ 'user-agent': UA.windows, 'sec-ch-ua-mobile': '?1' }), 'web')).toBe('mobile');
+    expect(classifyDevice(hdr({ 'sec-ch-ua-mobile': '?1' }), 'web')).toBe('mobile');
+    expect(classifyDevice(hdr({ 'user-agent': UA.androidTablet, 'sec-ch-ua-mobile': '?0' }), 'web')).toBe('tablet');
+  });
+  it('is unknown for a missing, unrecognized or hostile User-Agent, and never throws', () => {
+    expect(classifyDevice(hdr({}), 'web')).toBe('unknown');
+    expect(classifyDevice(hdr({ 'user-agent': '' }), 'other')).toBe('unknown');
+    expect(classifyDevice(hdr({ 'user-agent': 'SomethingNew/1.0' }), 'web')).toBe('unknown');
+    expect(classifyDevice(hdr({ 'user-agent': 'x'.repeat(100_000) }), 'web')).toBe('unknown');
+    expect(classifyDevice(hdr({ 'user-agent': ['<script>alert(1)</script>'] }), 'web')).toBe('unknown');
+    expect(classifyDevice({ headers: undefined as any }, 'web')).toBe('unknown');
+  });
+});
+
+describe('clientCountry', () => {
+  const via = (remoteAddress: string, h: Record<string, string | string[]>) =>
+    ({ headers: h as any, socket: { remoteAddress } as any });
+  it('uppercases a two-letter code from Cloudflare when the hop is loopback', () => {
+    expect(clientCountry(via('127.0.0.1', { 'cf-ipcountry': 'us' }))).toBe('US');
+    expect(clientCountry(via('::1', { 'cf-ipcountry': 'GB' }))).toBe('GB');
+    expect(clientCountry(via('::ffff:127.0.0.1', { 'cf-ipcountry': ['de'] }))).toBe('DE');
+  });
+  it('keeps XX (Cloudflare unknown) and maps everything else invalid to unknown', () => {
+    expect(clientCountry(via('127.0.0.1', { 'cf-ipcountry': 'XX' }))).toBe('XX');
+    expect(clientCountry(via('127.0.0.1', { 'cf-ipcountry': 'T1' }))).toBe('unknown'); // Tor: not two letters
+    expect(clientCountry(via('127.0.0.1', { 'cf-ipcountry': 'USA' }))).toBe('unknown');
+    expect(clientCountry(via('127.0.0.1', { 'cf-ipcountry': 'U' }))).toBe('unknown');
+    expect(clientCountry(via('127.0.0.1', { 'cf-ipcountry': '<script>' }))).toBe('unknown');
+    expect(clientCountry(via('127.0.0.1', { 'cf-ipcountry': '' }))).toBe('unknown');
+    expect(clientCountry(via('127.0.0.1', {}))).toBe('unknown');
+  });
+  it('ignores the header from a non-loopback client so it cannot be spoofed', () => {
+    expect(clientCountry(via('203.0.113.9', { 'cf-ipcountry': 'US' }))).toBe('unknown');
+    expect(clientCountry({ headers: { 'cf-ipcountry': 'US' } as any, socket: undefined as any })).toBe('unknown');
+  });
+});
 
 describe('extractLookup', () => {
   it('reads the account from /players/:id/activities', () => {
@@ -123,5 +202,37 @@ describe('usage log lines', () => {
       expect(raw.includes(needle)).toBe(false);
     }
     expect(Object.keys(junk).filter((k) => /^(ip|remote|addr|user_agent|ua|referer|forwarded|headers)/i.test(k))).toEqual([]);
+  });
+
+  it('writes only the coarse device/country labels, never the raw inputs', async () => {
+    const app = express();
+    app.use(express.json());
+    installApiGuard(app);
+    app.get('/players/:membershipId/activities', (_q, s) => { s.json({ activities: [] }); });
+    await request(app)
+      .get('/players/111111111/activities?game=D2')
+      .set('User-Agent', UA.iphone)
+      .set('Sec-CH-UA-Mobile', '?1')
+      .set('Sec-CH-UA', '"Chromium";v="124", "Not-A.Brand";v="99"')
+      .set('Accept-Language', 'fr-CA,fr;q=0.9')
+      .set('Referer', 'https://example.test/private/page')
+      .set('CF-IPCountry', 'ca')
+      .set('CF-Connecting-IP', '198.51.100.7')
+      .set('X-Forwarded-For', '203.0.113.9');
+    await request(app).get('/players/111111111/activities?game=D1').set('User-Agent', UA.windows);
+    const [mobile, desktop] = await lines();
+    expect(mobile.device).toBe('mobile');
+    expect(mobile.country).toBe('CA');
+    expect(desktop.device).toBe('desktop');
+    expect(desktop.country).toBe('unknown');
+    const raw = JSON.stringify([mobile, desktop]);
+    for (const needle of ['iPhone', 'Mozilla', 'AppleWebKit', 'Windows NT', 'Chromium', 'Not-A.Brand', 'fr-CA', 'example.test', '198.51.100.7', '203.0.113.9', '127.0.0.1', '?1', 'Sec-CH', 'CF-']) {
+      expect(raw.includes(needle)).toBe(false);
+    }
+    // only the two new coarse keys were added; no header-derived key of any kind
+    expect(Object.keys(mobile).sort()).toEqual([
+      'country', 'coverage_level', 'coverage_source', 'device', 'excluded_ids', 'game', 'instance_id',
+      'membership_ids', 'ms', 'route', 'rows', 'self', 'source', 'status', 'ts_et', 'ts_utc',
+    ]);
   });
 });

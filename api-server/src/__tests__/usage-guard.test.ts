@@ -178,7 +178,14 @@ describe('PGCR inflight guard', () => {
     const busy = await new Promise<{ status: number; body: any }>((resolve, reject) => {
       const req = http.get(
         `http://127.0.0.1:${port}/players/4611686018465122437/activities`,
-        { headers: { 'X-DC-Client': 'discord-bot' } },
+        {
+          headers: {
+            'X-DC-Client': 'discord-bot',
+            'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) QueueFullUA',
+            'CF-IPCountry': 'de',
+            'CF-Connecting-IP': '198.51.100.23',
+          },
+        },
         (res) => {
           const chunks: Buffer[] = [];
           res.on('data', (c) => chunks.push(c));
@@ -201,6 +208,11 @@ describe('PGCR inflight guard', () => {
     expect(busyLine.membership_ids).toEqual([]);
     expect(JSON.stringify(busyLine)).not.toMatch(/4611686018465122437/);
     expect(busyLine.source).toBe('bot');
+    // The queue-full 503 path is its own write site: it must carry the coarse labels too,
+    // and still never the raw inputs.
+    expect(busyLine.device).toBe('bot');
+    expect(busyLine.country).toBe('DE');
+    expect(JSON.stringify(busyLine)).not.toMatch(/iPhone|Mozilla|QueueFullUA|198\.51\.100\.23|cf-|ipcountry/i);
     expect(typeof busyLine.inflight).toBe('number');
     expect(typeof busyLine.queued).toBe('number');
 
