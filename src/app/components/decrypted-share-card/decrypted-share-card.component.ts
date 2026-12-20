@@ -14,6 +14,7 @@ import { CommonModule } from '@angular/common';
 import { AnniversaryFirst } from '../anniversary-celebration-banner/anniversary-celebration-banner.component';
 import { anniversaryCardFlavor } from '../../utils/anniversary-share-flavor';
 import { inlineImageDataUrl } from '../../utils/inline-image-data-url';
+import { exportCardElementToPng } from '../../utils/export-card-image';
 
 /**
  * Discord/X share card (1200×630). Matches the On-This-Day anniversary banner:
@@ -30,13 +31,16 @@ import { inlineImageDataUrl } from '../../utils/inline-image-data-url';
         <div class="dsc-toolbar">
           <h3>Share card</h3>
           <div class="dsc-actions">
-            <button type="button" class="dsc-btn dsc-btn--primary" [disabled]="exporting" (click)="exportPng()">
-              {{ exporting ? 'Exporting…' : 'Download PNG' }}
+            <button type="button" class="dsc-btn dsc-btn--primary" [disabled]="exporting" (click)="copyPng()">
+              {{ copyLabel }}
+            </button>
+            <button type="button" class="dsc-btn" [disabled]="exporting" (click)="exportPng()">
+              {{ exporting && exportMode === 'download' ? 'Exporting…' : 'Download PNG' }}
             </button>
             <button type="button" class="dsc-btn" (click)="close.emit()">Close</button>
           </div>
         </div>
-        <p class="dsc-hint">1200×630 for Discord and X. Same wording as the On This Day card on the site.</p>
+        <p class="dsc-hint">1200×630 for Discord and X. Copy it to paste straight into a chat, or download it. Same wording as the On This Day card on the site.</p>
         <div class="dsc-stage">
           <div #cardEl class="dsc-card" [style.width.px]="1200" [style.height.px]="630">
             <img *ngIf="bgSrc" [src]="bgSrc" alt="" class="dsc-card__bg" (error)="onBgError()" />
@@ -205,33 +209,60 @@ export class DecryptedShareCardComponent implements OnChanges {
     // Background uses the same art source; ignore if the left panel still shows it.
   }
 
+  exportMode: 'copy' | 'download' = 'copy';
+  copyStatus: 'idle' | 'copied' | 'downloaded' | 'error' = 'idle';
+  private copyResetTimer: ReturnType<typeof setTimeout> | null = null;
+
+  get copyLabel(): string {
+    if (this.exporting && this.exportMode === 'copy') return 'Exporting…';
+    if (this.copyStatus === 'copied') return 'Copied card';
+    if (this.copyStatus === 'downloaded') return 'Downloaded PNG';
+    if (this.copyStatus === 'error') return 'Export failed';
+    return 'Copy card';
+  }
+
+  /** Copy the 1200×630 PNG to the clipboard (falls back to a download if the browser refuses). */
+  async copyPng(): Promise<void> {
+    await this.runExport('copy');
+  }
+
+  /** Always download the 1200×630 PNG. */
   async exportPng(): Promise<void> {
+    await this.runExport('download');
+  }
+
+  private async runExport(mode: 'copy' | 'download'): Promise<void> {
     const el = this.cardEl?.nativeElement;
-    if (!el || !this.memory) return;
+    if (!el || !this.memory || this.exporting) return;
     this.exporting = true;
+    this.exportMode = mode;
+    this.copyStatus = 'idle';
     this.cdr.markForCheck();
     try {
       if (this.memory.pgcrImageUrl && !this.inlinedArt) {
         await this.prepareArt(this.memory.pgcrImageUrl);
         await new Promise(r => setTimeout(r, 50));
       }
-      const html2canvas = (await import('html2canvas')).default;
-      const canvas = await html2canvas(el, {
-        width: 1200,
-        height: 630,
-        scale: 1,
-        backgroundColor: '#0c0e10',
-        useCORS: true,
-        allowTaint: false,
-      });
-      const a = document.createElement('a');
       const safe = (this.memory.activityName || 'memory').replace(/[^\w\-]+/g, '_').slice(0, 48);
-      a.download = `destiny-chronicle-${safe}.png`;
-      a.href = canvas.toDataURL('image/png');
-      a.click();
+      // Renders only this card (not the whole page) at exactly 1200×630.
+      const result = await exportCardElementToPng(el, `destiny-chronicle-${safe}`, {
+        backgroundColor: '#0c0e10',
+        scale: 1,
+        mode: mode === 'download' ? 'download' : 'auto',
+      });
+      if (mode === 'copy') this.copyStatus = result;
+    } catch {
+      if (mode === 'copy') this.copyStatus = 'error';
     } finally {
       this.exporting = false;
       this.cdr.markForCheck();
+      if (mode === 'copy') {
+        if (this.copyResetTimer) clearTimeout(this.copyResetTimer);
+        this.copyResetTimer = setTimeout(() => {
+          this.copyStatus = 'idle';
+          this.cdr.markForCheck();
+        }, 2500);
+      }
     }
   }
 

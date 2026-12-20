@@ -36,7 +36,11 @@ async function mountIsolatedCard(element: HTMLElement): Promise<IsolatedCard> {
   const win = srcDoc.defaultView;
   if (!win) throw new Error('No window for card export');
 
-  const rect = element.getBoundingClientRect();
+  // Layout size (offsetWidth/Height ignore CSS transforms such as a mobile preview scale()).
+  const rect = {
+    width: element.offsetWidth || element.getBoundingClientRect().width,
+    height: element.offsetHeight || element.getBoundingClientRect().height,
+  };
   const cardWidth = Math.max(1, Math.ceil(rect.width));
 
   const iframe = srcDoc.createElement('iframe');
@@ -89,6 +93,7 @@ async function mountIsolatedCard(element: HTMLElement): Promise<IsolatedCard> {
     card.style.width = `${cardWidth}px`;
     card.style.margin = '0';
     card.style.boxShadow = 'none';
+    card.style.transform = 'none'; // export at full size even if the on-screen preview is scaled
     idoc.body.appendChild(card);
 
     await Promise.all(links.map(waitForLink));
@@ -104,11 +109,21 @@ function nextTask(): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, 30));
 }
 
-async function renderCardCanvas(element: HTMLElement): Promise<HTMLCanvasElement> {
+export interface ExportCardOptions {
+  /** Canvas background behind the card. Default '#0f172a'. */
+  backgroundColor?: string;
+  /** Pixel ratio. Default min(2, devicePixelRatio). Use 1 for fixed-size images (e.g. 1200×630). */
+  scale?: number;
+  /** 'auto' (default): copy to clipboard, falling back to download. 'download': always download. */
+  mode?: 'auto' | 'download';
+}
+
+async function renderCardCanvas(element: HTMLElement, opts: ExportCardOptions): Promise<HTMLCanvasElement> {
   const html2canvas = (await import('html2canvas')).default;
-  const scale = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
+  const scale =
+    opts.scale ?? (typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1);
   const options = {
-    backgroundColor: '#0f172a',
+    backgroundColor: opts.backgroundColor ?? '#0f172a',
     useCORS: true,
     logging: false,
     scale,
@@ -156,14 +171,16 @@ function downloadBlob(blob: Blob, downloadBasename: string): void {
 
 export async function exportCardElementToPng(
   element: HTMLElement,
-  downloadBasename: string
+  downloadBasename: string,
+  opts: ExportCardOptions = {}
 ): Promise<'copied' | 'downloaded'> {
-  const blobPromise = renderCardCanvas(element).then(canvasToPngBlob);
+  const blobPromise = renderCardCanvas(element, opts).then(canvasToPngBlob);
   // Avoid an unhandled rejection if the clipboard path consumes it first; real errors
   // are surfaced below when we await the blob.
   blobPromise.catch(() => undefined);
 
   const canCopy =
+    opts.mode !== 'download' &&
     typeof navigator !== 'undefined' &&
     !!navigator.clipboard &&
     typeof navigator.clipboard.write === 'function' &&
