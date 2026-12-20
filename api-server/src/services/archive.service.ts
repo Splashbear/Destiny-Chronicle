@@ -1,4 +1,6 @@
 import * as fs from 'fs/promises';
+import * as os from 'os';
+import * as nodePath from 'path';
 import { AsyncLocalStorage } from 'async_hooks';
 import { Database } from 'duckdb-async';
 import { LeanActivity } from '../types/lean-activity.types';
@@ -22,6 +24,19 @@ import {
 } from '../utils/pgcr-archive-roster';
 import { ENV_KEYS } from '../types/config.types';
 import { orderRootsForInstance, parseInstanceId, type RootIdRange } from '../utils/root-id-range';
+import { fingerprintRoot, ROOT_BUCKET_FILE, ROOT_BUCKET_PREFIX } from '../utils/root-fingerprint';
+import {
+  loadRootRangeCache,
+  saveRootRangeCache,
+  type RootRangeCacheEntry,
+} from '../utils/root-range-cache';
+import {
+  instanceIndexBand,
+  listInstanceIndexBandFiles,
+  loadInstanceIndex,
+  probeRootStats,
+  type InstanceIndexManifest,
+} from '../utils/instance-index';
 
 /**
  * Tier information for multi-tier archive lookups.
@@ -160,9 +175,28 @@ export class ArchiveService {
   private gapRootRanges = new Map<string, RootIdRange>();
   private gapRootRangesAt = 0;
   private gapRootRangeProbe: Promise<void> | null = null;
-  /** Ranges are refreshed in the background after this long (roots can be extended). */
-  private static GAP_ROOT_RANGE_TTL_MS = 10 * 60 * 1000;
-  private static GAP_ROOT_RANGE_RETRY_MS = 60 * 1000;
+  /**
+   * How often the (cheap, stat-only) root fingerprints and index manifests are re-checked in the
+   * background. A root whose fingerprint changed loses its range and index until they are proven
+   * again; the expensive footer probe only runs for roots whose cached range no longer matches.
+   */
+  private static GAP_ROOT_RANGE_TTL_MS = 60 * 1000;
+  /** After a probe fails or proves nothing, do not retry that root for this long. */
+  private static GAP_ROOT_PROBE_BACKOFF_MS = 5 * 60 * 1000;
+  /** Fingerprint each root's range/index state was derived from (see root-fingerprint.ts). */
+  private rootFingerprints = new Map<string, string>();
+  private rootProbeBackoffUntil = new Map<string, number>();
+  /** Roots whose pre-built instance index is present, complete and matches the root's fingerprint. */
+  private gapRootIndexes = new Map<string, { manifest: InstanceIndexManifest; bands: Set<number> }>();
+  private staleIndexWarned = new Set<string>();
+  /** Persisted probed ranges; '' disables persistence. */
+  private rootRangeCachePath = ((): string => {
+    const configured = process.env[ENV_KEYS.PGCR_ROOT_RANGE_CACHE];
+    if (configured === undefined || configured.trim() === '') {
+      return nodePath.join(os.tmpdir(), 'pgcr-root-ranges.json');
+    }
+    return configured.trim().toLowerCase() === 'off' ? '' : configured.trim();
+  })();
   private instanceDbReset: Promise<void> | null = null;
   /** Lookup context for the instance DuckDB queries issued under withInstanceLookupTimeout. */
   private instanceLookupCtx = new AsyncLocalStorage<InstanceLookupCtx>();
@@ -1135,42 +1169,12 @@ export class ArchiveService {
    */
   refreshGapRootRanges(): Promise<void> {
     if (this.gapRootRangeProbe) return this.gapRootRangeProbe;
-    const probe: Promise<void> = (async () => {
-      const roots = filterExistingRoots(this.configuredGapRoots(), 'Gap index root');
-      if (!roots.length) return;
-      let probeDb: Database | null = null;
-      let failed = false;
-      try {
-        probeDb = await Database.create(':memory:');
-        await probeDb.all('SET threads=2');
-        await probeDb.all("SET memory_limit='1GB'");
-        for (const root of roots) {
-          try {
-            const range = await this.probeGapRootRange(probeDb, root);
-            if (range) this.gapRootRanges.set(root, range);
-            else this.gapRootRanges.delete(root);
-          } catch (error) {
-            failed = true;
-            this.gapRootRanges.delete(root);
-            logger.warn('Gap root instance range probe failed; root stays unknown (always queried)', {
-              error: error instanceof Error ? error.message : String(error),
-            });
-          }
-        }
-      } catch (error) {
-        failed = true;
-        logger.warn('Gap root range probe could not start; ranges stay unknown', {
+    const probe: Promise<void> = this.runGapRootRangeRefresh()
+      .catch((error) => {
+        logger.warn('Gap root range refresh failed; ranges stay as they were', {
           error: error instanceof Error ? error.message : String(error),
         });
-      } finally {
-        await probeDb?.close().catch(() => undefined);
-        // On failure retry soon; otherwise refresh after the normal TTL.
-        this.gapRootRangesAt = failed
-          ? Date.now() - ArchiveService.GAP_ROOT_RANGE_TTL_MS + ArchiveService.GAP_ROOT_RANGE_RETRY_MS
-          : Date.now();
-      }
-    })()
-      .catch(() => undefined)
+      })
       .finally(() => {
         if (this.gapRootRangeProbe === probe) this.gapRootRangeProbe = null;
       });
@@ -1179,30 +1183,211 @@ export class ArchiveService {
   }
 
   /**
+   * Phase 1 (stat-only, well under a second): fingerprint each root, reuse any persisted range whose
+   * fingerprint still matches, and evaluate each root's pre-built instance index. Routing and the
+   * index are active from here on. Phase 2 (slow, background): footer-probe only the roots that
+   * still have no proven range, then persist the results.
+   */
+  private async runGapRootRangeRefresh(): Promise<void> {
+    const roots = filterExistingRoots(this.configuredGapRoots(), 'Gap index root');
+    const cache = await loadRootRangeCache(this.rootRangeCachePath);
+    const needProbe: Array<{ root: string; fingerprint: string }> = [];
+
+    for (const root of roots) {
+      const fingerprint = await fingerprintRoot(root);
+      if (!fingerprint) {
+        // Cannot identify the root: nothing about it can be trusted, so it stays unknown.
+        this.rootFingerprints.delete(root);
+        this.gapRootRanges.delete(root);
+        this.gapRootIndexes.delete(root);
+        continue;
+      }
+      if (this.rootFingerprints.get(root) !== fingerprint) {
+        // New or changed root: previously derived range/index no longer apply.
+        this.rootFingerprints.set(root, fingerprint);
+        this.gapRootRanges.delete(root);
+        this.rootProbeBackoffUntil.delete(root);
+      }
+      if (!this.gapRootRanges.has(root)) {
+        const cached = cache.get(root);
+        if (cached && cached.fingerprint === fingerprint) {
+          this.gapRootRanges.set(root, { min: BigInt(cached.min), max: BigInt(cached.max) });
+          logger.info('Gap root instance range restored from cache', { root: nodePath.basename(root) });
+        } else if (Date.now() >= (this.rootProbeBackoffUntil.get(root) ?? 0)) {
+          needProbe.push({ root, fingerprint });
+        }
+      }
+      await this.refreshRootIndexState(root, fingerprint);
+    }
+    // Ranges and indexes are usable now; the slow probe below must not delay the next recheck.
+    this.gapRootRangesAt = Date.now();
+    if (!needProbe.length) return;
+
+    let probeDb: Database | null = null;
+    const updates = new Map<string, RootRangeCacheEntry>();
+    try {
+      probeDb = await Database.create(':memory:');
+      await probeDb.all('SET threads=2');
+      await probeDb.all("SET memory_limit='1GB'");
+      for (const { root, fingerprint } of needProbe) {
+        const started = Date.now();
+        try {
+          const range = await this.probeGapRootRange(probeDb, root);
+          if (range) {
+            this.gapRootRanges.set(root, range);
+            updates.set(root, { fingerprint, min: String(range.min), max: String(range.max) });
+            logger.info('Gap root instance range probed', {
+              root: nodePath.basename(root),
+              ms: Date.now() - started,
+            });
+          } else {
+            this.gapRootRanges.delete(root);
+            this.rootProbeBackoffUntil.set(root, Date.now() + ArchiveService.GAP_ROOT_PROBE_BACKOFF_MS);
+          }
+        } catch (error) {
+          this.gapRootRanges.delete(root);
+          this.rootProbeBackoffUntil.set(root, Date.now() + ArchiveService.GAP_ROOT_PROBE_BACKOFF_MS);
+          logger.warn('Gap root instance range probe failed; root stays unknown (always queried)', {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+    } catch (error) {
+      logger.warn('Gap root range probe could not start; ranges stay unknown', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      await probeDb?.close().catch(() => undefined);
+    }
+    if (updates.size) await saveRootRangeCache(this.rootRangeCachePath, updates);
+  }
+
+  /** Track whether a root's pre-built instance index can be trusted right now. */
+  private async refreshRootIndexState(root: string, fingerprint: string): Promise<void> {
+    const state = await loadInstanceIndex(root, fingerprint);
+    if (state.status === 'valid') {
+      if (!this.gapRootIndexes.has(root)) {
+        logger.info('Instance index active for gap root', {
+          root: nodePath.basename(root),
+          rows: state.manifest.rows,
+          bands: state.manifest.bands.length,
+        });
+      }
+      this.gapRootIndexes.set(root, { manifest: state.manifest, bands: state.bands });
+      return;
+    }
+    this.gapRootIndexes.delete(root);
+    if (state.status === 'stale') {
+      const key = `${root}|${state.reason}`;
+      if (!this.staleIndexWarned.has(key)) {
+        this.staleIndexWarned.add(key);
+        logger.warn('Instance index not used (rebuild it); lookups fall back to scanning this root', {
+          root: nodePath.basename(root),
+          reason: state.reason,
+        });
+      }
+    }
+  }
+
+  /**
    * [min, max] instance_id of one root from its parquet footers, or null when it cannot be proven
    * (no files, an instance_id column that is not an integer type, or missing statistics in any row
    * group). Never a guess: null means "unknown", which the lookup treats as "must query".
    */
   private async probeGapRootRange(probeDb: Database, root: string): Promise<RootIdRange | null> {
-    const pathMod = await import('path');
-    const glob = pathMod.join(root, 'mid_bucket=*', 'instances.parquet').replace(/\\/g, '/');
-    const rows = await probeDb.all(
-      `SELECT
-         CAST(min(TRY_CAST(stats_min_value AS BIGINT)) FILTER (WHERE type IN ('INT32','INT64')) AS VARCHAR) AS mn,
-         CAST(max(TRY_CAST(stats_max_value AS BIGINT)) FILTER (WHERE type IN ('INT32','INT64')) AS VARCHAR) AS mx,
-         CAST(count(*) AS VARCHAR) AS total,
-         CAST(count(*) FILTER (WHERE type IN ('INT32','INT64')
-                                 AND TRY_CAST(stats_min_value AS BIGINT) IS NOT NULL
-                                 AND TRY_CAST(stats_max_value AS BIGINT) IS NOT NULL) AS VARCHAR) AS usable
-       FROM parquet_metadata(?)
-       WHERE path_in_schema = 'instance_id'`,
-      glob
+    const stats = await probeRootStats(probeDb, root);
+    return stats ? { min: stats.min, max: stats.max } : null;
+  }
+
+  /**
+   * Rows of one instance from `fromSql` (a read_parquet source over bucket files). The id compare is
+   * native (see instanceIdPredicate); `membershipIds`, when given, also narrows by player, which lets
+   * parquet statistics skip row groups wherever a bucket file is ordered by membership.
+   */
+  private async readGapInstanceRows(
+    sample: string,
+    fromSql: string,
+    fromParams: unknown[],
+    instanceId: string,
+    membershipIds?: string[]
+  ): Promise<any[]> {
+    const cols = await this.describeParquetColumns(sample, { via: 'instance' });
+    const selectCols = this.buildLeanActivitySelect(cols);
+    const types = this.cachedInstanceColumnTypes(sample);
+    let memberPredicate = '';
+    if (membershipIds?.length && membershipIds.every((m) => /^\d+$/.test(m))) {
+      const midType = (types.get('membership_id') || '').toUpperCase();
+      if (INTEGER_COLUMN_TYPES.has(midType)) {
+        memberPredicate = ` AND membership_id IN (${membershipIds.join(', ')})`;
+      } else if (midType === 'VARCHAR') {
+        memberPredicate = ` AND membership_id IN (${membershipIds.map((m) => `'${m}'`).join(', ')})`;
+      }
+    }
+    const sql = `
+      SELECT ${selectCols}
+      FROM ${fromSql}
+      WHERE ${instanceIdPredicate(types)}${memberPredicate}
+    `;
+    return this.instanceDbAll(sql, ...fromParams, instanceId);
+  }
+
+  /**
+   * Bounded lookup of one instance in one root through its pre-built index: read the single index
+   * band file for the id (small, sorted, statistics-pruned), then read only the bucket files of the
+   * players it names. Returns rows, `[]` for a proven absence, or null when the index cannot answer
+   * safely (damaged, root changed since it was built, or its promise is not borne out by the data).
+   */
+  private async queryRootViaInstanceIndex(
+    root: string,
+    sample: string,
+    id: bigint,
+    instanceId: string
+  ): Promise<any[] | null> {
+    const index = this.gapRootIndexes.get(root);
+    if (!index) return null;
+    const quote = (p: string) => `'${p.replace(/\\/g, '/').replace(/'/g, "''")}'`;
+
+    // "Not in the index" is only a proof of absence while the root is unchanged since the build.
+    const provenAbsent = async (): Promise<any[] | null> => {
+      if ((await fingerprintRoot(root)) === index.manifest.fingerprint) return [];
+      this.gapRootIndexes.delete(root);
+      return null;
+    };
+
+    const band = instanceIndexBand(id);
+    if (!index.bands.has(band)) return provenAbsent();
+    const bandFiles = await listInstanceIndexBandFiles(root, band);
+    if (!bandFiles.length) {
+      logger.warn('Instance index band listed but missing on disk; scanning this root instead', {
+        root: nodePath.basename(root),
+        band,
+      });
+      return null;
+    }
+
+    const members = await this.instanceDbAll(
+      `SELECT CAST(membership_id AS VARCHAR) AS membership_id, CAST(mid_bucket AS INTEGER) AS mid_bucket
+       FROM read_parquet([${bandFiles.map(quote).join(', ')}])
+       WHERE instance_id = TRY_CAST(? AS BIGINT)`,
+      instanceId
     );
-    const row = rows[0];
-    if (!row || !row.mn || !row.mx) return null;
-    if (Number(row.total) === 0 || row.total !== row.usable) return null;
-    const range = { min: BigInt(String(row.mn)), max: BigInt(String(row.mx)) };
-    return range.min <= range.max ? range : null;
+    if (!members.length) return provenAbsent();
+
+    const buckets = [...new Set(members.map((m: any) => Number(m.mid_bucket)))];
+    if (buckets.some((b) => !Number.isInteger(b) || b < 0)) return null;
+    const bucketFiles = buckets.map((b) => nodePath.join(root, `${ROOT_BUCKET_PREFIX}${b}`, ROOT_BUCKET_FILE));
+    const present = await Promise.all(bucketFiles.map((f) => fs.access(f).then(() => true, () => false)));
+    if (present.some((ok) => !ok)) return null;
+
+    const rows = await this.readGapInstanceRows(
+      sample,
+      `read_parquet([${bucketFiles.map(quote).join(', ')}], hive_partitioning = true, union_by_name = true)`,
+      [],
+      instanceId,
+      [...new Set(members.map((m: any) => String(m.membership_id)))]
+    );
+    // The index said this game exists; finding nothing means the index and data disagree.
+    return rows.length > 0 ? rows : null;
   }
 
   /** D2 gap / 10–16B instance hive glob on the instance DuckDB connection. */
@@ -1229,15 +1414,32 @@ export class ArchiveService {
       if (!sample) continue;
       const glob = pathMod.join(root, 'mid_bucket=*', 'instances.parquet').replace(/\\/g, '/');
       try {
-        const cols = await this.describeParquetColumns(sample, { via: 'instance' });
-        const selectCols = this.buildLeanActivitySelect(cols);
-        const idPredicate = instanceIdPredicate(this.cachedInstanceColumnTypes(sample));
-        const sql = `
-          SELECT ${selectCols}
-          FROM read_parquet(?, hive_partitioning = true, union_by_name = true)
-          WHERE ${idPredicate}
-        `;
-        const rows = await this.instanceDbAll(sql, glob, instanceId);
+        // Bounded path first: a pre-built, validated instance index names the exact players and
+        // bucket files, so a huge root is never scanned. Null means "cannot answer safely" (no
+        // index, stale/damaged index, inconsistent data) and falls through to the scan below,
+        // which is slower but never reports a false miss.
+        let rows: any[] | null = null;
+        if (id !== null && this.gapRootIndexes.has(root)) {
+          try {
+            rows = await this.queryRootViaInstanceIndex(root, sample, id, instanceId);
+          } catch (indexErr) {
+            if (indexErr instanceof InstanceLookupCancelled) throw indexErr;
+            logger.warn('Instance index lookup failed; scanning this root instead', {
+              instanceId,
+              root: nodePath.basename(root),
+              error: indexErr instanceof Error ? indexErr.message : String(indexErr),
+            });
+            rows = null;
+          }
+        }
+        if (rows === null) {
+          rows = await this.readGapInstanceRows(
+            sample,
+            'read_parquet(?, hive_partitioning = true, union_by_name = true)',
+            [glob],
+            instanceId
+          );
+        }
         for (const row of rows) {
           const activity = forceGapLeanGame(this.mapRowToActivity(row));
           const key = this.activityDedupeKey(activity);

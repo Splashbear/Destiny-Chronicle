@@ -86,6 +86,11 @@ export const ENV_KEYS = {
   ENABLE_D1_INSTANCE_ARCHIVE: 'ENABLE_D1_INSTANCE_ARCHIVE',
   /** Hard timeout (ms) for archive instance PGCR lookup; miss on timeout. Default 1800 (below site 2.5s). */
   PGCR_INSTANCE_LOOKUP_TIMEOUT_MS: 'PGCR_INSTANCE_LOOKUP_TIMEOUT_MS',
+  /**
+   * File that caches each D2 root's probed instance-id range between restarts (validated against the
+   * root's file sizes/mtimes). Default: a file in the OS temp directory. `off` disables persistence.
+   */
+  PGCR_ROOT_RANGE_CACHE: 'PGCR_ROOT_RANGE_CACHE',
   /** Distinct memberships above this → immediate D1 archive miss (large social/patrol). Default 48. */
   PGCR_D1_INSTANCE_MAX_ROSTER: 'PGCR_D1_INSTANCE_MAX_ROSTER',
   BUNGIE_API_KEY: 'BUNGIE_API_KEY',

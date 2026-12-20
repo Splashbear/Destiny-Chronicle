@@ -76,6 +76,7 @@ describe('pgcr instance root routing (real parquet roots)', () => {
   let leanPath: string;
   let seedDb: any;
   const created: ArchiveService[] = [];
+  let cacheSeq = 0;
 
   const q = (p: string) => p.replace(/\\/g, '/');
   const row = (iid: string, mid: string, name: string, ch: number) =>
@@ -158,6 +159,8 @@ describe('pgcr instance root routing (real parquet roots)', () => {
       '',
       opts?.extras ?? [root16, root17]
     );
+    // Own range cache per service: ranges persisted by another test must not leak in.
+    (svc as any).rootRangeCachePath = path.join(tmp, `ranges-${cacheSeq++}.json`);
     await svc.initialize();
     expect(svc.isAvailable()).toBe(true);
     (svc as any).instanceLookupTimeoutMs = 10_000;
@@ -168,6 +171,12 @@ describe('pgcr instance root routing (real parquet roots)', () => {
     }
     created.push(svc);
     return svc;
+  }
+
+  /** Make the next refresh probe footers again instead of reusing in-memory or persisted ranges. */
+  async function forceReprobe(svc: ArchiveService): Promise<void> {
+    (svc as any).gapRootRanges.clear();
+    await fs.rm((svc as any).rootRangeCachePath, { force: true });
   }
 
   // Root folder names whose hive glob an instance lookup opened, in the order they were opened.
@@ -295,7 +304,7 @@ describe('pgcr instance root routing (real parquet roots)', () => {
 
     it('runs on its own DuckDB, not the lookup queue', async () => {
       const svc = await makeSvc();
-      (svc as any).gapRootRanges.clear();
+      await forceReprobe(svc);
       const spy = jest.spyOn(svc as any, 'instanceDbAll');
       const blocker: Promise<void> = (svc as any).enqueueInstanceDb(() => sleep(700));
       const t0 = Date.now();
@@ -308,6 +317,7 @@ describe('pgcr instance root routing (real parquet roots)', () => {
 
     it('a probe that throws leaves the root unknown and lookups still work', async () => {
       const svc = await makeSvc();
+      await forceReprobe(svc);
       jest.spyOn(svc as any, 'probeGapRootRange').mockRejectedValue(new Error('probe boom'));
       await svc.refreshGapRootRanges();
       expect((svc as any).gapRootRanges.size).toBe(0);
