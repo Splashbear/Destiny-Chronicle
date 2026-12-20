@@ -43,6 +43,7 @@
     "dexie": "^4.4.7",
     "file-saver": "^2.0.5",
     "html2canvas": "^1.4.1",
+    "html2canvas-pro": "^2.6.8",
     "idb": "^8.0.4",
     "jszip": "^3.10.2",
     "ng2-charts": "^8.0.0",

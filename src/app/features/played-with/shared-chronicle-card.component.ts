@@ -239,7 +239,8 @@ export class SharedChronicleCardComponent implements OnDestroy {
         s.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'guardian';
       const filename = `destiny-chronicle-shared-${this.card.game.toLowerCase()}-${slug(this.card.partnerName)}`;
       this.status = await exportCardElementToPng(el, filename);
-    } catch {
+    } catch (err) {
+      console.error('[card-export] Shared Chronicle export failed', err);
       this.status = 'error';
     } finally {
       this.exporting = false;

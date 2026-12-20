@@ -60,6 +60,22 @@ describe('exportCardElementToPng', () => {
     expect(elapsed).toBeLessThan(8000);
   });
 
+  it('renders cards whose gradients use modern CSS colors (color(), oklch, color-mix)', async () => {
+    // Stock html2canvas 1.4.1 threw "unsupported color function" on these -> "Export failed".
+    card.style.background =
+      'linear-gradient(135deg, color(srgb 0.1 0.2 0.3 / 0.9), oklch(0.5 0.1 200 / 0.8), color-mix(in srgb, #ff0000 40%, #0000ff))';
+    card.style.borderColor = 'oklch(0.7 0.1 80)';
+    let blob: Blob | undefined;
+    stubClipboard(async items => {
+      blob = await items[0].getType('image/png');
+    });
+
+    const result = await exportCardElementToPng(card, 'modern-color-card');
+
+    expect(result).toBe('copied');
+    expect(blob!.size).toBeGreaterThan(200);
+  });
+
   it('falls back to a download when the clipboard rejects', async () => {
     stubClipboard(async () => {
       throw new DOMException('denied', 'NotAllowedError');
