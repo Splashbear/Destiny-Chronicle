@@ -1,4 +1,5 @@
 import * as fs from 'fs/promises';
+import { AsyncLocalStorage } from 'async_hooks';
 import { Database } from 'duckdb-async';
 import { LeanActivity } from '../types/lean-activity.types';
 import { logger } from '../utils/logger';
@@ -47,6 +48,44 @@ export interface PlayerActivitiesResult {
 }
 
 /**
+ * Per-lookup state for single-game PGCR reads. Carried through async calls (AsyncLocalStorage) so
+ * every instance DuckDB query a lookup issues can see whether the lookup was cancelled, and whether
+ * one of its queries is executing right now (only then is there anything to interrupt).
+ */
+interface InstanceLookupCtx {
+  cancelled: boolean;
+  running: number;
+}
+
+/** Thrown inside a cancelled lookup so it stops issuing queries instead of leaking work. */
+class InstanceLookupCancelled extends Error {
+  constructor() {
+    super('Instance lookup cancelled');
+    this.name = 'InstanceLookupCancelled';
+  }
+}
+
+/** Integer parquet types an instance_id column can have; compared natively so row groups can be skipped. */
+const INTEGER_COLUMN_TYPES = new Set([
+  'TINYINT', 'SMALLINT', 'INTEGER', 'BIGINT', 'HUGEINT',
+  'UTINYINT', 'USMALLINT', 'UINTEGER', 'UBIGINT', 'UHUGEINT',
+]);
+
+/**
+ * WHERE fragment (one `?` = the instance id string) that compares `instance_id` in the column's
+ * own type. `CAST(instance_id AS VARCHAR) = ?` cannot use parquet min/max statistics, so every
+ * lookup scanned the whole file (measured ~40x slower on a 60M-row file once warm); a native
+ * comparison lets DuckDB skip row groups. TRY_CAST makes an out-of-range id match nothing instead
+ * of throwing. Unknown types fall back to the old (slow but always correct) text comparison.
+ */
+export function instanceIdPredicate(columnTypes: Map<string, string>): string {
+  const type = (columnTypes.get('instance_id') || '').toUpperCase();
+  if (INTEGER_COLUMN_TYPES.has(type)) return `instance_id = TRY_CAST(? AS ${type})`;
+  if (type === 'VARCHAR') return 'instance_id = CAST(? AS VARCHAR)';
+  return 'CAST(instance_id AS VARCHAR) = ?';
+}
+
+/**
  * W7: gap parquet `game` is untrusted (iconPath heuristic). Always expose as D2.
  */
 export function forceGapLeanGame(activity: LeanActivity): LeanActivity {
@@ -87,6 +126,8 @@ export class ArchiveService {
   private bucketHashType: 'BIGINT' | 'VARCHAR' | null = null;
   /** W11: cache DESCRIBE results so each request does not reopen parquet metadata. */
   private parquetSchemaCache = new Map<string, Set<string>>();
+  /** Same keys as parquetSchemaCache: column name -> DuckDB type (for native instance_id compares). */
+  private parquetTypeCache = new Map<string, Map<string, string>>();
   /** W11: cache hash(mid)%256. */
   private bucketCache = new Map<string, number>();
   /** Brief reuse of a successful multi-tier list (game|mid) so Played With skips a second heavy read. */
@@ -109,8 +150,16 @@ export class ArchiveService {
     6,
     parseInt(process.env[ENV_KEYS.PGCR_D1_INSTANCE_MAX_ROSTER] || '48', 10) || 48
   );
-  private instanceLookupGeneration = 0;
   private instanceDbReset: Promise<void> | null = null;
+  /** Lookup context for the instance DuckDB queries issued under withInstanceLookupTimeout. */
+  private instanceLookupCtx = new AsyncLocalStorage<InstanceLookupCtx>();
+  /** Concurrent identical lookups (same game + instance id) share one archive read. */
+  private instanceInflight = new Map<string, Promise<LeanActivity[]>>();
+  /** After a failed (re)create, wait this long before trying again so a broken disk cannot storm. */
+  private instanceDbRetryAfter = 0;
+  private static readonly INSTANCE_DB_RETRY_COOLDOWN_MS = 1000;
+  /** After interrupt, how long a timed-out query gets to unwind before the DuckDB is replaced. */
+  private instanceCancelGraceMs = 250;
 
   constructor(
     leanActivitiesPath: string,
@@ -251,50 +300,97 @@ export class ArchiveService {
     );
   }
 
-  /** Instance-PGCR DuckDB (own queue) — must not share enqueueDb with history. */
+  /**
+   * Instance-PGCR DuckDB (own queue) — must not share enqueueDb with history.
+   * Inside a lookup (see withInstanceLookupTimeout) a cancelled lookup never starts a queued query,
+   * and `running` tells the timeout whether a query of this lookup is executing right now.
+   */
   private async instanceDbAll(sql: string, ...params: unknown[]): Promise<any[]> {
-    return this.enqueueInstanceDb(() =>
-      withDuckDbRetry(
-        async () => {
-          if (!this.instanceDb) {
-            throw new Error('Instance DuckDB is not initialized');
-          }
-          return this.instanceDb.all(sql, ...params);
-        },
-        {
-          onRetry: (error, attempt) => {
-            logger.warn('Retrying instance DuckDB query after transient error', { attempt, error });
+    const ctx = this.instanceLookupCtx.getStore();
+    return this.enqueueInstanceDb(async () => {
+      if (ctx?.cancelled) throw new InstanceLookupCancelled();
+      if (ctx) ctx.running++;
+      try {
+        return await withDuckDbRetry(
+          async () => {
+            if (ctx?.cancelled) throw new InstanceLookupCancelled();
+            if (!this.instanceDb) {
+              throw new Error('Instance DuckDB is not initialized');
+            }
+            return this.instanceDb.all(sql, ...params);
           },
-        }
-      )
-    );
+          {
+            onRetry: (error, attempt) => {
+              logger.warn('Retrying instance DuckDB query after transient error', { attempt, error });
+            },
+          }
+        );
+      } finally {
+        if (ctx) ctx.running--;
+      }
+    });
   }
 
+  /** New in-memory DuckDB for single-game PGCR with the same settings as the others. */
+  private async createInstanceDb(): Promise<Database> {
+    const db = await Database.create(':memory:');
+    try {
+      const threads = Math.max(1, parseInt(process.env.PGCR_DUCKDB_THREADS || '8', 10) || 8);
+      const memLimit = process.env.PGCR_DUCKDB_MEMORY || '8GB';
+      await db.all(`SET threads=${threads}`);
+      await db.all(`SET memory_limit='${memLimit.replace(/'/g, '')}'`);
+    } catch (error) {
+      await db.close().catch(() => undefined);
+      throw error;
+    }
+    return db;
+  }
+
+  /** Close a replaced DuckDB without ever waiting on it (a stuck scan must not block recovery). */
+  private closeInstanceDbQuietly(db: Database): void {
+    const closing = db.close().catch((error) => {
+      logger.debug('Closing replaced instance DuckDB failed', { error });
+    });
+    const giveUp = new Promise<void>((resolve) => {
+      const t = setTimeout(resolve, 30_000);
+      t.unref?.();
+    });
+    void Promise.race([closing, giveUp]);
+  }
+
+  /**
+   * Run one single-game lookup under a total deadline (queue wait + queries).
+   *
+   * A timeout is a miss for THIS caller only. The shared DuckDB is touched only when a query of
+   * this very lookup is executing (queue serializes queries, so that query is the one holding the
+   * connection): interrupt it, give it a moment to unwind, and replace the DuckDB only if it will
+   * not. A lookup that merely waited in the queue never interrupts or resets anything, and a
+   * cancelled lookup stops issuing queries (no leaked work blocking later lookups).
+   */
   private async withInstanceLookupTimeout<T>(work: () => Promise<T>, fallback: T): Promise<T> {
-    const gen = ++this.instanceLookupGeneration;
+    const ctx: InstanceLookupCtx = { cancelled: false, running: 0 };
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let timedOut = false;
-    const run = (async () => {
+    const run = this.instanceLookupCtx.run(ctx, async () => {
       try {
         const result = await work();
-        if (timedOut || gen !== this.instanceLookupGeneration) return fallback;
-        return result;
+        return ctx.cancelled ? fallback : result;
       } catch (err) {
-        if (timedOut || gen !== this.instanceLookupGeneration) return fallback;
+        if (ctx.cancelled) return fallback;
         throw err;
       }
-    })();
+    });
     try {
       return await Promise.race([
         run,
         new Promise<T>((resolve) => {
           timer = setTimeout(() => {
-            timedOut = true;
-            this.instanceLookupGeneration++;
-            logger.warn('Archive instance lookup timed out; interrupting and treating as miss', {
+            ctx.cancelled = true;
+            const queryInFlight = ctx.running > 0;
+            logger.warn('Archive instance lookup timed out; treating as miss', {
               timeoutMs: this.instanceLookupTimeoutMs,
+              queryInFlight,
             });
-            void this.resetInstanceDuckDb('timeout');
+            if (queryInFlight) void this.cancelInstanceQuery(ctx);
             resolve(fallback);
           }, this.instanceLookupTimeoutMs);
         }),
@@ -305,59 +401,83 @@ export class ArchiveService {
   }
 
   /**
-   * Interrupt + recreate the instance DuckDB so a timed-out query cannot keep
-   * holding parquet handles or the instance queue for later lookups.
+   * Stop a timed-out lookup's running query. Interrupt first (keeps the DuckDB and its warm parquet
+   * metadata); replace the DuckDB only if the query is still running after a short grace period.
+   * Interrupt is best-effort: on the bundled DuckDB 1.4.x node binding it does not stop a running
+   * statement, so the replace path is what actually frees later lookups (the old handle finishes
+   * its statement in the background and is then closed).
    */
-  private async resetInstanceDuckDb(reason: string): Promise<void> {
-    if (this.instanceDbReset) {
-      await this.instanceDbReset;
-      return;
+  private async cancelInstanceQuery(ctx: InstanceLookupCtx): Promise<void> {
+    try {
+      this.instanceDb?.get_ddb_internal()?.interrupt();
+    } catch {
+      /* interrupt is best-effort */
     }
-    this.instanceDbReset = (async () => {
+    const deadline = Date.now() + this.instanceCancelGraceMs;
+    while (ctx.running > 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    if (ctx.running > 0) {
+      await this.resetInstanceDuckDb('timeout');
+    }
+  }
+
+  /**
+   * Replace the instance DuckDB. The NEW one is built and configured first and swapped in
+   * atomically, so there is never a window where lookups see "not initialized". If a new one cannot
+   * be built, the previous handle stays in place (interrupt only cancels the running statement)
+   * and the next lookup tries again after a short cooldown. Schema (DESCRIBE) results describe
+   * files, not DuckDB state, so they are kept and the next lookup is not cold.
+   */
+  private resetInstanceDuckDb(reason: string): Promise<void> {
+    if (this.instanceDbReset) return this.instanceDbReset;
+    let promise!: Promise<void>;
+    promise = (async () => {
       logger.warn('Resetting instance DuckDB after lookup cancel', { reason });
+      const oldDb = this.instanceDb;
       try {
-        this.instanceDb?.get_ddb_internal()?.interrupt();
+        oldDb?.get_ddb_internal()?.interrupt();
       } catch {
         /* interrupt best-effort */
       }
-      const oldDb = this.instanceDb;
-      this.instanceDb = null;
-      this.enqueueInstanceDb = createAsyncQueue();
-      for (const key of [...this.parquetSchemaCache.keys()]) {
-        if (key.startsWith('instance:')) this.parquetSchemaCache.delete(key);
-      }
-      try {
-        await oldDb?.close();
-      } catch {
-        /* */
-      }
-      const recreate = async () => {
-        const { Database } = await import('duckdb-async');
-        this.instanceDb = await Database.create(':memory:');
-        const threads = Math.max(1, parseInt(process.env.PGCR_DUCKDB_THREADS || '8', 10) || 8);
-        const memLimit = process.env.PGCR_DUCKDB_MEMORY || '8GB';
-        await this.instanceDbAll(`SET threads=${threads}`);
-        await this.instanceDbAll(`SET memory_limit='${memLimit.replace(/'/g, '')}'`);
-      };
-      try {
-        await recreate();
-      } catch (error) {
-        logger.error('Failed to recreate instance DuckDB after interrupt; retrying once', { error, reason });
-        this.instanceDb = null;
+      let fresh: Database | null = null;
+      for (let attempt = 1; attempt <= 2 && !fresh; attempt++) {
         try {
-          await recreate();
-        } catch (retryError) {
-          logger.error('Instance DuckDB recreate retry failed; lookups will miss until next reset', {
-            error: retryError,
-            reason,
-          });
-          this.instanceDb = null;
+          fresh = await this.createInstanceDb();
+        } catch (error) {
+          logger.error('Failed to create instance DuckDB', { error, reason, attempt });
         }
       }
+      if (fresh) {
+        this.instanceDb = fresh;
+        this.enqueueInstanceDb = createAsyncQueue();
+        this.instanceDbRetryAfter = 0;
+        if (oldDb) this.closeInstanceDbQuietly(oldDb);
+      } else {
+        this.instanceDbRetryAfter = Date.now() + ArchiveService.INSTANCE_DB_RETRY_COOLDOWN_MS;
+        logger.error('Instance DuckDB not replaced; keeping the previous handle and retrying on a later lookup', {
+          reason,
+          haveHandle: !!oldDb,
+        });
+      }
     })().finally(() => {
-      this.instanceDbReset = null;
+      if (this.instanceDbReset === promise) this.instanceDbReset = null;
     });
-    await this.instanceDbReset;
+    this.instanceDbReset = promise;
+    return promise;
+  }
+
+  /** Make sure a usable instance DuckDB exists, creating one if a past failure left none. */
+  private async ensureInstanceDb(): Promise<void> {
+    if (this.instanceDbReset) await this.instanceDbReset;
+    if (this.instanceDb) return;
+    if (Date.now() < this.instanceDbRetryAfter) {
+      throw new Error('Instance DuckDB unavailable (recent create failure; retrying shortly)');
+    }
+    await this.resetInstanceDuckDb('lazy-init');
+    if (!this.instanceDb) {
+      throw new Error('Instance DuckDB unavailable');
+    }
   }
 
 
@@ -378,15 +498,13 @@ export class ArchiveService {
       await fs.access(this.leanActivitiesPath);
       
       this.db = await Database.create(':memory:');
-      this.instanceDb = await Database.create(':memory:');
+      this.instanceDb = await this.createInstanceDb();
       this.pwActDb = await Database.create(':memory:');
       // W11: gap buckets are ~2.8GB; higher threads cut full-mid scans ~2x (profiled).
       const threads = Math.max(1, parseInt(process.env.PGCR_DUCKDB_THREADS || '8', 10) || 8);
       const memLimit = process.env.PGCR_DUCKDB_MEMORY || '8GB';
       await this.dbAll(`SET threads=${threads}`);
       await this.dbAll(`SET memory_limit='${memLimit.replace(/'/g, '')}'`);
-      await this.instanceDbAll(`SET threads=${threads}`);
-      await this.instanceDbAll(`SET memory_limit='${memLimit.replace(/'/g, '')}'`);
       await this.pwActDbAll(`SET threads=${threads}`);
       await this.pwActDbAll(`SET memory_limit='${memLimit.replace(/'/g, '')}'`);
       logger.info('DuckDB initialized for archive reading', {
@@ -600,14 +718,30 @@ export class ArchiveService {
    * are a miss so callers fall through to Bungie.
    */
   async getActivitiesByInstanceId(instanceId: string, game?: 'D1' | 'D2'): Promise<LeanActivity[]> {
-    if (!this.isAvailable() || !this.db || !this.instanceDb) {
+    // "Archive not available" means the archive itself is off. The instance DuckDB is NOT part of
+    // that check: it can be replaced or lost at any time and is recreated on demand below, so a
+    // timeout can never leave single-game lookups failing forever.
+    if (!this.isAvailable() || !this.db) {
       throw new Error('Archive not available');
     }
+    const id = String(instanceId ?? '').trim();
+    if (!/^\d+$/.test(id)) return [];
 
-    return this.withInstanceLookupTimeout(
-      () => this.loadActivitiesByInstanceId(instanceId, game),
-      []
-    );
+    // Game + instance id: D1 and D2 ids overlap, so they must never share a lookup.
+    const key = `${game ?? 'any'}|${id}`;
+    const inflight = this.instanceInflight.get(key);
+    if (inflight) return [...(await inflight)];
+
+    const lookup: Promise<LeanActivity[]> = this.withInstanceLookupTimeout(async () => {
+      await this.ensureInstanceDb();
+      return this.loadActivitiesByInstanceId(id, game);
+    }, []);
+    this.instanceInflight.set(key, lookup);
+    try {
+      return [...(await lookup)];
+    } finally {
+      if (this.instanceInflight.get(key) === lookup) this.instanceInflight.delete(key);
+    }
   }
 
   private async loadActivitiesByInstanceId(
@@ -680,8 +814,22 @@ export class ArchiveService {
         schemaResult.map((col: any) => String(col.column_name || '').toLowerCase())
       );
       this.parquetSchemaCache.set(cacheKey, availableColumns);
+      this.parquetTypeCache.set(
+        cacheKey,
+        new Map(
+          schemaResult.map((col: any): [string, string] => [
+            String(col.column_name || '').toLowerCase(),
+            String(col.column_type || '').toUpperCase(),
+          ])
+        )
+      );
     }
     return availableColumns;
+  }
+
+  /** Column types recorded by describeParquetColumns (empty until described; callers then fall back safely). */
+  private cachedInstanceColumnTypes(parquetPath: string, opts?: { hive?: boolean }): Map<string, string> {
+    return this.parquetTypeCache.get(`instance:${opts?.hive ? 'hive:' : ''}${parquetPath}`) ?? new Map();
   }
 
   /**
@@ -728,10 +876,11 @@ export class ArchiveService {
     if (!this.leanActivitiesPath) return [];
     const cols = await this.describeParquetColumns(this.leanActivitiesPath, { via: 'instance' });
     const selectCols = this.buildLeanActivitySelect(cols);
+    const idPredicate = instanceIdPredicate(this.cachedInstanceColumnTypes(this.leanActivitiesPath));
     const sql = `
       SELECT ${selectCols}
       FROM read_parquet(?, union_by_name = true)
-      WHERE CAST(instance_id AS VARCHAR) = ?
+      WHERE ${idPredicate}
         AND (CAST(? AS VARCHAR) IS NULL OR lower(CAST(game AS VARCHAR)) = lower(CAST(? AS VARCHAR)))
     `;
     const gameParam = game ?? null;
@@ -966,10 +1115,11 @@ export class ArchiveService {
       try {
         const cols = await this.describeParquetColumns(sample, { via: 'instance' });
         const selectCols = this.buildLeanActivitySelect(cols);
+        const idPredicate = instanceIdPredicate(this.cachedInstanceColumnTypes(sample));
         const sql = `
           SELECT ${selectCols}
           FROM read_parquet(?, hive_partitioning = true, union_by_name = true)
-          WHERE CAST(instance_id AS VARCHAR) = ?
+          WHERE ${idPredicate}
         `;
         const rows = await this.instanceDbAll(sql, glob, instanceId);
         for (const row of rows) {
