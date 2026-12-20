@@ -251,7 +251,8 @@ export class DecryptedShareCardComponent implements OnChanges {
         mode: mode === 'download' ? 'download' : 'auto',
       });
       if (mode === 'copy') this.copyStatus = result;
-    } catch {
+    } catch (err) {
+      console.error('[card-export] Decrypted Memory export failed', err);
       if (mode === 'copy') this.copyStatus = 'error';
     } finally {
       this.exporting = false;

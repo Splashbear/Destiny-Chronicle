@@ -128,7 +128,8 @@ export class GuardianAnniversaryCardComponent implements OnDestroy {
     try {
       const safeTitle = this.card.title.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'guardian';
       this.status = await exportCardElementToPng(el, `destiny-chronicle-anniversary-${safeTitle}`);
-    } catch {
+    } catch (err) {
+      console.error('[card-export] Guardian Anniversary export failed', err);
       this.status = 'error';
     } finally {
       this.exporting = false;

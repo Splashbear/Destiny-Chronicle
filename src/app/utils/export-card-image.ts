@@ -118,8 +118,11 @@ export interface ExportCardOptions {
   mode?: 'auto' | 'download';
 }
 
-async function renderCardCanvas(element: HTMLElement, opts: ExportCardOptions): Promise<HTMLCanvasElement> {
-  const html2canvas = (await import('html2canvas')).default;
+async function renderCardPng(element: HTMLElement, opts: ExportCardOptions): Promise<Blob> {
+  // html2canvas-pro: drop-in fork that understands modern CSS colors (color(srgb …), oklch,
+  // color-mix) which Chrome resolves into our card gradients; stock html2canvas 1.4.1 throws
+  // "unsupported color function" on them and every export ended in "Export failed".
+  const html2canvas = (await import('html2canvas-pro')).default;
   const scale =
     opts.scale ?? (typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1);
   const options = {
@@ -142,7 +145,10 @@ async function renderCardCanvas(element: HTMLElement, opts: ExportCardOptions): 
   }
   try {
     // Fallback to the live element only if isolation itself failed.
-    return await html2canvas(isolated ? isolated.card : element, options);
+    const canvas = await html2canvas(isolated ? isolated.card : element, options);
+    // Encode BEFORE the iframe is removed: html2canvas-pro creates the canvas in the element's own
+    // document, and toBlob() on a canvas whose document was detached never calls back (hang).
+    return await canvasToPngBlob(canvas);
   } finally {
     isolated?.dispose();
   }
@@ -174,7 +180,7 @@ export async function exportCardElementToPng(
   downloadBasename: string,
   opts: ExportCardOptions = {}
 ): Promise<'copied' | 'downloaded'> {
-  const blobPromise = renderCardCanvas(element, opts).then(canvasToPngBlob);
+  const blobPromise = renderCardPng(element, opts);
   // Avoid an unhandled rejection if the clipboard path consumes it first; real errors
   // are surfaced below when we await the blob.
   blobPromise.catch(() => undefined);
