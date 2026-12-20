@@ -120,6 +120,59 @@ export function clientSource(header: unknown): 'web' | 'bot' | 'other' {
   return 'other';
 }
 
+/** Fixed vocabulary written to the usage log. Anything else is never stored. */
+export type DeviceLabel = 'mobile' | 'tablet' | 'desktop' | 'bot' | 'unknown';
+
+/** Crawlers, bots, and HTTP libraries. Matched against the User-Agent in memory only. */
+const BOT_UA_RE =
+  /bot|crawl|spider|slurp|curl|wget|python-requests|python-urllib|aiohttp|httpx|node-fetch|undici|axios|\bnode\b|go-http-client|java\/|libwww|scrapy|headlesschrome|lighthouse|postman|httpclient|facebookexternalhit/i;
+
+/** First value of a header, trimmed and length-capped. For in-memory classification only. */
+function headerText(v: unknown): string {
+  const raw = Array.isArray(v) ? v[0] : v;
+  return typeof raw === 'string' ? raw.trim().slice(0, 512) : '';
+}
+
+/**
+ * Coarse device class for the usage log. The User-Agent and Sec-CH-UA-Mobile are read in
+ * memory to pick ONE label from a fixed list; neither value (nor any part of it) is stored.
+ * Known limit: iPadOS Safari sends a desktop Mac User-Agent, so some iPads count as desktop.
+ */
+export function classifyDevice(
+  req: Pick<Request, 'headers'>,
+  source: 'web' | 'bot' | 'other'
+): DeviceLabel {
+  try {
+    if (source === 'bot') return 'bot';
+    const ua = headerText(req.headers['user-agent']);
+    if (ua && BOT_UA_RE.test(ua)) return 'bot';
+    if (headerText(req.headers['sec-ch-ua-mobile']) === '?1') return 'mobile';
+    if (!ua) return 'unknown';
+    if (/iPad|Tablet|Silk|Kindle/i.test(ua) || (/Android/i.test(ua) && !/Mobile/i.test(ua))) return 'tablet';
+    if (/iPhone|iPod|Android|Windows Phone|IEMobile|Opera Mini|Mobile/i.test(ua)) return 'mobile';
+    if (/Windows NT|Macintosh|X11|Linux x86_64|CrOS/i.test(ua)) return 'desktop';
+    return 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
+/**
+ * Two-letter country from Cloudflare's CF-IPCountry header. Only trusted when the request
+ * reaches us over loopback (the Cloudflare tunnel), same rule as clientKey(), so a direct
+ * client cannot spoof it. Anything that is not exactly two letters (missing, "USA", junk,
+ * Cloudflare's "T1" for Tor) is "unknown"; "XX" (Cloudflare unknown) is kept as XX.
+ */
+export function clientCountry(req: Pick<Request, 'headers' | 'socket'>): string {
+  try {
+    if (!isLoopback(req.socket?.remoteAddress || '')) return 'unknown';
+    const v = headerText(req.headers['cf-ipcountry']).toUpperCase();
+    return /^[A-Z]{2}$/.test(v) ? v : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
 function coverageOf(body: unknown): { level?: string; source?: string; rows?: number } {
   if (!body || typeof body !== 'object') return {};
   const b = body as Record<string, unknown>;
@@ -324,6 +377,7 @@ export function installApiGuard(app: Express): void {
       const mids = look.membershipIds.filter((id) => !excluded.has(id));
       const self = selfCheck || (look.membershipIds.length > 0 && mids.length === 0);
       const cov = coverageOf(res.locals.usageBody);
+      const source = clientSource(req.headers['x-dc-client']);
       const game = (req.query?.game || req.body?.game || '') as string;
       appendUsage({
         ts_utc: new Date().toISOString(),
@@ -338,7 +392,9 @@ export function installApiGuard(app: Express): void {
         rows: cov.rows ?? null,
         coverage_level: cov.level ?? null,
         coverage_source: cov.source ?? null,
-        source: clientSource(req.headers['x-dc-client']),
+        source,
+        device: classifyDevice(req, source),
+        country: clientCountry(req),
         self,
       });
     };
@@ -394,6 +450,7 @@ export function installApiGuard(app: Express): void {
       res.setHeader('Retry-After', '2');
       const status = 503;
       res.status(status).json({ error: 'Server busy' });
+      const queueSource = clientSource(req.headers['x-dc-client']);
       const look = extractLookup(originalUrl, req.body);
       let routePath = originalUrl.split('?')[0];
       for (const id of look.membershipIds) routePath = routePath.split(id).join(':id');
@@ -410,7 +467,9 @@ export function installApiGuard(app: Express): void {
         rows: null,
         coverage_level: null,
         coverage_source: null,
-        source: clientSource(req.headers['x-dc-client']),
+        source: queueSource,
+        device: classifyDevice(req, queueSource),
+        country: clientCountry(req),
         self: selfCheck,
         inflight: rt.inflight,
         queued: waiters.length,

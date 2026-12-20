@@ -10,7 +10,13 @@ import path from 'path';
 
 export interface UsageLine {
   ts_utc?: string;
+  /** Eastern Time stamp, "MM/DD/YYYY, HH:mm:ss". Older lines may not have it; ts_utc is the fallback. */
+  ts_et?: string;
   route?: string;
+  /** mobile | tablet | desktop | bot | unknown. Absent on lines written before this field existed. */
+  device?: string;
+  /** Two-letter country, "XX", or "unknown". Absent on lines written before this field existed. */
+  country?: string;
   game?: string | null;
   membership_ids?: string[];
   status?: number;
@@ -18,6 +24,75 @@ export interface UsageLine {
   self?: boolean;
   /** web, bot, or other. Older lines may still say archive or bungie; those count as other. */
   source?: string;
+}
+
+/** Device buckets in summaries. "not recorded" = line written before the device field existed. */
+export const DEVICE_BUCKETS = ['mobile', 'tablet', 'desktop', 'bot', 'unknown', 'not recorded'] as const;
+export type DeviceBucket = (typeof DEVICE_BUCKETS)[number];
+export const DOW_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+export type DowName = (typeof DOW_NAMES)[number];
+export const COUNTRY_TOP_N = 15;
+
+/** What a request was for: activities lookups, Played With, or a single game report (PGCR). */
+export type UsageFeature = 'activities' | 'played_with' | 'game_report' | 'other';
+
+/** Request counts split by game (D1/D2/none) and by feature. Counts requests, not accounts. */
+export interface SplitCounts {
+  requests: number;
+  D1: number;
+  D2: number;
+  none: number;
+  activities: number;
+  played_with: number;
+  game_report: number;
+  other: number;
+}
+
+const emptySplit = (): SplitCounts => ({
+  requests: 0, D1: 0, D2: 0, none: 0, activities: 0, played_with: 0, game_report: 0, other: 0,
+});
+
+/** Group a route (from routeKey) into the feature the UI/UX cares about. */
+export function featureOf(route: string): UsageFeature {
+  const p = route.replace(/^[A-Z]+\s+/, '');
+  if (/^\/(?:api\/)?played-with(?:\/|$)/.test(p)) return 'played_with';
+  if (/^\/(?:api\/)?pgcr\/:id\/?$/.test(p)) return 'game_report';
+  if (/\/activities(?:\/batch)?\/?$/.test(p)) return 'activities';
+  return 'other';
+}
+
+const ET_STAMP_RE = /^(\d{2})\/(\d{2})\/(\d{4}),?\s+(\d{2}):\d{2}:\d{2}/;
+const ET_PARTS = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', hourCycle: 'h23',
+});
+
+/**
+ * Hour (0-23) and weekday (0 = Mon ... 6 = Sun) in America/New_York for a usage line.
+ * Uses ts_et when present, otherwise converts ts_utc (so existing logs work). null if neither parses.
+ */
+export function etHourAndDay(l: Pick<UsageLine, 'ts_et' | 'ts_utc'>): { hour: number; dow: number } | null {
+  if (typeof l.ts_et === 'string') {
+    const m = l.ts_et.match(ET_STAMP_RE);
+    if (m) {
+      let hour = parseInt(m[4], 10);
+      let day = Date.UTC(parseInt(m[3], 10), parseInt(m[1], 10) - 1, parseInt(m[2], 10));
+      if (hour === 24) { hour = 0; day += 86400000; } // some ICU builds print midnight as 24
+      if (hour >= 0 && hour <= 23 && Number.isFinite(day)) {
+        return { hour, dow: (new Date(day).getUTCDay() + 6) % 7 };
+      }
+    }
+  }
+  if (typeof l.ts_utc === 'string') {
+    const d = new Date(l.ts_utc);
+    if (!Number.isNaN(d.getTime())) {
+      const parts = ET_PARTS.formatToParts(d);
+      const wd = parts.find((p) => p.type === 'weekday')?.value as DowName | undefined;
+      const hr = parseInt(parts.find((p) => p.type === 'hour')?.value || '', 10);
+      const dow = wd ? DOW_NAMES.indexOf(wd) : -1;
+      if (dow >= 0 && Number.isFinite(hr)) return { hour: hr % 24, dow };
+    }
+  }
+  return null;
 }
 
 export interface UsageSummary {
@@ -35,6 +110,24 @@ export interface UsageSummary {
   by_route: Record<string, number>;
   by_game: Record<string, number>;
   lookups_by_source: { web: number; bot: number; other: number };
+  /**
+   * Access picture for UI/UX. The four "lookups_by_*" tables below count ACCOUNT LOOKUPS
+   * (one per membership ID on a request, same unit as lookups_by_source). Own/smoke rows excluded.
+   */
+  lookups_by_device: Record<DeviceBucket, number>;
+  /** Top countries, then "other", "unknown" (XX / missing / invalid), "not recorded" (old lines). */
+  lookups_by_country: Array<{ country: string; lookups: number }>;
+  /** Index = hour 0-23, America/New_York. Lines with no parseable timestamp are skipped. */
+  lookups_by_hour_et: number[];
+  lookups_by_day_et: Record<DowName, number>;
+  /**
+   * REQUEST counts (same unit as `requests`, own/smoke excluded) split by game and feature, because
+   * game reports (/pgcr/:id) carry no account ID and would vanish from account-lookup tables.
+   */
+  access_split: {
+    by_device: Record<DeviceBucket, SplitCounts>;
+    by_hour_et: SplitCounts[];
+  };
   top_accounts: Array<{ membership_id: string; lookups: number }>;
 }
 
@@ -54,6 +147,12 @@ export function summarize(lines: UsageLine[], from: string, to: string, topN = 1
   const byRoute: Record<string, number> = {};
   const byGame: Record<string, number> = {};
   const lookupsBySource = { web: 0, bot: 0, other: 0 };
+  const byDevice = Object.fromEntries(DEVICE_BUCKETS.map((b) => [b, 0])) as Record<DeviceBucket, number>;
+  const byCountry = new Map<string, number>();
+  const byHour: number[] = Array.from({ length: 24 }, () => 0);
+  const byDow = Object.fromEntries(DOW_NAMES.map((d) => [d, 0])) as Record<DowName, number>;
+  const splitDevice = Object.fromEntries(DEVICE_BUCKETS.map((b) => [b, emptySplit()])) as Record<DeviceBucket, SplitCounts>;
+  const splitHour: SplitCounts[] = Array.from({ length: 24 }, emptySplit);
   const ms: number[] = [];
   let requests = 0, self = 0, e4 = 0, e5 = 0, lookups = 0;
   for (const l of lines) {
@@ -73,6 +172,41 @@ export function summarize(lines: UsageLine[], from: string, to: string, topN = 1
       lookupsBySource[src]++;
       perAcct.set(id, (perAcct.get(id) || 0) + 1);
     }
+
+    // Access picture. Lines written before these fields existed are "not recorded", never "unknown".
+    const nIds = (l.membership_ids || []).length;
+    const device: DeviceBucket = (DEVICE_BUCKETS as readonly string[]).includes(l.device as string) && l.device !== 'not recorded'
+      ? (l.device as DeviceBucket)
+      : 'not recorded';
+    byDevice[device] += nIds;
+    let country: string;
+    if (typeof l.country !== 'string') country = 'not recorded';
+    else country = /^[A-Z]{2}$/.test(l.country) && l.country !== 'XX' ? l.country : 'unknown';
+    if (nIds) byCountry.set(country, (byCountry.get(country) || 0) + nIds);
+    const when = etHourAndDay(l);
+    if (when) {
+      byHour[when.hour] += nIds;
+      byDow[DOW_NAMES[when.dow]] += nIds;
+    }
+    const feature = featureOf(rk);
+    const gameKey: 'D1' | 'D2' | 'none' = l.game === 'D1' || l.game === 'D2' ? l.game : 'none';
+    for (const s of when ? [splitDevice[device], splitHour[when.hour]] : [splitDevice[device]]) {
+      s.requests++;
+      s[gameKey]++;
+      s[feature]++;
+    }
+  }
+  const realCountries = [...byCountry.entries()]
+    .filter(([c]) => c !== 'unknown' && c !== 'not recorded')
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const countryRows: Array<{ country: string; lookups: number }> = realCountries
+    .slice(0, COUNTRY_TOP_N)
+    .map(([country, n]) => ({ country, lookups: n }));
+  const otherN = realCountries.slice(COUNTRY_TOP_N).reduce((n, [, v]) => n + v, 0);
+  if (otherN) countryRows.push({ country: 'other', lookups: otherN });
+  for (const extra of ['unknown', 'not recorded']) {
+    const n = byCountry.get(extra) || 0;
+    if (n) countryRows.push({ country: extra, lookups: n });
   }
   ms.sort((a, b) => a - b);
   const top = [...perAcct.entries()]
@@ -83,7 +217,13 @@ export function summarize(lines: UsageLine[], from: string, to: string, topN = 1
     from, to, generated_utc: new Date().toISOString(), requests, self_requests_excluded: self,
     errors_4xx: e4, errors_5xx: e5, unique_accounts: perAcct.size, account_lookups: lookups,
     ms_p50: pct(ms, 50), ms_p95: pct(ms, 95), by_route: byRoute, by_game: byGame,
-    lookups_by_source: lookupsBySource, top_accounts: top,
+    lookups_by_source: lookupsBySource,
+    lookups_by_device: byDevice,
+    lookups_by_country: countryRows,
+    lookups_by_hour_et: byHour,
+    lookups_by_day_et: byDow,
+    access_split: { by_device: splitDevice, by_hour_et: splitHour },
+    top_accounts: top,
   };
 }
 
@@ -160,6 +300,37 @@ export function writeWeeklySummary(logDir: string, outDir: string, now = new Dat
   return written;
 }
 
+const splitRow = (label: string, c: SplitCounts) =>
+  `| ${label} | ${c.requests} | ${c.D1} | ${c.D2} | ${c.none} | ${c.activities} | ${c.played_with} | ${c.game_report} | ${c.other} |`;
+const SPLIT_HEAD = [
+  '| | requests | D1 | D2 | no game | activities | Played With | game report | other |',
+  '|---|---|---|---|---|---|---|---|---|',
+];
+
+/** Device / country / time-of-day sections. Each heading says what it counts. */
+function accessMarkdown(s: UsageSummary): string[] {
+  const unit = 'account lookups (one per membership ID, same unit as "Lookups by source"; own accounts excluded)';
+  return [
+    `## Lookups by device (${unit})`,
+    ...DEVICE_BUCKETS.map((b) => `- ${b}: ${s.lookups_by_device[b]}`),
+    '- not recorded = lines written before device was logged. iPadOS Safari reports a desktop Mac, so some iPads count as desktop.', '',
+    `## Lookups by country (${unit}; top ${COUNTRY_TOP_N})`,
+    ...(s.lookups_by_country.length ? s.lookups_by_country.map((c) => `- ${c.country}: ${c.lookups}`) : ['- none']),
+    '- unknown = Cloudflare XX/Tor, missing or invalid. not recorded = older log lines.', '',
+    `## Lookups by hour of day (Eastern Time, 00-23; ${unit})`,
+    '| hour ET | lookups |', '|---|---|',
+    ...s.lookups_by_hour_et.map((n, h) => `| ${String(h).padStart(2, '0')} | ${n} |`), '',
+    `## Lookups by day of week (Eastern Time; ${unit})`,
+    ...DOW_NAMES.map((d) => `- ${d}: ${s.lookups_by_day_et[d]}`), '',
+    '## Requests by device, split by game and feature (REQUESTS, own accounts excluded)',
+    ...SPLIT_HEAD,
+    ...DEVICE_BUCKETS.map((b) => splitRow(b, s.access_split.by_device[b])), '',
+    '## Requests by hour of day (Eastern Time), split by game and feature (REQUESTS with a timestamp, own accounts excluded)',
+    ...SPLIT_HEAD,
+    ...s.access_split.by_hour_et.map((c, h) => splitRow(String(h).padStart(2, '0'), c)), '',
+  ];
+}
+
 export function toMarkdown(title: string, s: UsageSummary): string {
   const lines = [
     `# ${title}`, '', `${s.from} to ${s.to} (UTC days). Generated ${s.generated_utc}.`, '',
@@ -171,6 +342,7 @@ export function toMarkdown(title: string, s: UsageSummary): string {
     `- web: ${s.lookups_by_source.web}`,
     `- bot: ${s.lookups_by_source.bot}`,
     `- other: ${s.lookups_by_source.other}`, '',
+    ...accessMarkdown(s),
     '## By route', ...Object.entries(s.by_route).sort((a, b) => b[1] - a[1]).map(([k, v]) => `- ${k}: ${v}`), '',
     '## Top accounts', '| membership_id | lookups |', '|---|---|',
     ...s.top_accounts.map((a) => `| ${a.membership_id} | ${a.lookups} |`), '',
