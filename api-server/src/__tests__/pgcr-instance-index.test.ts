@@ -14,8 +14,8 @@ import { ArchiveService } from '../services/archive.service';
 import { WatermarkService } from '../services/watermark.service';
 import { createDcPgcrRouter } from '../routes/dc-pgcr.routes';
 import type { BungieApiService } from '../services/bungie-api.service';
+import { buildInstanceIndex } from '../utils/instance-index-builder';
 import {
-  buildInstanceIndex,
   INSTANCE_INDEX_DIR,
   instanceIndexBand,
   instanceIndexBandDir,
@@ -131,7 +131,8 @@ describe('pgcr instance index (bounded lookup for large roots)', () => {
       const root = await makeRoot('build_ok');
       const result = await buildInstanceIndex({ root, threads: 2, chunkRows: 6000 });
       expect(result.rows).toBe(BUCKETS * 3000 + 6 + 3);
-      expect(result.passes).toBeGreaterThan(1); // chunked: bounded memory on huge roots
+      expect(result.units).toBeGreaterThan(1); // chunked: bounded memory on huge roots
+      expect(result.rootFilesRead).toBe(BUCKETS); // the root is read once
       const fp = await fingerprintRoot(root);
       const state = await loadInstanceIndex(root, fp as string);
       expect(state.status).toBe('valid');
