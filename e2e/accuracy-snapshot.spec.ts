@@ -466,15 +466,25 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
         const yearBar = yearFilter !== 'all' && yearFilter != null
           ? tab?.result?.years?.find((bar) => bar.year === yearFilter)
           : null;
-        // Capture the default year view before resetting to All years for the career check.
-        if (!defaultYear && yearFilter !== 'all' && yearFilter != null) {
+        const headlineSeconds = headlineSecondsRaw == null || headlineSecondsRaw === '' ? null : Number(headlineSecondsRaw);
+        const headlineGames = headlineGamesRaw == null || headlineGamesRaw === '' ? null : Number(headlineGamesRaw);
+        const yearStatus = document.querySelector('.time-story__year-status')?.textContent?.trim() || '';
+        // Capture the settled default year view before resetting to All years for the career check.
+        if (
+          !defaultYear &&
+          yearFilter !== 'all' &&
+          yearFilter != null &&
+          headlineSeconds === (yearBar?.seconds ?? null) &&
+          headlineGames === (yearBar?.games ?? null) &&
+          yearStatus.includes(String(yearFilter))
+        ) {
           defaultYear = {
             yearFilter,
-            headlineSeconds: headlineSecondsRaw == null || headlineSecondsRaw === '' ? null : Number(headlineSecondsRaw),
-            headlineGames: headlineGamesRaw == null || headlineGamesRaw === '' ? null : Number(headlineGamesRaw),
+            headlineSeconds,
+            headlineGames,
             yearSeconds: yearBar?.seconds ?? null,
             yearGames: yearBar?.games ?? null,
-            yearStatus: document.querySelector('.time-story__year-status')?.textContent?.trim() || '',
+            yearStatus,
           };
         }
         // Default Breakdown lands on a year. Career Active is the All years headline.
