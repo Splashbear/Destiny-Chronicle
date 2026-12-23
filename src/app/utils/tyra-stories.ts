@@ -5,7 +5,7 @@
  */
 
 import { ACTIVITY_DURATION_CAP_SECONDS } from './activity-duration-seconds';
-import { isSocialActivity } from './activity-history-filters';
+import { isStoredSocialActivity } from './sum-stored-activity-time';
 import {
   TIME_STORY_GROUP_LABELS,
   timeStoryGroupFromSection,
@@ -793,7 +793,7 @@ export function activityGroup(a: TyraStoryActivity): TimeStoryGroupId {
 }
 
 function isSocialRow(a: TyraStoryActivity): boolean {
-  return isSocialActivity(a.mode, null, a.referenceId);
+  return isStoredSocialActivity(a);
 }
 
 function weekSet(acts: TyraStoryActivity[], tz?: string): Set<string> {

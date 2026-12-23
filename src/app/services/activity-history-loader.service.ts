@@ -7,7 +7,7 @@ import { ActivityHistory, Character } from '../models/activity-history.model';
 import { ActivityDbService, StoredActivity } from './activity-db.service';
 import { environment } from '../../environments/environment';
 import { convertLightActivityToHistory } from '../utils/activity-history-normalize';
-import { D1_HISTORY_MODES, dedupeByInstanceId, isSocialActivity } from '../utils/activity-history-filters';
+import { D1_HISTORY_MODES, dedupeByInstanceId, isD2SocialSpace, isSocialActivity } from '../utils/activity-history-filters';
 import { excludeExistingInstances } from '../utils/activity-dedupe';
 import { partitionAgainstStored } from '../utils/archive-stub-merge';
 import { partitionD1AgainstStored, d1BungiePageCaughtUp, d1RowsToIngest } from '../utils/d1-archive-merge';
@@ -647,6 +647,13 @@ export class ActivityHistoryLoaderService {
           character.game === 'D2'
             ? this.manifest.getActivityDefinitionRaw(ref)
             : null;
+        if (character.game === 'D2') {
+          return !isD2SocialSpace(
+            a.activityDetails?.mode,
+            def,
+            (a.activityDetails as { activityTypeHash?: string | number } | undefined)?.activityTypeHash
+          );
+        }
         return !isSocialActivity(a.activityDetails?.mode, def, ref);
       });
       this.rememberTimeStorySources(

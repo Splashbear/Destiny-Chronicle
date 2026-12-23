@@ -1,7 +1,9 @@
 import {
   D1_HISTORY_MODES,
   dedupeByInstanceId,
+  D2_SOCIAL_ACTIVITY_TYPE_HASH,
   isD2ManifestSocialModeZero,
+  isD2SocialSpace,
   isSocialActivity,
   SOCIAL_ACTIVITY_MODE,
 } from './activity-history-filters';
@@ -47,18 +49,41 @@ describe('activity-history-filters', () => {
       expect(isD2ManifestSocialModeZero('D2', 0, { directActivityModeType: 40, activityModeTypes: [40] })).toBeTrue();
     });
 
-    it('keeps D2 mode 0 patrol-tagged hubs (directActivityModeType 6)', () => {
+    it('keeps D2 mode 0 patrol-tagged activities that are not Social type', () => {
       expect(isD2ManifestSocialModeZero('D2', 0, { directActivityModeType: 6, activityModeTypes: [6] })).toBeFalse();
     });
 
-    it('keeps D2 mode 0 with missing or other manifest mode, non-zero modes, and D1 rows', () => {
+    it('excludes a mode-0 Social activity type even when directActivityModeType is 6', () => {
+      expect(isD2SocialSpace(0, {
+        activityTypeHash: D2_SOCIAL_ACTIVITY_TYPE_HASH,
+        directActivityModeType: 6,
+        activityModeTypes: [6, 7],
+        activityName: 'Tharsis Outpost',
+      })).toBeTrue();
+      expect(isD2ManifestSocialModeZero('D2', 0, {
+        activityTypeHash: 4151112093,
+        directActivityModeType: 6,
+      })).toBeTrue();
+    });
+
+    it('keeps Forge Ignition', () => {
+      expect(isD2SocialSpace(0, {
+        activityTypeHash: 838603889,
+        directActivityModeType: 2,
+        activityModeTypes: [2, 7],
+        activityName: 'Forge Ignition',
+      })).toBeFalse();
+    });
+
+    it('keeps D2 rows with missing or other manifest data, and leaves D1 rows to the D1 check', () => {
       expect(isD2ManifestSocialModeZero('D2', 0, null)).toBeFalse();
       expect(isD2ManifestSocialModeZero('D2', 0, {})).toBeFalse();
       expect(isD2ManifestSocialModeZero('D2', 0, { directActivityModeType: 93 })).toBeFalse();
-      expect(isD2ManifestSocialModeZero('D2', 0, { directActivityModeType: 2, activityModeTypes: [40] })).toBeFalse();
-      expect(isD2ManifestSocialModeZero('D2', 6, { directActivityModeType: 40 })).toBeFalse();
-      expect(isD2ManifestSocialModeZero('D2', undefined, { directActivityModeType: 40 })).toBeFalse();
+      expect(isD2ManifestSocialModeZero('D2', 0, { directActivityModeType: 2, activityModeTypes: [40] })).toBeTrue();
+      expect(isD2ManifestSocialModeZero('D2', 6, { directActivityModeType: 40 })).toBeTrue();
+      expect(isD2ManifestSocialModeZero('D2', undefined, { directActivityModeType: 40 })).toBeTrue();
       expect(isD2ManifestSocialModeZero('D1', 0, { directActivityModeType: 40 })).toBeFalse();
+      expect(isD2ManifestSocialModeZero('D1', 0, { activityTypeHash: D2_SOCIAL_ACTIVITY_TYPE_HASH })).toBeFalse();
     });
   });
 

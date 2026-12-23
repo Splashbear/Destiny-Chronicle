@@ -26,7 +26,7 @@ import { MembershipRowCache } from '../utils/membership-row-cache';
 import { fireteamNamesFromPgcr } from '../utils/firsts-fireteam';
 import { activityDurationSeconds, isDurationCappedSeconds } from '../utils/activity-duration-seconds';
 import { sumStoredActivityTime } from '../utils/sum-stored-activity-time';
-import { dedupeByInstanceId, isD2ManifestSocialModeZero } from '../utils/activity-history-filters';
+import { dedupeByInstanceId, isD2SocialSpace } from '../utils/activity-history-filters';
 import { ARCHIVE_PGCR_MAX_PARALLEL, isPgcrCooldownError } from '../utils/pgcr-fetch-policy';
 import { activityMatchesMembershipGame } from '../utils/membership-game-idb';
 import { canonicalAccountKey } from '../utils/account-key';
@@ -668,16 +668,27 @@ export class ActivityDbService extends Dexie {
    * Shared by character, firsts, and Played With paths. Drops empty-period duplicates.
    */
   /**
-   * Read-side filter: exclude D2 rows stored with mode 0 whose manifest
-   * definition has directActivityModeType === 40 (Social). Never mutates IDB
+   * Read-side filter: exclude D2 social spaces, including Social activity types
+   * whose mode is not 40. D1 rows are not filtered here. Never mutates IDB
    * or the cached raw accountRows (so a pre-manifest read cannot freeze stale rows).
    */
   private isExcludedSocialRow(row: StoredActivity, game: 'D1' | 'D2'): boolean {
     if (game === 'D1') return false;
     const refId = row.activityDetails?.referenceId;
-    if (refId == null || refId === '') return false;
-    const def = this.manifest?.getActivityDefinitionRaw?.(refId);
-    return isD2ManifestSocialModeZero(game, row.activityDetails?.mode, def);
+    const def = refId == null || refId === '' ? null : this.manifest?.getActivityDefinitionRaw?.(refId);
+    const activityType =
+      (row.activityDetails as { activityTypeHash?: string | number; activityType?: string | number } | undefined)
+        ?.activityTypeHash ??
+      (row.activityDetails as { activityType?: string | number } | undefined)?.activityType ??
+      (row as { activityType?: string | number }).activityType;
+    return isD2SocialSpace(row.activityDetails?.mode ?? (row as { mode?: number }).mode, def, activityType);
+  }
+
+  private dropExcludedSocialRows(rows: StoredActivity[], game?: 'D1' | 'D2'): StoredActivity[] {
+    return rows.filter((row) => {
+      const rowGame = game ?? (row.game === 'D1' ? 'D1' : 'D2');
+      return !this.isExcludedSocialRow(row, rowGame);
+    });
   }
 
   private filterReadAccountRows(rows: StoredActivity[], game: 'D1' | 'D2'): StoredActivity[] {
@@ -824,11 +835,11 @@ export class ActivityDbService extends Dexie {
       }
       const years = scanYears(year);
       const chunks = await Promise.all(years.map(y => this.rowsOnLocalDay(y, month, day)));
-      return chunks.flat().filter(activity =>
+      return this.dropExcludedSocialRows(chunks.flat().filter(activity =>
         activity.membershipId === membershipId &&
         activity.characterId === characterId &&
         (game == null || this.rowMatchesGame(activity, game))
-      );
+      ), game);
     } catch (error) {
       console.error('[Dexie] Error getting activities by date:', error);
       throw error;
@@ -854,11 +865,11 @@ export class ActivityDbService extends Dexie {
       }
       const years = scanYears(year);
       const chunks = await Promise.all(years.map(y => this.rowsOnLocalDay(y, month, day)));
-      return chunks.flat().filter(
+      return this.dropExcludedSocialRows(chunks.flat().filter(
         activity =>
           activity.membershipId === membershipId &&
           (game == null || this.rowMatchesGame(activity, game))
-      );
+      ), game);
     } catch (error) {
       console.error('[Dexie] Error in getActivitiesByDateForMembership:', error);
       return [];
@@ -877,7 +888,7 @@ export class ActivityDbService extends Dexie {
         .where({ membershipId, characterId })
         .filter(a => a.activityDetails.mode === mode && this.rowMatchesGame(a, game))
         .toArray();
-      return activities;
+      return this.dropExcludedSocialRows(activities, game);
     } catch (error) {
       console.error('[Dexie] Error getting activities by mode:', error);
       throw error;
@@ -2567,7 +2578,8 @@ export class ActivityDbService extends Dexie {
           [mode, endDate.toISOString(), membershipId]
         )
         .and(a => this.rowMatchesGame(a, game))
-        .toArray();
+        .toArray()
+        .then(rows => this.dropExcludedSocialRows(rows, game));
     } catch (error) {
       console.error('[Dexie] Error getting activities by mode and date:', error);
       throw error;
