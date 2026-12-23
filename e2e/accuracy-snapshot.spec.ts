@@ -381,13 +381,49 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
       await host?.onTabChange?.('breakdown');
       const breakdownDeadline = Date.now() + 30_000;
       let breakdown: number | null = null;
+      let defaultYear: {
+        yearFilter: string | number | null;
+        headlineSeconds: number | null;
+        headlineGames: number | null;
+        yearSeconds: number | null;
+        yearGames: number | null;
+        yearStatus: string;
+      } | null = null;
       while (Date.now() < breakdownDeadline) {
-        // First Breakdown load selects a year, which drops the career attribute.
         const tabEl = document.querySelector('app-time-story-tab');
-        const tab = tabEl && (window as unknown as { ng?: { getComponent?: (el: Element) => { resetYearFilter?: () => void } } }).ng?.getComponent?.(tabEl);
-        tab?.resetYearFilter?.();
+        const tab = tabEl && (window as unknown as {
+          ng?: {
+            getComponent?: (el: Element) => {
+              yearFilter?: string | number;
+              result?: { years?: Array<{ year: number; seconds: number; games: number }> };
+              resetYearFilter?: () => void;
+            };
+          };
+        }).ng?.getComponent?.(tabEl);
+        const total = document.querySelector('.time-story__total');
+        const headlineSecondsRaw = total?.getAttribute('data-headline-seconds');
+        const headlineGamesRaw = total?.getAttribute('data-headline-games');
+        const yearFilter = tab?.yearFilter ?? null;
+        const yearBar = yearFilter !== 'all' && yearFilter != null
+          ? tab?.result?.years?.find((bar) => bar.year === yearFilter)
+          : null;
+        defaultYear = {
+          yearFilter,
+          headlineSeconds: headlineSecondsRaw == null || headlineSecondsRaw === '' ? null : Number(headlineSecondsRaw),
+          headlineGames: headlineGamesRaw == null || headlineGamesRaw === '' ? null : Number(headlineGamesRaw),
+          yearSeconds: yearBar?.seconds ?? null,
+          yearGames: yearBar?.games ?? null,
+          yearStatus: document.querySelector('.time-story__year-status')?.textContent?.trim() || '',
+        };
+        // Default Breakdown lands on a year. Career Active is the All years headline.
+        if (yearFilter !== 'all' && yearFilter != null) tab?.resetYearFilter?.();
         breakdown = read('.time-story__total[data-career-active-seconds]');
-        if (breakdown === targetSeconds) break;
+        if (
+          breakdown === targetSeconds &&
+          defaultYear.yearFilter !== 'all' &&
+          defaultYear.headlineSeconds === defaultYear.yearSeconds &&
+          defaultYear.headlineGames === defaultYear.yearGames
+        ) break;
         await new Promise((r) => setTimeout(r, 250));
       }
       await host?.onTabChange?.('firsts');
@@ -398,8 +434,13 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
         if (anniversary === targetSeconds) break;
         await new Promise((r) => setTimeout(r, 250));
       }
-      return { header, breakdown, anniversary };
+      return { header, breakdown, anniversary, defaultYear };
     }, expected.aggregate.timeInActivitiesSeconds);
+    // Default Breakdown lands on a year. Assert that view before the all-years career check.
+    expect(careerSeconds.defaultYear?.yearFilter).not.toBe('all');
+    expect(careerSeconds.defaultYear?.headlineSeconds).toBe(careerSeconds.defaultYear?.yearSeconds);
+    expect(careerSeconds.defaultYear?.headlineGames).toBe(careerSeconds.defaultYear?.yearGames);
+    expect(careerSeconds.defaultYear?.yearStatus).toContain(String(careerSeconds.defaultYear?.yearFilter));
     expect(diffs).toEqual([]);
 
     expect(snap.aggregate.totalActivities).toBe(expected.aggregate.totalActivities);

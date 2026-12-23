@@ -394,6 +394,10 @@ describe('TimeStoryTabComponent details panel selection', () => {
     };
     await load(officialBars);
     expect(comp.yearFilter).toBe(2024);
+    expect(comp.careerHeadline).toBe(comp.formatTime(officialBars.years[0].seconds));
+    expect(comp.headlineSeconds).toBe(officialBars.years[0].seconds);
+    expect(comp.headlineGames).toBe(officialBars.years[0].games);
+    expect(comp.yearFilterLabel()).toBe('2024');
     expect(comp.groupTable.seconds).toBe(officialBars.years[0].seconds);
     expect(comp.groupTable.games).toBe(officialBars.years[0].games);
     expect(comp.groupTable.rows.reduce((sum, row) => sum + row.seconds, 0)).toBe(comp.groupTable.seconds);
@@ -409,5 +413,9 @@ describe('TimeStoryTabComponent details panel selection', () => {
     expect(comp.groupTable.seconds).toBe(officialBars.totalSeconds);
     expect(comp.groupTable.games).toBe(officialBars.totalGames);
     expect(comp.phoneBar).toBeNull();
+    comp.careerActiveSeconds = 12000;
+    expect(comp.careerHeadline).toBe(comp.formatTime(12000));
+    expect(comp.headlineSeconds).toBe(12000);
+    expect(comp.headlineGames).toBe(officialBars.totalGames);
   });
 });

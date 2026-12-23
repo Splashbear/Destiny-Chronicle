@@ -275,10 +275,26 @@ export class TimeStoryTabComponent implements OnChanges {
     if (Number.isFinite(year)) this.selectYear(year);
   }
 
-  /** All-years Breakdown headline is the career Active total. Year slices stay chart-only. */
+  /** Year slice seconds for the default Breakdown view. Null on All years. */
+  get headlineSeconds(): number | null {
+    if (this.yearFilter !== 'all') return this.groupTable.seconds;
+    return this.careerActiveSeconds;
+  }
+
+  /** Games that belong with the headline: selected year, or the all-years chart count. */
+  get headlineGames(): number {
+    if (this.yearFilter !== 'all') return this.groupTable.games;
+    return this.result?.totalGames || 0;
+  }
+
+  /**
+   * All-years Breakdown headline is the career Active total.
+   * A selected year shows that year's chart total, not the career sum.
+   */
   get careerHeadline(): string {
     if (this.yearFilter !== 'all') {
-      return this.formatTime(this.result?.totalSeconds || 0, { atLeast: this.result?.atLeast });
+      const bar = this.result?.years.find(item => item.year === this.yearFilter);
+      return this.formatTime(this.groupTable.seconds, { atLeast: !!(bar?.atLeast || this.groupTable.atLeast) });
     }
     if (this.careerActiveSeconds == null) return '—';
     return this.formatTime(this.careerActiveSeconds, { atLeast: this.careerActiveAtLeast });

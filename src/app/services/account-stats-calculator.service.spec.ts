@@ -422,4 +422,73 @@ describe('AccountStatsCalculatorService', () => {
     expect(written[0].totalActivityTimeLoaded).toBe(false);
     expect(written[0].perType).toEqual({});
   });
+
+  it('publishes the latest pass when an older publish finishes last', async () => {
+    const written: any[] = [];
+    let releaseFirst: () => void = () => undefined;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let reads = 0;
+    const activityDb = {
+      hasActivityWritesInFlight: () => false,
+      countActivitiesForMembershipAndGame: async () => (reads === 0 ? 1 : 2),
+      getActivitiesForMembershipAndGame: async () => {
+        reads++;
+        if (reads === 1) await firstGate;
+        const seconds = reads === 1 ? 40 : 90;
+        return [act({ instanceId: 'a', characterId: 'char-a', seconds })];
+      },
+      getFirstCompletions: async () => ({ firstCompletions: [] }),
+      getStoryMilestoneFirstCompletionsForMembership: async () => [],
+    } as any;
+    const svc = new AccountStatsCalculatorService(activityDb);
+    const host = makeHost({
+      setAccountStats: (s) => written.push(s),
+    });
+
+    const first = svc.publishAccountStats(host);
+    const second = svc.publishAccountStats(host);
+    // Let the first pass reach the gated IndexedDB read before releasing it.
+    await new Promise((r) => setTimeout(r, 20));
+    releaseFirst();
+    await Promise.all([first, second]);
+
+    expect(written.length).toBe(2);
+    expect(written[0].totalActivityTime).toBe(40);
+    expect(written[1].totalActivityTime).toBe(90);
+    expect(written[written.length - 1].totalActivityTime).toBe(90);
+  });
+
+  it('does not write account stats after a newer token replaces the pass', async () => {
+    const written: any[] = [];
+    let releaseRead: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      releaseRead = resolve;
+    });
+    const activityDb = {
+      hasActivityWritesInFlight: () => false,
+      countActivitiesForMembershipAndGame: async () => 1,
+      getActivitiesForMembershipAndGame: async () => {
+        await gate;
+        return [act({ instanceId: 'a', characterId: 'char-a', seconds: 40 })];
+      },
+      getFirstCompletions: async () => ({ firstCompletions: [] }),
+      getStoryMilestoneFirstCompletionsForMembership: async () => [],
+    } as any;
+    const svc = new AccountStatsCalculatorService(activityDb);
+    let token = 0;
+    const host = makeHost({
+      beginStatsToken: () => ++token,
+      getCurrentStatsToken: () => token,
+      setAccountStats: (s) => written.push(s),
+    });
+
+    const pending = svc.publishAccountStats(host);
+    await new Promise((r) => setTimeout(r, 20));
+    token++;
+    releaseRead();
+    await pending;
+    expect(written).toEqual([]);
+  });
 });

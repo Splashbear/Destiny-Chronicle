@@ -113,8 +113,17 @@ export class AccountStatsCalculatorService {
     }
   }
 
+  /** Serializes publishes so an older pass cannot finish after a newer one and overwrite it. */
+  private publishTail: Promise<void> = Promise.resolve();
+
   /** IndexedDB account totals only. Does not wait on Guardian Firsts PGCR checks. */
   async publishAccountStats(host: AccountStatsCalculatorHost): Promise<void> {
+    const run = this.publishTail.then(() => this.writeAccountStats(host));
+    this.publishTail = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  private async writeAccountStats(host: AccountStatsCalculatorHost): Promise<void> {
     const token = host.beginStatsToken();
     host.setLoadingAccountStats(true);
     host.syncActivityStore();
@@ -244,6 +253,11 @@ export class AccountStatsCalculatorService {
         }
       }
 
+      // A later pass owns the token. Do not let this pass publish a stale total.
+      if (token !== host.getCurrentStatsToken()) {
+        return;
+      }
+
       host.setPerPlatformStats(platformStats);
 
       host.setAccountStats({
@@ -256,10 +270,8 @@ export class AccountStatsCalculatorService {
         totalSeals,
         perType: { ...perType },
       });
-      if (token === host.getCurrentStatsToken()) {
-        host.setLoadingAccountStats(false);
-        host.syncActivityStore();
-      }
+      host.setLoadingAccountStats(false);
+      host.syncActivityStore();
       host.detectChanges();
     } catch (error) {
       console.error('[AccountSummary][ERROR] Error in publishAccountStats:', error);
