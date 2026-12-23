@@ -62,6 +62,20 @@ describe('buildDossierHeaderStats', () => {
     });
     expect(stats.activityCountLabel).toBe('1,097');
     expect(stats.sealCountLabel).toBe('5');
+    const unique = buildDossierHeaderStats({
+      platformStats: cards,
+      selectedAccountKeys: ['D2|2|psn', 'D1|1|xbox'],
+      activeSeconds: 1000,
+      activeSettled: true,
+      activeDurationIncomplete: false,
+      historySyncInProgress: false,
+      accountStatsPending: false,
+      uniqueSealCount: 40,
+      classSeconds: { Hunter: 1, Titan: 0, Warlock: 0 },
+      haveCharacters: true,
+      formatSeconds,
+    });
+    expect(unique.sealCountLabel).toBe('40');
     expect(stats.playedSeconds).toBe(played);
     expect(stats.socialLabel).toBe(formatSeconds(played - active));
     expect(stats.selectionNarrowed).toBe(true);
@@ -112,8 +126,6 @@ describe('buildDossierHeaderStats', () => {
       haveCharacters: true,
       formatSeconds,
     });
-    expect(stats.activeLabel).toBe('—');
-    expect(stats.socialLabel).toBe('—');
     expect(stats.activityCountLabel).toBe('—');
     expect(stats.sealCountLabel).not.toBe('—');
     expect(stats.classTimes[0].label).not.toBe('—');
@@ -124,6 +136,7 @@ describe('buildDossierHeaderStats', () => {
       platformStats: [],
       selectedAccountKeys: [],
       activeSeconds: 4418 * 3600,
+      activeSettled: false,
       activeDurationIncomplete: false,
       historySyncInProgress: false,
       accountStatsPending: true,
@@ -152,6 +165,41 @@ describe('buildDossierHeaderStats', () => {
     expect(stats.activityCountLabel).not.toBe('—');
     expect(stats.activeLabel).not.toBe('—');
     expect(stats.sealCountLabel).toBe('—');
+  });
+
+  it('(e4) Active stays a dash until every account activity-time sum has settled', () => {
+    const stats = buildDossierHeaderStats({
+      platformStats: cards,
+      selectedAccountKeys: [],
+      activeSeconds: 999,
+      activeSettled: false,
+      activeDurationIncomplete: false,
+      historySyncInProgress: true,
+      accountStatsPending: false,
+      classSeconds: { Hunter: 10, Titan: 10, Warlock: 10 },
+      haveCharacters: true,
+      formatSeconds,
+    });
+    expect(stats.activeLabel).toBe('—');
+    expect(stats.socialLabel).toBe('—');
+  });
+
+  it('(e5) settled Active does not wait on history sync', () => {
+    const active = 5000 * 3600;
+    const stats = buildDossierHeaderStats({
+      platformStats: cards,
+      selectedAccountKeys: [],
+      activeSeconds: active,
+      activeSettled: true,
+      activeDurationIncomplete: false,
+      historySyncInProgress: true,
+      accountStatsPending: false,
+      classSeconds: { Hunter: 10, Titan: 10, Warlock: 10 },
+      haveCharacters: true,
+      formatSeconds,
+    });
+    expect(stats.activeLabel).toBe(formatSeconds(active));
+    expect(stats.activityCountLabel).toBe('—');
   });
 
   it('(f) incomplete D1 durations mark Active lower bound and Orbit upper bound', () => {

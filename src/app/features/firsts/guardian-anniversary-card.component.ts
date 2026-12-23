@@ -53,7 +53,7 @@ import type { GuardianAnniversaryCard } from '../../utils/guardian-anniversary-c
 
         <div *ngIf="card.timeInActivitiesLabel" class="destiny-modal-section rounded-lg p-3 min-w-0">
           <div class="text-[11px] uppercase tracking-wide text-slate-400">Time in activities</div>
-          <div class="text-sm font-semibold text-white mt-0.5">{{ card.timeInActivitiesLabel }}</div>
+          <div class="text-sm font-semibold text-white mt-0.5" [attr.data-career-active-seconds]="card.timeInActivitiesSeconds">{{ card.timeInActivitiesLabel }}</div>
           <div class="text-xs text-slate-400 mt-0.5">Activity reports only</div>
         </div>
 

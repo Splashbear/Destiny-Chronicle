@@ -9,7 +9,8 @@
         <h2 id="time-story-title" class="time-story__title">{{ titleText }}</h2>
         <p class="time-story__lede">
           <span class="time-story__label" [attr.title]="labelTooltip">{{ labelText }}</span>
-          <strong class="time-story__total">{{ formatTime(result?.totalSeconds || 0, { atLeast: result?.atLeast }) }}</strong>
+          <strong class="time-story__total"
+                  [attr.data-career-active-seconds]="yearFilter === 'all' ? careerActiveSeconds : null">{{ careerHeadline }}</strong>
           <span class="time-story__meta"> · {{ gameCaption }} · {{ result?.totalGames || 0 | number }} games</span>
         </p>
         <p class="time-story__note" [attr.title]="labelTooltip">

@@ -89,6 +89,9 @@ export class TimeStoryTabComponent implements OnChanges {
   @Input() hasSelectedPlayers = false;
   /** When true, history is still writing; wait and compute once after it finishes. */
   @Input() syncInProgress = false;
+  /** Settled career Active seconds from IndexedDB sums. Null until every account is loaded. */
+  @Input() careerActiveSeconds: number | null = null;
+  @Input() careerActiveAtLeast = false;
   @Output() openGroup = new EventEmitter<{ group: string; year: number }>();
   @Output() yearView = new EventEmitter<UnifiedYearViewEvent>();
 
@@ -270,6 +273,15 @@ export class TimeStoryTabComponent implements OnChanges {
     }
     const year = Number(value);
     if (Number.isFinite(year)) this.selectYear(year);
+  }
+
+  /** All-years Breakdown headline is the career Active total. Year slices stay chart-only. */
+  get careerHeadline(): string {
+    if (this.yearFilter !== 'all') {
+      return this.formatTime(this.result?.totalSeconds || 0, { atLeast: this.result?.atLeast });
+    }
+    if (this.careerActiveSeconds == null) return '—';
+    return this.formatTime(this.careerActiveSeconds, { atLeast: this.careerActiveAtLeast });
   }
 
   get groupTable() {

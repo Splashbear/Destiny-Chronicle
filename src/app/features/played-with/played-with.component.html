@@ -17,7 +17,7 @@
   </div>
   <div *ngIf="d1NotAvailable" class="played-with-panel rounded-lg p-6 text-center text-slate-400 text-sm space-y-2">
     <p>{{ uiI18n.t('playedWith.d1NotAvailable') }}</p>
-    <p *ngIf="d1CoverageNote" class="text-xs text-slate-500">{{ d1CoverageNote }}</p>
+    <p *ngIf="playedWithUserNote(d1CoverageNote) as note" class="text-xs text-slate-500">{{ note }}</p>
   </div>
   <div *ngIf="d1Error" class="played-with-panel rounded-lg p-6 text-center text-slate-300 text-sm space-y-3">
     <p>{{ uiI18n.t('playedWith.d1Error') }}</p>
@@ -28,32 +28,17 @@
       {{ uiI18n.t('playedWith.retry') }}
     </button>
   </div>
-  <p *ngIf="game === 'D1' && !d1Error && !d1NotAvailable && session?.d1CoverageCaveat as note" class="text-xs text-slate-500 break-words">{{ note }}</p>
+  <p *ngIf="game === 'D1' && !d1Error && !d1NotAvailable && playedWithUserNote(session?.d1CoverageCaveat) as note" class="text-xs text-slate-500 break-words">{{ note }}</p>
   <p *ngIf="game !== 'D1' && session?.serverCoverage as cov" class="text-xs text-slate-500">
     {{ cov.games }} games counted<span *ngIf="cov.bungieGames">, including {{ cov.bungieGames }} newer games from Bungie</span>.
     <span *ngIf="cov.d1GamesNotCounted">{{ cov.d1GamesNotCounted }} Destiny 1 games are not counted (Played With covers Destiny 2 only).</span>
   </p>
 
-  <!-- Local 0/N during pendingBuild is IndexedDB count, not archive coverage — hide while building.
-       On D1, also hide when totalActivities is 0 (older API responses without coveredInstances/totalInstances). -->
-  <div *ngIf="coverage && !building && (game !== 'D1' || coverage.totalActivities > 0)" class="played-with-panel rounded-lg p-4">
-    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-      <span class="text-sm text-slate-300">{{ uiI18n.t('playedWith.coverage') }}</span>
-      <span class="text-sm font-mono played-with-accent">
-        {{ coverage.pgcrCached }} / {{ coverage.totalActivities }} ({{ coverage.percent }}%)
-      </span>
-    </div>
-    <div class="w-full bg-slate-700 rounded-full h-2">
-      <div
-        class="bg-[var(--destiny-gold)] h-2 rounded-full transition-all duration-300"
-        [style.width.%]="coverage.percent">
-      </div>
-    </div>
-    <p *ngIf="prefetchActive && prefetchRemaining > 0" class="text-xs text-amber-300/90 mt-2">
-      {{ uiI18n.t('playedWith.downloading') }}
-      <span class="font-mono">{{ prefetchRemaining }} {{ uiI18n.t('playedWith.remaining') }}</span>
-    </p>
-  </div>
+  <!-- Internal match-history counts stay on the session. Do not show coverage wording. -->
+  <p *ngIf="prefetchActive && prefetchRemaining > 0" class="text-xs text-amber-300/90">
+    {{ uiI18n.t('playedWith.downloading') }}
+    <span class="font-mono">{{ prefetchRemaining }} {{ uiI18n.t('playedWith.remaining') }}</span>
+  </p>
 
   <div *ngIf="loading && !sortedPartners.length" class="flex items-center gap-2 py-6 text-slate-400 text-sm">
     <app-destiny-loader size="sm"></app-destiny-loader>

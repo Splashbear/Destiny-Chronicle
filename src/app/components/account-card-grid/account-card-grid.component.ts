@@ -39,7 +39,7 @@ export interface AccountCardPlatformStats {
            (click)="onGridClick($event)"
            (keydown)="onGridKey($event)">
         <div *ngFor="let plat of displayStats; trackBy: trackAccount"
-             class="emblem-card relative rounded-lg overflow-hidden shadow-lg h-24 cursor-pointer transition-all duration-200 hover:ring-2 hover:ring-yellow-400/80"
+             class="emblem-card relative rounded-lg overflow-hidden shadow-lg h-28 cursor-pointer transition-all duration-200 hover:ring-2 hover:ring-yellow-400/80"
              [class.ring-2]="selectedAccountKeys?.has(plat.accountKey)"
              [class.ring-yellow-400]="selectedAccountKeys?.has(plat.accountKey)"
              [class.opacity-90]="selectedAccountKeys && selectedAccountKeys.size > 0 && !selectedAccountKeys.has(plat.accountKey)"
@@ -47,7 +47,7 @@ export interface AccountCardPlatformStats {
              tabindex="0"
              [attr.data-account-key]="plat.accountKey"
              [attr.aria-pressed]="selectedAccountKeys?.has(plat.accountKey)"
-             [attr.aria-label]="'Filter by ' + (plat.displayName || plat.platform) + ' ' + plat.platform">
+             [attr.aria-label]="'Filter by ' + (plat.displayName || plat.platform) + ' ' + plat.platform + ' ' + plat.game">
           <img *ngIf="plat.emblemBackground" [src]="resolveBungie(plat.emblemBackground)" class="absolute inset-0 w-full h-full object-cover" alt="emblem bg" />
           <div class="absolute inset-0 bg-black/60"></div>
           <div class="absolute bottom-0 left-0 right-0 p-3 flex flex-col gap-0.5 z-10">
@@ -60,11 +60,13 @@ export interface AccountCardPlatformStats {
               <img [src]="getGameIconUrl(plat.game)" class="w-4 h-4 object-contain" alt="game" />
               <span>{{ plat.platform }}</span>
               <span *ngIf="plat.className">· {{ plat.className }}</span>
-              <span *ngIf="plat.lightLevel">· {{ plat.lightLevel }}</span>
+              <span>· {{ plat.lightLevel || '—' }}</span>
             </div>
             <div class="text-yellow-300 font-mono text-sm"
-                 title="Total played time from Bungie character minutes (includes orbit / Tower / social)">{{ displayPending ? '—' : formatDuration(plat.totalTime) }}</div>
-            <div class="text-xs text-slate-400">{{ displayPending ? '—' : plat.totalActivities }} activities · {{ (displayPending || sealsPending) ? '—' : plat.totalSeals }} seals</div>
+                 title="Bungie character playtime, including orbit, Tower, and social spaces">
+              <span class="text-[10px] uppercase tracking-wide text-yellow-200/80 mr-1">Bungie playtime</span>{{ displayPending ? '—' : formatDuration(plat.totalTime) }}
+            </div>
+            <div class="text-xs text-slate-400">{{ displayPending ? '—' : plat.totalActivities }} activities<span *ngIf="plat.game === 'D2'"> · {{ (displayPending || sealsPending) ? '—' : plat.totalSeals }} seals</span></div>
           </div>
         </div>
       </div>

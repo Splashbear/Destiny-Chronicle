@@ -26,7 +26,8 @@ export function buildSharePermalinkUrl(opts: {
       game: player.game,
       platform: player.platform,
     }));
-    queryParams.set('players', encodeURIComponent(JSON.stringify(playerData)));
+    // URLSearchParams encodes once. Do not pre-encode — that produced a double-encoded players list.
+    queryParams.set('players', JSON.stringify(playerData));
   }
   if (opts.textView) {
     queryParams.set('view', 'text');

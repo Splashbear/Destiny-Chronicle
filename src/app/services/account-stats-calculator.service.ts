@@ -122,9 +122,11 @@ export class AccountStatsCalculatorService {
       let totalActivities = 0;
       let totalActivityTime = 0;
       let activityTimeAtLeast = false;
-      let anyActivityTimeLoaded = false;
+      let loadedAccountCount = 0;
+      let selectedAccountCount = 0;
 
       for (const pl of host.getSelectedPlayers()) {
+        selectedAccountCount++;
         const game = pl.game as 'D1' | 'D2';
         const key = canonicalAccountKey(pl);
         const count = await this.activityDb.countActivitiesForMembershipAndGame(
@@ -163,12 +165,17 @@ export class AccountStatsCalculatorService {
           incomplete: syncFailed,
         });
         if (loaded) {
-          anyActivityTimeLoaded = true;
+          loadedAccountCount++;
           totalActivityTime += sum.seconds;
           if (sum.atLeast) activityTimeAtLeast = true;
           loadedStoredByKey[key] = forChars as unknown as ActivityHistory[];
         }
       }
+
+      // Career total settles only when every selected account is loaded and not incomplete.
+      // A partial sum must not become the dossier Active time.
+      const allActivityTimeLoaded =
+        selectedAccountCount > 0 && loadedAccountCount === selectedAccountCount;
 
       // Per-type counts/times come strictly from stored, loaded, active-character IDB rows
       // (never the in-memory UI cache or Bungie profile minutes). Empty until loaded.
@@ -178,7 +185,7 @@ export class AccountStatsCalculatorService {
         act => activityDurationSeconds(act)
       );
 
-      const displayActivityTime = anyActivityTimeLoaded ? totalActivityTime : 0;
+      const displayActivityTime = allActivityTimeLoaded ? totalActivityTime : 0;
 
       const issue = accountSummaryTimeIssue({
         activityCount: totalActivities,
@@ -229,7 +236,7 @@ export class AccountStatsCalculatorService {
         totalTime: displayActivityTime,
         totalActivityTime: displayActivityTime,
         totalActivityTimeAtLeast: activityTimeAtLeast,
-        totalActivityTimeLoaded: anyActivityTimeLoaded,
+        totalActivityTimeLoaded: allActivityTimeLoaded,
         bungieTotalTime,
         totalActivityCount: totalActivities,
         totalSeals,

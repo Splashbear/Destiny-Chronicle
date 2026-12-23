@@ -392,8 +392,19 @@ export class DestinyManifestService {
         return 'strike';
       }
     }
+    // History mode 0 / missing is not a type. Use the manifest direct mode when the row has none.
+    const manifestDef = !isD1 ? this.activityDefs[String(referenceId)] : undefined;
+    const historyMode = mode !== undefined && Number(mode) !== 0 ? Number(mode) : undefined;
+    const directMode = Number(manifestDef?.directActivityModeType);
+    const modeForType =
+      historyMode !== undefined
+        ? historyMode
+        : Number.isFinite(directMode) && directMode !== 0
+          ? directMode
+          : mode;
     // First check the mode if provided (from activity data)
-    if (mode !== undefined) {
+    if (modeForType !== undefined) {
+      mode = modeForType;
       if (isD1) {
         if (mode === SRL_ACTIVITY_MODE_D1) return 'sparrow-racing-league';
         const D1_CRUCIBLE_MODES = [5, 9, 10, 12, 14, 15, 19, 24, 25, 27, 28, 31];
@@ -409,7 +420,8 @@ export class DestinyManifestService {
       } else {
         if ((SRL_ACTIVITY_MODES as readonly number[]).includes(mode)) return 'sparrow-racing-league';
         // Exclude mode 40 (DestinyActivityModeType.Social) — not Crucible.
-        const CRUCIBLE_MODES = [5, 10, 12, 15, 19, 24, 25, 28, 37, 38, 39, 41, 42, 43, 44, 48, 49, 50, 51, 52, 53, 65, 66];
+        // 84 Trials of Osiris, 88 Rift — manifest DestinyActivityModeDefinition names.
+        const CRUCIBLE_MODES = [5, 10, 12, 15, 19, 24, 25, 28, 37, 38, 39, 41, 42, 43, 44, 48, 49, 50, 51, 52, 53, 65, 66, 84, 88];
         if (CRUCIBLE_MODES.includes(mode)) return 'crucible';
         if (mode === 4) return 'raid';
         if (mode === 82) return 'dungeon';
@@ -453,7 +465,7 @@ export class DestinyManifestService {
     
     // Fall back to manifest-based automatic detection for new activities
     // This ensures any new raid/dungeon is detected automatically based on Bungie's type definitions
-    const def = this.activityDefs[referenceId];
+    const def = this.activityDefs[String(referenceId)];
     if (!def) {
       // If manifest not loaded yet, return 'other' - will be retried when manifest loads
       if (!this.manifestLoaded.value) {
@@ -491,8 +503,19 @@ export class DestinyManifestService {
     if (name.includes('raid') || name.includes('leviathan')) return 'raid';
     if (typeHash === 4110605575 || modeTypes.includes(46) || modeTypes.includes(18) || modeTypes.includes(48) || modeTypes.includes(49)) return 'strike';
     if (typeHash === 3789021730 || modeTypes.includes(46)) return 'nightfall';
-    if (typeHash === 1164760493 || modeTypes.some(m => [5, 10, 12, 15, 19, 24, 25, 28, 37, 38, 39, 41, 42, 43, 44, 48, 49, 50, 51, 52, 53, 65, 66].includes(m))) return 'crucible';
-    if (typeHash === 484905723 || modeTypes.includes(63) || modeTypes.includes(75) || modeTypes.includes(45) || modeTypes.includes(47) || modeTypes.includes(67)) return 'gambit';
+    // Type hashes confirmed from DestinyActivityTypeDefinition (The Crucible, Iron Banner, Trials, Rumble).
+    if (
+      typeHash === 1164760493 ||
+      typeHash === 4088006058 ||
+      typeHash === 2371050408 ||
+      typeHash === 2112637710 ||
+      typeHash === 964120289 ||
+      modeTypes.some(m => [5, 10, 12, 15, 19, 24, 25, 28, 37, 38, 39, 41, 42, 43, 44, 48, 49, 50, 51, 52, 53, 65, 66, 84, 88].includes(m))
+    ) return 'crucible';
+    if (typeHash === 484905723 || typeHash === 2490937569 || modeTypes.includes(63) || modeTypes.includes(75) || modeTypes.includes(45) || modeTypes.includes(47) || modeTypes.includes(67)) return 'gambit';
+    // Manifest activity type names — not inferred from the map title.
+    if (typeHash === 1728319841) return 'seasonal arena';
+    if (typeHash === 2897687202) return 'onslaught';
     if (typeHash === 2889152536 || modeTypes.includes(2)) return 'story';
     if (typeHash === 3497767639 || modeTypes.includes(3) || modeTypes.includes(6)) return 'patrol';
     if (typeHash === 1515615564 || modeTypes.includes(1)) return 'public-event';

@@ -46,7 +46,7 @@
     <div class="dc-breakdown-career__grid">
       <div>
         <span class="dc-breakdown-career__label">Active time</span>
-        <div class="dc-breakdown-career__value">{{ ps.dossierHeaderActiveTimeLabel }}</div>
+        <div class="dc-breakdown-career__value" [attr.data-career-active-seconds]="ps.careerActiveSecondsOrNull">{{ ps.dossierHeaderActiveTimeLabel }}</div>
       </div>
       <div>
         <span class="dc-breakdown-career__label">Orbit &amp; social</span>

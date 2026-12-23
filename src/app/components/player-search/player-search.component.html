@@ -229,7 +229,7 @@
           <div class="dc-dossier-hdr__stats dc-dossier-hdr__stats--primary">
             <div class="dc-dossier-hdr__stat" [attr.title]="dossierHeaderActiveTitle">
               <span class="dc-dossier-hdr__label">Active time</span>
-              <div class="dc-dossier-hdr__stat-v">{{ dossierHeaderActiveTimeLabel }}</div>
+              <div class="dc-dossier-hdr__stat-v" [attr.data-career-active-seconds]="careerActiveSecondsOrNull">{{ dossierHeaderActiveTimeLabel }}</div>
             </div>
             <div class="dc-dossier-hdr__stat" [attr.title]="dossierHeaderSocialTitle">
               <span class="dc-dossier-hdr__label">Orbit &amp; social</span>
@@ -266,7 +266,7 @@
               <div class="dc-dossier-hdr__stat"
                    [attr.title]="dossierHeaderActiveTitle">
                 <span class="dc-dossier-hdr__label">Active time</span>
-                <div class="dc-dossier-hdr__stat-v">{{ dossierHeaderActiveTimeLabel }}</div>
+                <div class="dc-dossier-hdr__stat-v" [attr.data-career-active-seconds]="careerActiveSecondsOrNull">{{ dossierHeaderActiveTimeLabel }}</div>
               </div>
               <div class="dc-dossier-hdr__stat"
                    [attr.title]="dossierHeaderSocialTitle">
@@ -627,6 +627,8 @@
               [effectiveGame]="timeStoryEffectiveGame"
               [hasSelectedPlayers]="selectedPlayers.length > 0"
               [syncInProgress]="timeStorySyncInProgress"
+              [careerActiveSeconds]="careerActiveSecondsOrNull"
+              [careerActiveAtLeast]="!!accountStats?.totalActivityTimeAtLeast"
               (openGroup)="openTimeStoryGroup($event)"
               (yearView)="onUnifiedYearView($event)"></app-time-story-tab>
             <app-breakdown-tab></app-breakdown-tab>

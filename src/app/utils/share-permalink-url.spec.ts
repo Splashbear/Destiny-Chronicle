@@ -17,6 +17,9 @@ describe('buildSharePermalinkUrl', () => {
     expect(url.startsWith('/share/?')).toBe(true);
     expect(url).toContain('date=2021-04-23');
     expect(url).toContain('players=');
+    const players = new URL(url, 'https://destinychronicle.com').searchParams.get('players');
+    expect(players?.startsWith('[')).toBe(true);
+    expect(players).toContain('"membershipId":"1"');
   });
 
   it('adds text view flag', () => {

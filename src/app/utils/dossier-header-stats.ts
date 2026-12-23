@@ -12,12 +12,22 @@ export interface DossierHeaderStatsInput {
   platformStats: DossierHeaderPlatformRow[];
   /** Empty = all cards (same rule as siteAccountFilterKeys). */
   selectedAccountKeys: string[];
-  /** Unique-instance in-activity seconds for the scoped accounts. */
+  /** Career in-activity seconds from settled per-account IndexedDB sums. */
   activeSeconds: number;
+  /**
+   * True only when every selected account's activity-time sum is loaded and not incomplete.
+   * Until then Active and Orbit stay em dashes. Does not wait on Played With or time-story.
+   */
+  activeSettled?: boolean;
   /** True when some scoped D1 rows still lack duration after cache backfill. */
   activeDurationIncomplete: boolean;
-  /** True while scoped activity history is still writing. */
+  /** True while scoped activity history is still writing. Gates Activities, not Active. */
   historySyncInProgress: boolean;
+  /**
+   * Unique completed seals across the scoped D2 accounts.
+   * When omitted, falls back to the sum of card seal counts (tests / older callers).
+   */
+  uniqueSealCount?: number;
   /** True while Bungie profile/character rollup is still pending. */
   accountStatsPending: boolean;
   /**
@@ -62,9 +72,13 @@ export function buildDossierHeaderStats(input: DossierHeaderStatsInput): Dossier
   const selectionNarrowed = input.selectedAccountKeys.length > 0;
   const playedSeconds = scoped.reduce((sum, row) => sum + (Number(row.totalTime) || 0), 0);
   const activities = scoped.reduce((sum, row) => sum + (Number(row.totalActivities) || 0), 0);
-  const seals = scoped.reduce((sum, row) => sum + (Number(row.totalSeals) || 0), 0);
+  const seals =
+    input.uniqueSealCount != null
+      ? Math.max(0, Number(input.uniqueSealCount) || 0)
+      : scoped.reduce((sum, row) => sum + (Number(row.totalSeals) || 0), 0);
 
   const historyPending = !!input.historySyncInProgress;
+  const activeSettled = input.activeSettled !== false;
   const activeSeconds = Math.max(0, Number(input.activeSeconds) || 0);
   const incomplete = !!input.activeDurationIncomplete && activeSeconds > 0;
 
@@ -74,31 +88,32 @@ export function buildDossierHeaderStats(input: DossierHeaderStatsInput): Dossier
   let activeTitleExtra = '';
   let socialTitleExtra = '';
 
-  // Never flash Activities: 0 (or any count) while account/history stats are still loading.
-  if (!historyPending && !input.accountStatsPending) {
-    activityCountLabel = activities.toLocaleString();
-
-    if (activeSeconds > 0 || incomplete) {
-      const formatted = input.formatSeconds(activeSeconds);
-      activeLabel = incomplete ? `≥ ${formatted}` : formatted;
-      if (incomplete) {
-        activeTitleExtra =
-          'Some Destiny 1 activity durations are still unknown, so this is a lower bound.';
-      }
+  // Active settles from IndexedDB activity-time sums. It does not wait on history-tab sync.
+  if (activeSettled && (activeSeconds > 0 || incomplete)) {
+    const formatted = input.formatSeconds(activeSeconds);
+    activeLabel = incomplete ? `≥ ${formatted}` : formatted;
+    if (incomplete) {
+      activeTitleExtra =
+        'Some Destiny 1 activity durations are still unknown, so this is a lower bound.';
     }
 
-    if (playedSeconds > 0 && (activeSeconds > 0 || incomplete)) {
+    if (playedSeconds > 0) {
       const orbit = Math.max(0, playedSeconds - activeSeconds);
-      const formatted = input.formatSeconds(orbit);
+      const formattedOrbit = input.formatSeconds(orbit);
       if (incomplete) {
         // Missing Active time must not inflate Orbit — show an upper bound instead.
-        socialLabel = `≤ ${formatted}`;
+        socialLabel = `≤ ${formattedOrbit}`;
         socialTitleExtra =
           'Upper bound: unknown Destiny 1 activity time is not counted as orbit.';
       } else if (activeSeconds > 0) {
-        socialLabel = formatted;
+        socialLabel = formattedOrbit;
       }
     }
+  }
+
+  // Never flash Activities: 0 (or any count) while account/history stats are still loading.
+  if (!historyPending && !input.accountStatsPending) {
+    activityCountLabel = activities.toLocaleString();
   }
 
   // Seals come from titles / account rollup, not activity-history sync.

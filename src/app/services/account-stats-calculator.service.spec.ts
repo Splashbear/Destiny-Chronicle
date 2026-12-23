@@ -129,6 +129,35 @@ describe('AccountStatsCalculatorService', () => {
     expect(loading[loading.length - 1]).toBe(false);
   });
 
+  it('does not settle career activity time until every selected account is loaded', async () => {
+    const written: any[] = [];
+    const players = [
+      { displayName: 'P', membershipId: '1', membershipType: 2, game: 'D2', platform: 'PlayStation' },
+      { displayName: 'P', membershipId: '2', membershipType: 3, game: 'D2', platform: 'Steam' },
+    ] as PlayerSearchDisplay[];
+    const activityDb = {
+      hasActivityWritesInFlight: () => false,
+      countActivitiesForMembershipAndGame: async (membershipId: string) => (membershipId === '1' ? 1 : 0),
+      getActivitiesForMembershipAndGame: async (membershipId: string) =>
+        membershipId === '1' ? [act({ instanceId: 'a', characterId: 'char-a', seconds: 40 })] : [],
+      getFirstCompletions: async () => ({ firstCompletions: [] }),
+      getStoryMilestoneFirstCompletionsForMembership: async () => [],
+    } as any;
+    const svc = new AccountStatsCalculatorService(activityDb);
+    await svc.calculateAccountStats(
+      makeHost({
+        getSelectedPlayers: () => players,
+        getCharactersByKey: () => ({
+          'D2|1': [{ characterId: 'char-a', minutesPlayedTotal: 2 }],
+          'D2|2': [{ characterId: 'char-b', minutesPlayedTotal: 2 }],
+        }),
+        setAccountStats: (s) => written.push(s),
+      })
+    );
+    expect(written[0].totalActivityTimeLoaded).toBe(false);
+    expect(written[0].totalActivityTime).toBe(0);
+  });
+
   it('shows not-loaded (0 activity time) when IDB has no rows — no profile-minute fallback', async () => {
     const written: any[] = [];
     const platforms: any[] = [];

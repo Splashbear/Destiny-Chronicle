@@ -43,7 +43,7 @@ const CAPTURE_OUT = (process.env['ACCURACY_CAPTURE_OUT'] || '').trim();
 
 function shareUrl(): string {
   const url = new URL('/share', BASE_URL);
-  url.searchParams.set('players', encodeURIComponent(accuracyFixturePlayersJson()));
+  url.searchParams.set('players', accuracyFixturePlayersJson());
   return url.toString();
 }
 
@@ -265,6 +265,7 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
     );
     expect(Number.isFinite(snap.browseReadyMs)).toBe(true);
     expect((snap.browseReadyMs as number) >= 0).toBe(true);
+    expect(snap.browseReadyMs as number).toBeLessThanOrEqual(60_000);
     expect(snap.timingsInformational).toBe(true);
     expect(snap.timings).toBeDefined();
     expect(snap.timings?.browseReadyDefinition).toBe(ACCURACY_BROWSE_READY_DEFINITION);
@@ -363,6 +364,45 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
     if (diffs.length) {
       console.error('[accuracy] diffs:\n' + diffs.map((d) => `  ${d.path}: ${JSON.stringify(d.expected)} → ${JSON.stringify(d.actual)}`).join('\n'));
     }
+    const careerSeconds = await page.evaluate(async () => {
+      const w = window as unknown as {
+        __dcRegression?: DcProbe & {
+          host?: () => { onTabChange?: (tab: string) => Promise<void> | void };
+        };
+      };
+      const host = w.__dcRegression?.host?.();
+      const read = (selector: string) => {
+        const el = document.querySelector(selector);
+        const raw = el?.getAttribute('data-career-active-seconds');
+        return raw == null || raw === '' ? null : Number(raw);
+      };
+      await host?.onTabChange?.('activities');
+      const header = read('.dc-dossier-hdr__stat-v[data-career-active-seconds]');
+      await host?.onTabChange?.('breakdown');
+      const breakdownDeadline = Date.now() + 30_000;
+      let breakdown: number | null = null;
+      while (Date.now() < breakdownDeadline) {
+        breakdown = read('.time-story__total[data-career-active-seconds]');
+        if (breakdown === 30485194) break;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      await host?.onTabChange?.('firsts');
+      const anniversaryDeadline = Date.now() + 30_000;
+      let anniversary: number | null = null;
+      while (Date.now() < anniversaryDeadline) {
+        anniversary = read('app-guardian-anniversary-card [data-career-active-seconds]');
+        if (anniversary === 30485194) break;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      return { header, breakdown, anniversary };
+    });
     expect(diffs).toEqual([]);
+
+    expect(snap.aggregate.totalActivities).toBe(28835);
+    expect(snap.aggregate.timeInActivitiesSeconds).toBe(30485194);
+    expect(careerSeconds.header).toBe(30485194);
+    expect(careerSeconds.breakdown).toBe(30485194);
+    expect(careerSeconds.anniversary).toBe(30485194);
   });
 });
+

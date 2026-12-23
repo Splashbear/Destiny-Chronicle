@@ -95,6 +95,19 @@ export function groupActivitiesForDate(
       });
     }
     const typeGroup = yearGroup.typeGroups.get(groupKey)!;
+    // A later row may carry the manifest type when the first row resolved to other.
+    if ((!typeGroup.type || typeGroup.type === 'other') && activityType && activityType !== 'other') {
+      typeGroup.type = activityType;
+    } else if (
+      typeGroup.type &&
+      typeGroup.type !== 'other' &&
+      activityType &&
+      activityType !== 'other' &&
+      activityType !== typeGroup.type
+    ) {
+      // Same map name, different manifest types — do not pick one label.
+      typeGroup.type = 'other';
+    }
     const instanceId = gameInstanceKey(activity);
     // Deduplicate by game + PGCR instance across platforms/accounts (D1/D2 ids overlap)
     if (instanceId) {
