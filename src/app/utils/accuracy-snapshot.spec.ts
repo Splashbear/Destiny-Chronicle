@@ -6,7 +6,10 @@ import {
   ACCURACY_SNAPSHOT_VERSION,
   ACCURACY_TIMEZONE_ID,
   canonicalAccuracySnapshot,
+  diffAccuracyInstanceIds,
   diffAccuracySnapshots,
+  formatAccuracyInstanceIdList,
+  sortAccuracyInstanceIds,
   isValidPhaseTiming,
   makePhaseTiming,
   shiftPhaseTiming,
@@ -219,6 +222,23 @@ describe('accuracy-snapshot', () => {
         perAccount: { a: { startMs: 5, endMs: 3, durationMs: -2 } },
       })
     ).toBe(false);
+  });
+
+  it('sorts counted instance ids and reports added and removed ids', () => {
+    expect(sortAccuracyInstanceIds(['10', '2', '2', '0', ''])).toEqual(['2', '10']);
+    expect(formatAccuracyInstanceIdList(['10', '2'])).toBe('2\n10\n');
+    expect(diffAccuracyInstanceIds(['1', '2', '3'], ['2', '3', '4'])).toEqual({
+      added: ['4'],
+      removed: ['1'],
+    });
+  });
+
+  it('diffs instanceIdHash when the counted set changes', () => {
+    const a = sample();
+    const b = sample({
+      accounts: [{ ...a.accounts[0], instanceIdHash: 'abc' }],
+    });
+    expect(diffAccuracySnapshots(a, b).map((d) => d.path)).toContain('accounts[0].instanceIdHash');
   });
 
   it('diffs snapshots with and without browseReadyMs/timings identically', () => {

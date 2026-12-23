@@ -2,229 +2,229 @@
   "version": 2,
   "label": "accuracy-splashbear-6",
   "source": "local-prod-archive",
-  "baseUrl": "http://127.0.0.1:4200",
-  "capturedAt": "2026-12-18T17:38:22.156Z",
+  "baseUrl": "http://localhost:4200",
+  "capturedAt": "2026-12-23T22:28:07.839Z",
   "timezoneId": "America/New_York",
-  "loadTimeMs": 88454,
+  "loadTimeMs": 502509,
   "loadTimeInformational": true,
-  "browseReadyMs": 59157,
+  "browseReadyMs": 36518,
   "timings": {
     "browseReadyDefinition": "probe ready() returns true after initial profiles are loaded, before titles, tab stepping, breakdown, Played With, journal dates, medals, and time-in-activities",
     "browseReady": {
       "startMs": 0,
-      "endMs": 59157,
-      "durationMs": 59157
+      "endMs": 36518,
+      "durationMs": 36518
     },
     "titles": {
-      "startMs": 59157,
-      "endMs": 59968,
-      "durationMs": 811
+      "startMs": 36518,
+      "endMs": 37327,
+      "durationMs": 809
     },
     "tabs": {
-      "startMs": 59968,
-      "endMs": 68614,
-      "durationMs": 8646,
+      "startMs": 37327,
+      "endMs": 494370,
+      "durationMs": 457043,
       "combinedWith": [
         "breakdownTabLoad",
         "playedWith"
       ],
       "perTab": {
         "activities": {
-          "startMs": 59968,
-          "endMs": 60515,
-          "durationMs": 547
+          "startMs": 37328,
+          "endMs": 37877,
+          "durationMs": 549
         },
         "firsts": {
-          "startMs": 60515,
-          "endMs": 61060,
-          "durationMs": 545
+          "startMs": 489537,
+          "endMs": 490096,
+          "durationMs": 559
         },
         "breakdown": {
-          "startMs": 61060,
-          "endMs": 61784,
-          "durationMs": 724
+          "startMs": 490097,
+          "endMs": 490942,
+          "durationMs": 845
         },
         "titles": {
-          "startMs": 61784,
-          "endMs": 62377,
-          "durationMs": 593
+          "startMs": 490942,
+          "endMs": 491656,
+          "durationMs": 714
         },
         "playedWith": {
-          "startMs": 62377,
-          "endMs": 63227,
-          "durationMs": 850
+          "startMs": 491656,
+          "endMs": 493385,
+          "durationMs": 1729
         },
         "tyra": {
-          "startMs": 68033,
-          "endMs": 68614,
-          "durationMs": 581
+          "startMs": 493771,
+          "endMs": 494370,
+          "durationMs": 599
         }
       }
     },
     "breakdownTabLoad": {
-      "startMs": 61060,
-      "endMs": 61784,
-      "durationMs": 724
+      "startMs": 490097,
+      "endMs": 490942,
+      "durationMs": 845
     },
     "breakdown": {
-      "startMs": 72853,
-      "endMs": 73007,
-      "durationMs": 154,
+      "startMs": 498647,
+      "endMs": 498824,
+      "durationMs": 177,
       "perAccount": {
         "d2-xbox-splashbear": {
-          "startMs": 72854,
-          "endMs": 72864,
-          "durationMs": 10
+          "startMs": 498647,
+          "endMs": 498661,
+          "durationMs": 14
         },
         "d2-psn-splashbear": {
-          "startMs": 72864,
-          "endMs": 72949,
-          "durationMs": 85
+          "startMs": 498661,
+          "endMs": 498759,
+          "durationMs": 98
         },
         "d2-steam-splashbear": {
-          "startMs": 72949,
-          "endMs": 72956,
-          "durationMs": 7
+          "startMs": 498759,
+          "endMs": 498765,
+          "durationMs": 6
         },
         "d1-xbox-splashbear": {
-          "startMs": 72956,
-          "endMs": 72988,
-          "durationMs": 32
+          "startMs": 498765,
+          "endMs": 498798,
+          "durationMs": 33
         },
         "d1-psn-splashbear": {
-          "startMs": 72988,
-          "endMs": 72993,
-          "durationMs": 5
+          "startMs": 498798,
+          "endMs": 498804,
+          "durationMs": 6
         },
         "d1-psn-puddlecubs": {
-          "startMs": 72993,
-          "endMs": 73007,
-          "durationMs": 14
+          "startMs": 498804,
+          "endMs": 498824,
+          "durationMs": 20
         }
       }
     },
     "playedWith": {
-      "startMs": 62377,
-      "endMs": 68033,
-      "durationMs": 5656,
+      "startMs": 491656,
+      "endMs": 493771,
+      "durationMs": 2115,
       "perAccount": {
         "d2-xbox-splashbear": {
-          "startMs": 63227,
-          "endMs": 67591,
-          "durationMs": 4364
+          "startMs": 493385,
+          "endMs": 493495,
+          "durationMs": 110
         },
         "d2-psn-splashbear": {
-          "startMs": 67591,
-          "endMs": 67899,
-          "durationMs": 308
+          "startMs": 493495,
+          "endMs": 493689,
+          "durationMs": 194
         },
         "d2-steam-splashbear": {
-          "startMs": 67900,
-          "endMs": 68033,
-          "durationMs": 133
+          "startMs": 493689,
+          "endMs": 493771,
+          "durationMs": 82
         }
       }
     },
     "journal": {
-      "startMs": 68614,
-      "endMs": 72853,
-      "durationMs": 4239,
+      "startMs": 494370,
+      "endMs": 498647,
+      "durationMs": 4277,
       "perDate": {
         "2015-09-15": {
-          "startMs": 69206,
-          "endMs": 69822,
-          "durationMs": 616
+          "startMs": 494965,
+          "endMs": 495589,
+          "durationMs": 624
         },
         "2017-07-24": {
-          "startMs": 69822,
-          "endMs": 70430,
-          "durationMs": 608
+          "startMs": 495589,
+          "endMs": 496217,
+          "durationMs": 628
         },
         "2017-09-06": {
-          "startMs": 70430,
-          "endMs": 71032,
-          "durationMs": 602
-        },
-        "2018-09-14": {
-          "startMs": 71032,
-          "endMs": 71643,
+          "startMs": 496217,
+          "endMs": 496828,
           "durationMs": 611
         },
+        "2018-09-14": {
+          "startMs": 496828,
+          "endMs": 497431,
+          "durationMs": 603
+        },
         "2020-11-10": {
-          "startMs": 71643,
-          "endMs": 72248,
-          "durationMs": 605
+          "startMs": 497431,
+          "endMs": 498033,
+          "durationMs": 602
         },
         "2024-04-23": {
-          "startMs": 72248,
-          "endMs": 72853,
-          "durationMs": 605
+          "startMs": 498033,
+          "endMs": 498647,
+          "durationMs": 614
         }
       }
     },
     "typeCounts": {
-      "startMs": 73007,
-      "endMs": 73047,
-      "durationMs": 40,
+      "startMs": 498824,
+      "endMs": 499204,
+      "durationMs": 380,
       "perAccount": {
         "d2-xbox-splashbear": {
-          "startMs": 73007,
-          "endMs": 73010,
-          "durationMs": 3
+          "startMs": 498824,
+          "endMs": 498846,
+          "durationMs": 22
         },
         "d2-psn-splashbear": {
-          "startMs": 73010,
-          "endMs": 73035,
-          "durationMs": 25
+          "startMs": 498846,
+          "endMs": 499087,
+          "durationMs": 241
         },
         "d2-steam-splashbear": {
-          "startMs": 73035,
-          "endMs": 73038,
-          "durationMs": 3
+          "startMs": 499087,
+          "endMs": 499098,
+          "durationMs": 11
         },
         "d1-xbox-splashbear": {
-          "startMs": 73038,
-          "endMs": 73044,
-          "durationMs": 6
+          "startMs": 499098,
+          "endMs": 499159,
+          "durationMs": 61
         },
         "d1-psn-splashbear": {
-          "startMs": 73044,
-          "endMs": 73045,
-          "durationMs": 1
+          "startMs": 499159,
+          "endMs": 499170,
+          "durationMs": 11
         },
         "d1-psn-puddlecubs": {
-          "startMs": 73045,
-          "endMs": 73047,
-          "durationMs": 2
+          "startMs": 499170,
+          "endMs": 499204,
+          "durationMs": 34
         }
       }
     },
     "medals": {
-      "startMs": 73047,
-      "endMs": 75214,
-      "durationMs": 2167,
+      "startMs": 499204,
+      "endMs": 502113,
+      "durationMs": 2909,
       "perAccount": {
         "d1-xbox-splashbear": {
-          "startMs": 73047,
-          "endMs": 74166,
-          "durationMs": 1119
+          "startMs": 499205,
+          "endMs": 501010,
+          "durationMs": 1805
         },
         "d1-psn-splashbear": {
-          "startMs": 74166,
-          "endMs": 74529,
-          "durationMs": 363
+          "startMs": 501010,
+          "endMs": 501508,
+          "durationMs": 498
         },
         "d1-psn-puddlecubs": {
-          "startMs": 74529,
-          "endMs": 75214,
-          "durationMs": 685
+          "startMs": 501508,
+          "endMs": 502113,
+          "durationMs": 605
         }
       }
     },
     "timeInActivities": {
-      "startMs": 75214,
-      "endMs": 88454,
-      "durationMs": 13240
+      "startMs": 502113,
+      "endMs": 502509,
+      "durationMs": 396
     }
   },
   "timingsInformational": true,
@@ -355,7 +355,8 @@
         "2024-04-23": 0
       },
       "playedWithPartnerCount": 0,
-      "playedWithTop10": []
+      "playedWithTop10": [],
+      "instanceIdHash": "22106137d68c62c39aeedf8e7c496a222d0f10c77c7038913ad67fc12338b696"
     },
     {
       "key": "d1-psn-splashbear",
@@ -440,7 +441,8 @@
         "2024-04-23": 0
       },
       "playedWithPartnerCount": 0,
-      "playedWithTop10": []
+      "playedWithTop10": [],
+      "instanceIdHash": "3a7cb5787eac4f2ccc6f8f724baf4120237bb4d33cfebc8bdb2a98d728bd76b4"
     },
     {
       "key": "d1-xbox-splashbear",
@@ -537,34 +539,36 @@
         "2024-04-23": 14
       },
       "playedWithPartnerCount": 0,
-      "playedWithTop10": []
+      "playedWithTop10": [],
+      "instanceIdHash": "9dec74bb9ad2280640a4ec91ff376aaf1ff8df4da4eb1d50bfc23853deb3db72"
     },
     {
       "key": "d2-psn-splashbear",
       "game": "D2",
       "membershipId": "4611686018465122437",
       "membershipType": 2,
-      "totalActivities": 17645,
-      "cardTotalTimeSeconds": 25164600,
-      "timeInActivitiesSeconds": 18194410,
+      "totalActivities": 17523,
+      "cardTotalTimeSeconds": 25175880,
+      "timeInActivitiesSeconds": 18150886,
       "timeInActivitiesAtLeast": true,
       "timeInActivitiesLoaded": true,
       "totalSeals": 74,
       "activityTypeCounts": {
-        "crucible": 3389,
+        "crucible": 3394,
         "dungeon": 586,
         "exotic-mission": 220,
         "gambit": 1267,
         "lost-sector": 63,
         "nightfall": 212,
-        "other": 904,
-        "patrol": 4515,
-        "raid": 1876,
+        "other": 626,
+        "patrol": 4388,
+        "raid": 1880,
         "seasonal": 82,
-        "seasonal-event": 180,
+        "seasonal arena": 327,
+        "seasonal-event": 181,
         "sparrow-racing-league": 31,
-        "story": 2147,
-        "strike": 2173
+        "story": 2098,
+        "strike": 2168
       },
       "firstsCount": 72,
       "firstsTop10": [
@@ -629,8 +633,8 @@
           "referenceId": "548750096"
         }
       ],
-      "breakdownRowCount": 1364,
-      "breakdownTotalCount": 17645,
+      "breakdownRowCount": 1355,
+      "breakdownTotalCount": 17523,
       "d1MedalCount": 0,
       "journalCounts": {
         "2015-09-15": 0,
@@ -644,7 +648,7 @@
       "playedWithTop10": [
         {
           "displayName": "BigCush75",
-          "activitiesTogether": 1814
+          "activitiesTogether": 1817
         },
         {
           "displayName": "TheYevinn",
@@ -652,15 +656,15 @@
         },
         {
           "displayName": "KaiserHughes",
-          "activitiesTogether": 1556
+          "activitiesTogether": 1560
         },
         {
           "displayName": "Aramis L",
-          "activitiesTogether": 1025
+          "activitiesTogether": 1028
         },
         {
           "displayName": "Tons of Fun Sr",
-          "activitiesTogether": 845
+          "activitiesTogether": 849
         },
         {
           "displayName": "hollz333",
@@ -672,7 +676,7 @@
         },
         {
           "displayName": "Rocaveda",
-          "activitiesTogether": 587
+          "activitiesTogether": 590
         },
         {
           "displayName": "hugie18",
@@ -682,7 +686,8 @@
           "displayName": "Lunaef8752",
           "activitiesTogether": 561
         }
-      ]
+      ],
+      "instanceIdHash": "8b23d82d1926786bdce82a780a4ca51b309e947a879b14938387d5d279860315"
     },
     {
       "key": "d2-steam-splashbear",
@@ -809,7 +814,8 @@
           "displayName": "High Aldwyn",
           "activitiesTogether": 12
         }
-      ]
+      ],
+      "instanceIdHash": "c90fdbcbb9a3a178d1935994ef9ff4a95153afe7fa29b9f0adcce045bac6a0b1"
     },
     {
       "key": "d2-xbox-splashbear",
@@ -823,7 +829,7 @@
       "timeInActivitiesLoaded": true,
       "totalSeals": 0,
       "activityTypeCounts": {
-        "crucible": 219,
+        "crucible": 223,
         "dungeon": 17,
         "gambit": 90,
         "nightfall": 3,
@@ -831,7 +837,7 @@
         "patrol": 763,
         "raid": 49,
         "story": 344,
-        "strike": 262
+        "strike": 258
       },
       "firstsCount": 8,
       "firstsTop10": [
@@ -937,31 +943,33 @@
           "displayName": "BrianFlyinLion",
           "activitiesTogether": 16
         }
-      ]
+      ],
+      "instanceIdHash": "94ca140627226e3e9c1774d34a4b9eb069ae981a569ae3912d32fde599317ce2"
     }
   ],
   "aggregate": {
-    "totalActivities": 28835,
-    "timeInActivitiesSeconds": 30485194,
+    "totalActivities": 28713,
+    "timeInActivitiesSeconds": 30441670,
     "timeInActivitiesAtLeast": true,
-    "bungiePlayedSeconds": 41835000,
+    "bungiePlayedSeconds": 41846280,
     "sealCount": 74,
     "perTypeCounts": {
-      "crucible": 7434,
+      "crucible": 7443,
       "dungeon": 615,
       "exotic-mission": 220,
       "gambit": 1399,
       "lost-sector": 63,
       "nightfall": 306,
-      "other": 906,
-      "patrol": 7273,
+      "other": 628,
+      "patrol": 7146,
       "prison-of-elders": 181,
-      "raid": 2491,
+      "raid": 2495,
       "seasonal": 82,
-      "seasonal-event": 180,
+      "seasonal arena": 327,
+      "seasonal-event": 181,
       "sparrow-racing-league": 31,
-      "story": 4075,
-      "strike": 3579
+      "story": 4026,
+      "strike": 3570
     }
   },
   "tabsNonEmpty": {

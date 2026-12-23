@@ -14,6 +14,7 @@
  */
 
 import { test, expect } from '@playwright/test';
+import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
@@ -22,7 +23,9 @@ import {
   ACCURACY_FIXTURE_ACCOUNTS,
   ACCURACY_TIMEZONE_ID,
   accuracyFixturePlayersJson,
+  diffAccuracyInstanceIds,
   diffAccuracySnapshots,
+  formatAccuracyInstanceIdList,
   isValidPhaseTiming,
   makePhaseTiming,
   shiftPhaseTiming,
@@ -38,6 +41,47 @@ const UPDATE =
   process.env['UPDATE_ACCURACY_BASELINE'] === '1' ||
   process.env['UPDATE_ACCURACY_BASELINE'] === 'true';
 const BASELINE_PATH = path.join(__dirname, 'baselines', ACCURACY_BASELINE_FILENAME);
+const IDS_DIR = path.join(__dirname, 'baselines', 'ids');
+
+function hashInstanceIdList(ids: readonly string[]): string {
+  return createHash('sha256').update(formatAccuracyInstanceIdList(ids), 'utf8').digest('hex');
+}
+
+function readBaselineInstanceIds(accountKey: string): string[] {
+  const file = path.join(IDS_DIR, `${accountKey}.txt`);
+  if (!fs.existsSync(file)) return [];
+  return fs.readFileSync(file, 'utf8').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+}
+
+function writeInstanceIdLists(idsByAccount: Record<string, string[]>): Record<string, string> {
+  fs.mkdirSync(IDS_DIR, { recursive: true });
+  const hashes: Record<string, string> = {};
+  for (const acct of ACCURACY_FIXTURE_ACCOUNTS) {
+    const ids = idsByAccount[acct.key] || [];
+    const body = formatAccuracyInstanceIdList(ids);
+    fs.writeFileSync(path.join(IDS_DIR, `${acct.key}.txt`), body, 'utf8');
+    hashes[acct.key] = hashInstanceIdList(ids);
+  }
+  return hashes;
+}
+
+function printInstanceIdDiffs(
+  expectedAccounts: AccuracySnapshot['accounts'],
+  actualAccounts: AccuracySnapshot['accounts'],
+  actualIds: Record<string, string[]>
+): void {
+  for (const expected of expectedAccounts) {
+    const actual = actualAccounts.find((a) => a.key === expected.key);
+    if (!actual || actual.totalActivities === expected.totalActivities) continue;
+    const diff = diffAccuracyInstanceIds(readBaselineInstanceIds(expected.key), actualIds[expected.key] || []);
+    console.error(
+      `[accuracy] ${expected.key} instanceIds added (${diff.added.length}): ${diff.added.join(', ') || '(none)'}`
+    );
+    console.error(
+      `[accuracy] ${expected.key} instanceIds removed (${diff.removed.length}): ${diff.removed.join(', ') || '(none)'}`
+    );
+  }
+}
 /** Optional override path for gated captures (triple-run stability checks). */
 const CAPTURE_OUT = (process.env['ACCURACY_CAPTURE_OUT'] || '').trim();
 
@@ -54,6 +98,7 @@ type DcProbe = {
     tabsNonEmpty: AccuracySnapshot['tabsNonEmpty'];
     d1MedalByAccount: Record<string, number>;
     typeCountsByAccount: Record<string, Record<string, number>>;
+    instanceIdsByAccount: Record<string, string[]>;
     breakdownByAccount: Record<string, { rowCount: number; totalCount: number }>;
     playedWithByAccount: Record<
       string,
@@ -206,6 +251,12 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
         ? 'local-prod-archive'
         : 'custom';
 
+    const instanceIdsByAccount = prepared.instanceIdsByAccount || {};
+    const instanceIdHashByAccount: Record<string, string> = {};
+    for (const acct of ACCURACY_FIXTURE_ACCOUNTS) {
+      instanceIdHashByAccount[acct.key] = hashInstanceIdList(instanceIdsByAccount[acct.key] || []);
+    }
+
     const snap = await page.evaluate(
       ({ meta }) => {
         const w = window as unknown as { __dcRegression?: DcProbe };
@@ -226,12 +277,18 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
           tabsNonEmpty: prepared.tabsNonEmpty,
           d1MedalByAccount: prepared.d1MedalByAccount,
           typeCountsByAccount: prepared.typeCountsByAccount,
+          instanceIdHashByAccount,
           breakdownByAccount: prepared.breakdownByAccount,
           playedWithByAccount: prepared.playedWithByAccount,
           playedWithProbe: prepared.playedWithProbe,
         },
       }
     );
+    for (const acct of snap.accounts) {
+      const ids = instanceIdsByAccount[acct.key] || [];
+      expect(ids.length, `${acct.key} counted instanceIds`).toBe(acct.totalActivities);
+      expect(acct.instanceIdHash).toBe(instanceIdHashByAccount[acct.key]);
+    }
 
     const phaseSummary = [
       `browseReady:${timings.browseReady.durationMs}ms`,
@@ -330,6 +387,7 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
       // CAPTURE_OUT: write only there (triple-run stability). Else update committed baseline.
       const outPath = CAPTURE_OUT || BASELINE_PATH;
       fs.mkdirSync(path.dirname(outPath), { recursive: true });
+      if (!CAPTURE_OUT) writeInstanceIdLists(instanceIdsByAccount);
       fs.writeFileSync(outPath, JSON.stringify(snap, null, 2) + '\n', 'utf8');
       console.log('[accuracy] wrote', outPath);
       expect(snap.accounts.length).toBe(6);
@@ -364,6 +422,7 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
     if (diffs.length) {
       console.error('[accuracy] diffs:\n' + diffs.map((d) => `  ${d.path}: ${JSON.stringify(d.expected)} → ${JSON.stringify(d.actual)}`).join('\n'));
     }
+    printInstanceIdDiffs(expected.accounts, snap.accounts, instanceIdsByAccount);
     const careerSeconds = await page.evaluate(async (targetSeconds: number) => {
       const w = window as unknown as {
         __dcRegression?: DcProbe & {
@@ -407,19 +466,23 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
         const yearBar = yearFilter !== 'all' && yearFilter != null
           ? tab?.result?.years?.find((bar) => bar.year === yearFilter)
           : null;
-        defaultYear = {
-          yearFilter,
-          headlineSeconds: headlineSecondsRaw == null || headlineSecondsRaw === '' ? null : Number(headlineSecondsRaw),
-          headlineGames: headlineGamesRaw == null || headlineGamesRaw === '' ? null : Number(headlineGamesRaw),
-          yearSeconds: yearBar?.seconds ?? null,
-          yearGames: yearBar?.games ?? null,
-          yearStatus: document.querySelector('.time-story__year-status')?.textContent?.trim() || '',
-        };
+        // Capture the default year view before resetting to All years for the career check.
+        if (!defaultYear && yearFilter !== 'all' && yearFilter != null) {
+          defaultYear = {
+            yearFilter,
+            headlineSeconds: headlineSecondsRaw == null || headlineSecondsRaw === '' ? null : Number(headlineSecondsRaw),
+            headlineGames: headlineGamesRaw == null || headlineGamesRaw === '' ? null : Number(headlineGamesRaw),
+            yearSeconds: yearBar?.seconds ?? null,
+            yearGames: yearBar?.games ?? null,
+            yearStatus: document.querySelector('.time-story__year-status')?.textContent?.trim() || '',
+          };
+        }
         // Default Breakdown lands on a year. Career Active is the All years headline.
-        if (yearFilter !== 'all' && yearFilter != null) tab?.resetYearFilter?.();
+        if (defaultYear) tab?.resetYearFilter?.();
         breakdown = read('.time-story__total[data-career-active-seconds]');
         if (
           breakdown === targetSeconds &&
+          defaultYear &&
           defaultYear.yearFilter !== 'all' &&
           defaultYear.headlineSeconds === defaultYear.yearSeconds &&
           defaultYear.headlineGames === defaultYear.yearGames

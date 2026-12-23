@@ -15,7 +15,8 @@ npm run e2e:regression:update
 
 Standard **6-account** Splashbear case (D2 Xbox/PSN/Steam, D1 Xbox/PSN Splashbear, D1 Puddlecubs PSN).
 
-- `accuracy-splashbear-6.json` — per-account totals, type counts, firsts top 10, breakdown, D1 medals, journal counts for 5 fixed dates, tab non-empty flags, load time
+- `accuracy-splashbear-6.json` — per-account totals, type counts, firsts top 10, breakdown, D1 medals, journal counts for 5 fixed dates, tab non-empty flags, load time, and a SHA-256 hash of each account's counted instanceId list
+- `ids/<account-key>.txt` — sorted counted instanceIds for that account, one id per line. When `totalActivities` differs, `npm run e2e:accuracy` prints the instanceIds added and removed for that account.
 
 ```bash
 # Capture baseline A against production (commit the JSON)
