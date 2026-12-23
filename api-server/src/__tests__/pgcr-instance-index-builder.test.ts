@@ -477,6 +477,197 @@ describe('single-read resumable instance index builder', () => {
       expect(result.adoptedBands).toBe(0);
       expect(result.rows).toBe(totalRows());
     });
+
+    /** Same accept/reject rule validateBand applies to one band file. */
+    async function bandVerdict(file: string, band: number): Promise<{ ok: boolean; inversions: number; rows: number }> {
+      const rows = await sql(
+        `SELECT CAST(count(*) AS VARCHAR) AS n,
+                CAST(min(instance_id) AS VARCHAR) AS mn,
+                CAST(max(instance_id) AS VARCHAR) AS mx,
+                CAST(count(*) FILTER (WHERE instance_id IS NULL OR membership_id IS NULL) AS VARCHAR) AS nulls,
+                CAST(count(*) FILTER (WHERE pi > instance_id) AS VARCHAR) AS unsorted
+         FROM (
+           SELECT instance_id, membership_id, lag(instance_id) OVER (ORDER BY file_row_number) AS pi
+           FROM read_parquet('${q(file)}', file_row_number = true)
+         )`
+      );
+      const n = Number(rows[0].n);
+      const inversions = Number(rows[0].unsorted);
+      const inRange =
+        n > 0 &&
+        BigInt(rows[0].mn) >= BigInt(band) * 1_000_000n &&
+        BigInt(rows[0].mx) < BigInt(band + 1) * 1_000_000n;
+      const ok = inRange && Number(rows[0].nulls) === 0 && inversions <= Math.max(8, Math.ceil(n * 0.001));
+      return { ok, inversions, rows: n };
+    }
+
+    async function rewriteBand(file: string, selectSql: string, rowGroupSize: number): Promise<void> {
+      const src = path.join(tmp, `rewrite_${seq++}.parquet`);
+      await fs.copyFile(file, src);
+      await fs.rm(file);
+      await seed.exec(
+        `COPY (${selectSql.split('__SRC__').join(q(src))}) TO '${q(file)}' (FORMAT PARQUET, ROW_GROUP_SIZE ${rowGroupSize})`
+      );
+    }
+
+    it('keeps valid bands unchanged across more than one validation batch', async () => {
+      const root = path.join(tmp, 'adopt_batches');
+      for (let b = 0; b < 2; b++) {
+        const dir = path.join(root, `mid_bucket=${b}`);
+        await fs.mkdir(dir, { recursive: true });
+        await seed.exec(`COPY (
+          SELECT CAST(17000000000 + (${b} + i * 2) * 1000000 AS BIGINT) AS instance_id,
+                 CAST(4611686018400200000 + ${b} * 1000 + i AS BIGINT) AS membership_id,
+                 CAST(${b} AS BIGINT) AS mid_bucket
+          FROM range(130) t(i)
+        ) TO '${q(path.join(dir, 'instances.parquet'))}' (FORMAT PARQUET, ROW_GROUP_SIZE 500)`);
+      }
+      await buildInstanceIndex({ root, threads: 2, scanSlices: 2, coarsePartitions: 2 });
+      const bands: number[] = JSON.parse(await fs.readFile(path.join(root, INSTANCE_INDEX_DIR, 'manifest.json'), 'utf8')).bands;
+      expect(bands.length).toBeGreaterThan(250);
+      const stage = await asOldStaging(root);
+      const mtimes = new Map<number, number>();
+      for (const b of bands) {
+        mtimes.set(b, (await fs.stat(path.join(stage, `iid_band=${b}`, 'data_0.parquet'))).mtimeMs);
+      }
+      await sleep(30);
+      const result = await buildInstanceIndex({ root, threads: 2, adoptBandsBelow: bands[bands.length - 1] + 1 });
+      expect(result.adoptedBands).toBe(bands.length);
+      expect(result.rebuiltBands).toBe(0);
+      for (const [b, mtime] of mtimes) {
+        expect((await fs.stat(path.join(root, INSTANCE_INDEX_DIR, `iid_band=${b}`, 'data_0.parquet'))).mtimeMs).toBe(mtime);
+      }
+    });
+
+    it('falls back to the full row check when a band file cannot be read, and rebuilds it', async () => {
+      const root = await makeRoot('adopt_fallback');
+      await buildInstanceIndex({ root, threads: 2, scanSlices: 2, coarsePartitions: 2 });
+      const ref = await signature(root);
+      const bands: number[] = ref.manifest.bands;
+      const band = bands[0];
+      const stage = await asOldStaging(root);
+      await fs.writeFile(path.join(stage, `iid_band=${band}`, 'data_0.parquet'), 'not a parquet file');
+      const lines: string[] = [];
+      const result = await buildInstanceIndex({
+        root,
+        threads: 2,
+        adoptBandsBelow: bands[bands.length - 1] + 1,
+        log: (m) => lines.push(m),
+      });
+      expect(lines.some((l) => l.includes('needed the full row check'))).toBe(true);
+      expect(lines.some((l) => l.includes(`adopted band ${band} failed validation`))).toBe(true);
+      expect(result.rebuiltBands).toBe(1);
+      expect(await signature(root)).toEqual(ref);
+    });
+
+    it('matches the full row check on shuffled, partly shuffled, reversed-prefix and out-of-order row groups', async () => {
+      const root = path.join(tmp, 'adopt_equiv');
+      const dir = path.join(root, 'mid_bucket=0');
+      await fs.mkdir(dir, { recursive: true });
+      // One band, enough rows for several 2048-row groups, so a rewrite can keep the root row count.
+      await seed.exec(`COPY (
+        SELECT CAST(16500000000 + (i % 900000) AS BIGINT) AS instance_id,
+               CAST(4611686018400300000 + i AS BIGINT) AS membership_id,
+               CAST(0 AS BIGINT) AS mid_bucket
+        FROM range(6000) t(i)
+      ) TO '${q(path.join(dir, 'instances.parquet'))}' (FORMAT PARQUET, ROW_GROUP_SIZE 500)`);
+      await buildInstanceIndex({ root, threads: 2, scanSlices: 1, coarsePartitions: 1 });
+      const ref = await signature(root);
+      const bands: number[] = ref.manifest.bands;
+      expect(bands).toHaveLength(1);
+      const band = bands[0];
+
+      const cases: Array<{ name: string; wantOk: boolean; rowGroup: number; sql: string }> = [
+        {
+          name: 'shuffled',
+          wantOk: false,
+          rowGroup: 2048,
+          sql: `SELECT instance_id, membership_id, mid_bucket FROM read_parquet('__SRC__') ORDER BY hash(instance_id + membership_id)`,
+        },
+        {
+          name: 'partial shuffle',
+          wantOk: false,
+          rowGroup: 2048,
+          sql: `SELECT CASE WHEN a.rn = 1 OR a.rn = a.n THEN a.instance_id ELSE b.instance_id END AS instance_id,
+                       a.membership_id, a.mid_bucket
+                FROM (
+                  SELECT instance_id, membership_id, mid_bucket,
+                         row_number() OVER (ORDER BY instance_id, membership_id) AS rn,
+                         count(*) OVER () AS n
+                  FROM read_parquet('__SRC__')
+                ) a
+                JOIN (
+                  SELECT instance_id, row_number() OVER (ORDER BY hash(instance_id * 17 + membership_id)) AS rn
+                  FROM read_parquet('__SRC__')
+                ) b ON a.rn = b.rn
+                ORDER BY a.rn`,
+        },
+        {
+          name: 'reversed prefix',
+          wantOk: false,
+          rowGroup: 2048,
+          sql: `SELECT CASE WHEN rn <= 12 THEN first_id + 12 - rn ELSE instance_id END AS instance_id, membership_id, mid_bucket
+                FROM (
+                  SELECT instance_id, membership_id, mid_bucket,
+                         row_number() OVER (ORDER BY instance_id, membership_id) AS rn,
+                         first_value(instance_id) OVER (ORDER BY instance_id, membership_id) AS first_id
+                  FROM read_parquet('__SRC__')
+                ) ORDER BY rn`,
+        },
+        {
+          name: 'sorted row groups stored out of order',
+          wantOk: true,
+          rowGroup: 2048,
+          sql: `SELECT instance_id, membership_id, mid_bucket FROM (
+                  SELECT instance_id, membership_id, mid_bucket,
+                         (row_number() OVER (ORDER BY instance_id, membership_id) - 1) // 2048 AS g
+                  FROM read_parquet('__SRC__')
+                ) ORDER BY g DESC, instance_id, membership_id`,
+        },
+        {
+          name: 'one inversion inside the tolerance',
+          wantOk: true,
+          rowGroup: 2048,
+          sql: `SELECT CASE WHEN rn = 3 THEN next_id WHEN rn = 4 THEN prev_id ELSE instance_id END AS instance_id,
+                       membership_id, mid_bucket
+                FROM (
+                  SELECT instance_id, membership_id, mid_bucket,
+                         row_number() OVER (ORDER BY instance_id, membership_id) AS rn,
+                         lead(instance_id) OVER (ORDER BY instance_id, membership_id) AS next_id,
+                         lag(instance_id) OVER (ORDER BY instance_id, membership_id) AS prev_id
+                  FROM read_parquet('__SRC__')
+                ) ORDER BY rn`,
+        },
+      ];
+
+      for (const c of cases) {
+        // Fresh staging each time: a rejected band is deleted and rebuilt from the root.
+        await fs.rm(path.join(root, INSTANCE_INDEX_DIR), { recursive: true, force: true });
+        await buildInstanceIndex({ root, threads: 2, scanSlices: 1, coarsePartitions: 1 });
+        const stage = await asOldStaging(root);
+        const file = path.join(stage, `iid_band=${band}`, 'data_0.parquet');
+        await rewriteBand(file, c.sql, c.rowGroup);
+        const verdict = await bandVerdict(file, band);
+        expect(verdict.ok).toBe(c.wantOk);
+        const mtime = (await fs.stat(file)).mtimeMs;
+        await sleep(30);
+        const lines: string[] = [];
+        const result = await buildInstanceIndex({
+          root,
+          threads: 2,
+          adoptBandsBelow: bands[bands.length - 1] + 1,
+          log: (m) => lines.push(m),
+        });
+        if (verdict.ok) {
+          expect(result.rebuiltBands).toBe(0);
+          expect((await fs.stat(path.join(root, INSTANCE_INDEX_DIR, `iid_band=${band}`, 'data_0.parquet'))).mtimeMs).toBe(mtime);
+        } else {
+          expect(lines.some((l) => l.includes(`adopted band ${band} failed validation`))).toBe(true);
+          expect(result.rebuiltBands).toBe(1);
+          expect(await signature(root)).toEqual(ref);
+        }
+      }
+    });
   });
 
   // ---------------------------------------------------------------------------------------------

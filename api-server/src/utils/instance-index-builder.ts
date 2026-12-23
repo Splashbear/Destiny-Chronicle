@@ -537,19 +537,18 @@ export async function buildInstanceIndex(opts: BuildInstanceIndexOptions): Promi
           adoptableRows = 0; // unreadable footer: assume nothing adopted (largest spill)
         }
         await assertTempSpace(Math.max(0, rootRows - adoptableRows));
+        // DuckDB spills the adopted-band order check to temp_directory, whose parent must exist.
+        await fs.mkdir(duckTmp, { recursive: true });
 
-        let validated = 0;
-        for (const d of below) {
-          const verdict = await validateBand(qrows, path.join(stage, d.name), d.band, size);
+        for (const { band, name, verdict } of await validateAdoptedBands(qrows, stage, below, size, log)) {
           if (verdict.ok) {
-            adopted.push(d.band);
+            adopted.push(band);
             adoptedRows += verdict.rows;
           } else {
-            log(`adopted band ${d.band} failed validation (${verdict.reason}); it will be rebuilt`);
-            rebuild.push(d.band);
-            await rmTree(path.join(stage, d.name), { recursive: true, force: true });
+            log(`adopted band ${band} failed validation (${verdict.reason}); it will be rebuilt`);
+            rebuild.push(band);
+            await rmTree(path.join(stage, name), { recursive: true, force: true });
           }
-          if (++validated % 500 === 0) log(`validated ${validated}/${below.length} adopted bands`);
         }
         log(`adopted ${adopted.length} band(s) (${adoptedRows} rows), ${rebuild.length} to rebuild`);
       } else {
@@ -937,4 +936,263 @@ async function validateBand(
   } catch (error) {
     return bad(`unreadable (${error instanceof Error ? error.message.split('\n')[0] : 'error'})`);
   }
+}
+
+type QRows = (sql: string) => Promise<Array<Record<string, unknown>>>;
+
+interface RgMeta {
+  rows: number;
+  iidMin: bigint | null;
+  iidMax: bigint | null;
+  iidNulls: number | null;
+  midNulls: number | null;
+}
+
+interface FileMeta {
+  schema: string[];
+  rgs: Map<number, RgMeta>;
+}
+
+const EXPECTED_SHAPE = 'instance_id:BIGINT,membership_id:BIGINT,mid_bucket:SMALLINT';
+/** Adopted bands whose parquet footers are read together. */
+const ADOPT_BATCH_BANDS = 250;
+/**
+ * Rows whose instance_id order is checked in one query. A 250-band window over real-sized bands
+ * ran out of memory and spilled tens of GiB; 20 million rows stayed in memory with no spill.
+ * The verdict itself is the same one `validateBand` uses.
+ */
+const ADOPT_SCAN_ROWS = 20_000_000;
+
+const parseBig = (v: unknown): bigint | null => {
+  if (v === null || v === undefined) return null;
+  const s = String(v).trim();
+  return /^-?\d+$/.test(s) ? BigInt(s) : null;
+};
+const parseCount = (v: unknown): number | null => {
+  if (v === null || v === undefined) return null;
+  const n = Number(String(v));
+  return Number.isFinite(n) ? n : null;
+};
+const sqlList = (files: string[]) => '[' + files.map(sqlPath).join(', ') + ']';
+const normPath = (p: string) => p.replace(/\\/g, '/').toLowerCase();
+
+/**
+ * Validate adopted bands in batches. Footers reject a band whose columns or types are wrong, and
+ * send a band whose statistics are missing to the full row check. Every other band is then read in
+ * row-bounded groups and judged with the same null, range and inversion limits as `validateBand`.
+ * Row-group edges are not enough for that verdict: a group can start below its last id and still
+ * hide more inversions than the limit, and sorted groups stored out of order add only one inversion
+ * per boundary. A band whose files cannot be opened, or whose order scan fails, gets `validateBand`.
+ * Results are in the order of bands.
+ */
+async function validateAdoptedBands(
+  qrows: QRows,
+  stage: string,
+  bands: Array<{ band: number; name: string }>,
+  size: number,
+  log: (message: string) => void
+): Promise<Array<{ band: number; name: string; verdict: BandVerdict }>> {
+  const out: Array<{ band: number; name: string; verdict: BandVerdict }> = [];
+  let done = 0;
+  let fallbacks = 0;
+  for (let i = 0; i < bands.length; i += ADOPT_BATCH_BANDS) {
+    const batch = bands.slice(i, i + ADOPT_BATCH_BANDS);
+    const verdicts = await validateAdoptedBatch(qrows, stage, batch, size);
+    for (let k = 0; k < batch.length; k++) {
+      if (verdicts[k].fallback) fallbacks++;
+      out.push({ band: batch[k].band, name: batch[k].name, verdict: verdicts[k] });
+      if (++done % 500 === 0) log('validated ' + done + '/' + bands.length + ' adopted bands');
+    }
+  }
+  if (fallbacks) log(fallbacks + ' adopted band(s) needed the full row check');
+  return out;
+}
+
+async function validateAdoptedBatch(
+  qrows: QRows,
+  stage: string,
+  batch: Array<{ band: number; name: string }>,
+  size: number
+): Promise<Array<BandVerdict & { fallback?: boolean }>> {
+  const bad = (reason: string): BandVerdict => ({ ok: false, rows: 0, reason });
+  const full = async (d: { band: number; name: string }): Promise<BandVerdict & { fallback: boolean }> => ({
+    ...(await validateBand(qrows, path.join(stage, d.name), d.band, size)),
+    fallback: true,
+  });
+
+  const filesOf = new Map<number, string[]>();
+  const allFiles: string[] = [];
+  for (const d of batch) {
+    let names: string[] = [];
+    try {
+      names = (await fs.readdir(path.join(stage, d.name))).filter((f) => f.endsWith('.parquet'));
+    } catch {
+      names = [];
+    }
+    const files = names.sort().map((f) => path.join(stage, d.name, f).replace(/\\/g, '/'));
+    filesOf.set(d.band, files);
+    allFiles.push(...files);
+  }
+
+  const meta = new Map<string, FileMeta>();
+  let readable = allFiles;
+  if (allFiles.length) {
+    // A file that cannot be opened fails a batch query; check files one by one to isolate it.
+    try {
+      await qrows('SELECT count(*) AS c FROM parquet_file_metadata(' + sqlList(allFiles) + ')');
+    } catch {
+      readable = [];
+      for (const f of allFiles) {
+        try {
+          await qrows('SELECT count(*) AS c FROM parquet_file_metadata(' + sqlList([f]) + ')');
+          readable.push(f);
+        } catch {
+          /* unreadable: its band falls back to the full check, which reports it */
+        }
+      }
+    }
+  }
+  const unreadable = new Set(allFiles.filter((f) => !readable.includes(f)).map(normPath));
+  try {
+    for (const f of readable) meta.set(normPath(f), { schema: [], rgs: new Map() });
+    if (readable.length) {
+      for (const r of await qrows(
+        'SELECT file_name, name, duckdb_type FROM parquet_schema(' + sqlList(readable) + ') WHERE num_children IS NULL'
+      )) {
+        meta.get(normPath(String(r.file_name)))?.schema.push(String(r.name) + ':' + String(r.duckdb_type));
+      }
+      for (const r of await qrows(
+        'SELECT file_name, row_group_id, row_group_num_rows, path_in_schema, stats_min_value, stats_max_value, stats_null_count ' +
+          'FROM parquet_metadata(' + sqlList(readable) + ") WHERE path_in_schema IN ('instance_id', 'membership_id')"
+      )) {
+        const m = meta.get(normPath(String(r.file_name)));
+        if (!m) continue;
+        const g = Number(r.row_group_id);
+        let rg = m.rgs.get(g);
+        if (!rg) {
+          rg = { rows: Number(r.row_group_num_rows), iidMin: null, iidMax: null, iidNulls: null, midNulls: null };
+          m.rgs.set(g, rg);
+        }
+        if (r.path_in_schema === 'instance_id') {
+          rg.rows = Number(r.row_group_num_rows);
+          rg.iidMin = parseBig(r.stats_min_value);
+          rg.iidMax = parseBig(r.stats_max_value);
+          rg.iidNulls = parseCount(r.stats_null_count);
+        } else {
+          rg.midNulls = parseCount(r.stats_null_count);
+        }
+      }
+    }
+  } catch {
+    const res: Array<BandVerdict & { fallback?: boolean }> = [];
+    for (const d of batch) res.push(filesOf.get(d.band)?.length ? await full(d) : bad('no parquet files'));
+    return res;
+  }
+
+  const res: Array<BandVerdict & { fallback?: boolean }> = new Array(batch.length);
+  const pending: Array<{ index: number; band: number; files: string[]; rows: number }> = [];
+  for (let index = 0; index < batch.length; index++) {
+    const d = batch[index];
+    const files = filesOf.get(d.band) ?? [];
+    if (!files.length) {
+      res[index] = bad('no parquet files');
+      continue;
+    }
+    if (files.some((f) => unreadable.has(normPath(f)))) {
+      res[index] = await full(d);
+      continue;
+    }
+    let verdict: BandVerdict | 'fallback' | null = null;
+    let rows = 0;
+    for (const f of files) {
+      const m = meta.get(normPath(f));
+      if (!m) {
+        verdict = 'fallback';
+        break;
+      }
+      if (m.schema.join(',') !== EXPECTED_SHAPE) {
+        verdict = bad('unexpected columns ' + m.schema.join(','));
+        break;
+      }
+      const ids = [...m.rgs.keys()].sort((a, b) => a - b);
+      if (!ids.length) {
+        verdict = 'fallback';
+        break;
+      }
+      let missing = false;
+      for (const g of ids) {
+        const rg = m.rgs.get(g)!;
+        rows += rg.rows;
+        if (rg.rows === 0) continue;
+        if (rg.iidMin === null || rg.iidMax === null || rg.iidNulls === null || rg.midNulls === null) missing = true;
+      }
+      if (missing) {
+        verdict = 'fallback';
+        break;
+      }
+    }
+    if (verdict === 'fallback') res[index] = await full(d);
+    else if (verdict) res[index] = verdict;
+    else pending.push({ index, band: d.band, files, rows });
+  }
+
+  // Same row checks as validateBand, packed so one query stays within ADOPT_SCAN_ROWS.
+  for (let i = 0; i < pending.length; ) {
+    const pack: typeof pending = [];
+    let packRows = 0;
+    while (i < pending.length && (pack.length === 0 || packRows + pending[i].rows <= ADOPT_SCAN_ROWS)) {
+      pack.push(pending[i]);
+      packRows += pending[i].rows;
+      i++;
+    }
+    const files = pack.flatMap((p) => p.files);
+    let scanned: Array<Record<string, unknown>> | null = null;
+    try {
+      scanned = await qrows(
+        `SELECT CAST(band AS VARCHAR) AS band,
+                CAST(count(*) AS VARCHAR) AS n,
+                CAST(min(instance_id) AS VARCHAR) AS mn,
+                CAST(max(instance_id) AS VARCHAR) AS mx,
+                CAST(count(*) FILTER (WHERE instance_id IS NULL OR membership_id IS NULL) AS VARCHAR) AS nulls,
+                CAST(count(*) FILTER (WHERE pi > instance_id) AS VARCHAR) AS unsorted
+         FROM (
+           SELECT CAST(regexp_extract(replace(filename, chr(92), '/'), 'iid_band=([0-9]+)', 1) AS INTEGER) AS band,
+                  instance_id, membership_id,
+                  lag(instance_id) OVER (PARTITION BY filename ORDER BY file_row_number) AS pi
+           FROM read_parquet(${sqlList(files)}, hive_partitioning = false, file_row_number = true, filename = true)
+         ) GROUP BY band`
+      );
+    } catch {
+      scanned = null;
+    }
+    const byBand = new Map<number, Record<string, unknown>>();
+    for (const row of scanned ?? []) byBand.set(Number(row.band), row);
+    for (const p of pack) {
+      const row = byBand.get(p.band);
+      if (!row) {
+        res[p.index] = await full(batch[p.index]);
+        continue;
+      }
+      const n = toNum(row.n);
+      if (n === 0) {
+        res[p.index] = bad('no rows');
+        continue;
+      }
+      if (toNum(row.nulls) > 0) {
+        res[p.index] = bad('null ids');
+        continue;
+      }
+      if (BigInt(String(row.mn)) < BigInt(p.band) * BigInt(size) || BigInt(String(row.mx)) >= BigInt(p.band + 1) * BigInt(size)) {
+        res[p.index] = bad('ids outside the band');
+        continue;
+      }
+      const inversions = toNum(row.unsorted);
+      if (inversions > Math.max(MIN_ALLOWED_INVERSIONS, Math.ceil(n * MAX_INVERSION_FRACTION))) {
+        res[p.index] = bad(`not sorted (${inversions} out-of-order neighbours in ${n} rows)`);
+        continue;
+      }
+      res[p.index] = { ok: true, rows: n, reason: '' };
+    }
+  }
+  return res;
 }
