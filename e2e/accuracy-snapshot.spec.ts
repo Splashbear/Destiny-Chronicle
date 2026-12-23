@@ -72,7 +72,7 @@ function printInstanceIdDiffs(
 ): void {
   for (const expected of expectedAccounts) {
     const actual = actualAccounts.find((a) => a.key === expected.key);
-    if (!actual || actual.totalActivities === expected.totalActivities) continue;
+    if (!actual || (actual.totalActivities === expected.totalActivities && actual.instanceIdHash === expected.instanceIdHash)) continue;
     const diff = diffAccuracyInstanceIds(readBaselineInstanceIds(expected.key), actualIds[expected.key] || []);
     console.error(
       `[accuracy] ${expected.key} instanceIds added (${diff.added.length}): ${diff.added.join(', ') || '(none)'}`

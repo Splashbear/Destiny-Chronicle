@@ -321,8 +321,10 @@ export class TimeStoryService {
         const rowGame = row.game || scope.game;
         if (
           rowGame === 'D2' &&
-          row.activityHash != null &&
-          isD2SocialSpace(row.mode, this.manifest?.getActivityDefinitionRaw?.(row.activityHash))
+          isD2SocialSpace(
+            row.mode,
+            row.activityHash != null ? this.manifest?.getActivityDefinitionRaw?.(row.activityHash) : null
+          )
         ) {
           continue;
         }
