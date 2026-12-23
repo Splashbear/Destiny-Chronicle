@@ -6,6 +6,8 @@ import { SafeHtml } from '@angular/platform-browser';
 export interface DateTypeGroup {
   name: string;
   type: string;
+  /** Once two manifest types conflict on this map name, later rows keep type `other`. */
+  typeMixed?: boolean;
   icon: SafeHtml | null;
   activities: ActivityWithMembership[];
   image?: SafeHtml | string | null;
@@ -87,6 +89,7 @@ export function groupActivitiesForDate(
       yearGroup.typeGroups.set(groupKey, {
         name: baseActivityName,
         type: activityType,
+        typeMixed: false,
         isD1,
         image: resolvers.getActivityImage(activity, isD1),
         icon: null,
@@ -96,7 +99,10 @@ export function groupActivitiesForDate(
     }
     const typeGroup = yearGroup.typeGroups.get(groupKey)!;
     // A later row may carry the manifest type when the first row resolved to other.
-    if ((!typeGroup.type || typeGroup.type === 'other') && activityType && activityType !== 'other') {
+    // A conflict sticks: `'other'` must not be overwritten by a third row.
+    if (typeGroup.typeMixed) {
+      typeGroup.type = 'other';
+    } else if ((!typeGroup.type || typeGroup.type === 'other') && activityType && activityType !== 'other') {
       typeGroup.type = activityType;
     } else if (
       typeGroup.type &&
@@ -107,6 +113,7 @@ export function groupActivitiesForDate(
     ) {
       // Same map name, different manifest types — do not pick one label.
       typeGroup.type = 'other';
+      typeGroup.typeMixed = true;
     }
     const instanceId = gameInstanceKey(activity);
     // Deduplicate by game + PGCR instance across platforms/accounts (D1/D2 ids overlap)

@@ -114,7 +114,7 @@ describe('buildDossierHeaderStats', () => {
     expect(stats.socialLabel).toBe('0h 00m');
   });
 
-  it('(e) history sync shows em dashes for Active / Orbit / Activities', () => {
+  it('(e) history sync dashes Activities while seals and class times stay visible', () => {
     const stats = buildDossierHeaderStats({
       platformStats: cards,
       selectedAccountKeys: [],
@@ -127,8 +127,25 @@ describe('buildDossierHeaderStats', () => {
       formatSeconds,
     });
     expect(stats.activityCountLabel).toBe('—');
+    expect(stats.activeLabel).toBe(formatSeconds(999));
     expect(stats.sealCountLabel).not.toBe('—');
     expect(stats.classTimes[0].label).not.toBe('—');
+  });
+
+  it('(e1) account stats pending dashes Active and Orbit even when activeSettled is omitted', () => {
+    const stats = buildDossierHeaderStats({
+      platformStats: cards,
+      selectedAccountKeys: [],
+      activeSeconds: 999,
+      activeDurationIncomplete: false,
+      historySyncInProgress: false,
+      accountStatsPending: true,
+      classSeconds: { Hunter: 10, Titan: 10, Warlock: 10 },
+      haveCharacters: true,
+      formatSeconds,
+    });
+    expect(stats.activeLabel).toBe('—');
+    expect(stats.socialLabel).toBe('—');
   });
 
   it('(e2) account stats pending never flashes Activities: 0 or seal totals', () => {

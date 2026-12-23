@@ -92,8 +92,8 @@ export class FirstsTabComponent {
     const firstD1 = games.includes('D1') ? this.ps.getAggregateFirstEver?.('D1') : undefined;
     const firstD2 = games.includes('D2') ? this.ps.getAggregateFirstEver?.('D2') : undefined;
     const stats = this.ps.accountStats;
-    const plats: Array<{ timeInActivitiesAtLeast?: boolean }> = this.ps.perPlatformStats || [];
-    const atLeast = Boolean(stats?.totalActivityTimeAtLeast || plats.some(p => p?.timeInActivitiesAtLeast));
+    // At-least follows the same scoped career Active sum as the dossier header.
+    const atLeast = Boolean(this.ps.careerActiveAtLeast);
     const firsts: ActivityFirstCompletion[] = this.ps.guardianFirsts || [];
     const eras = this.ps.tyraInsightEras || null;
     const dayRollup = this.ps.tyraInsightDayRollup || null;
@@ -103,8 +103,9 @@ export class FirstsTabComponent {
     const timeLoaded = stats?.totalActivityTimeLoaded === true;
     const totalActivityCount =
       typeof stats?.totalActivityCount === 'number' ? stats.totalActivityCount : null;
-    const timeInActivitiesSeconds =
-      timeLoaded && typeof stats?.totalActivityTime === 'number' ? stats.totalActivityTime : null;
+    // Same scoped career Active as the dossier header and Activity Breakdown.
+    const scopedSeconds = this.ps.careerActiveSecondsOrNull;
+    const timeInActivitiesSeconds = typeof scopedSeconds === 'number' ? scopedSeconds : null;
 
     const key = [
       title,

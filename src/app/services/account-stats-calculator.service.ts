@@ -98,15 +98,29 @@ export class AccountStatsCalculatorService {
   constructor(private activityDb: ActivityDbService) {}
 
   async calculateAccountStats(host: AccountStatsCalculatorHost): Promise<void> {
-    const token = host.beginStatsToken();
-    host.setLoadingAccountStats(true);
-    host.syncActivityStore();
+    await this.publishAccountStats(host);
     host.setLoadingGuardianFirsts(true);
-
     try {
       await this.refreshGuardianFirsts(host);
       host.detectChanges();
+    } catch (error) {
+      console.error('[GuardianFirsts][ERROR] Error in calculateAccountStats:', error);
+    } finally {
+      host.setLoadingGuardianFirsts(false);
+      console.log('[🎯 CALLING] checkAndShowAnniversaryBanner from calculateAccountStats');
+      host.checkAndShowAnniversaryBanner();
+      host.detectChanges();
+    }
+  }
 
+  /** IndexedDB account totals only. Does not wait on Guardian Firsts PGCR checks. */
+  async publishAccountStats(host: AccountStatsCalculatorHost): Promise<void> {
+    const token = host.beginStatsToken();
+    host.setLoadingAccountStats(true);
+    host.syncActivityStore();
+
+    try {
+      // Browse-ready waits on these totals; firsts verification can take minutes on a cold cache.
       const bungieTotalTime = sumPlaytimeSecondsFromCharacters(
         host.getSelectedPlayers(),
         host.getCharactersByKey(),
@@ -242,16 +256,18 @@ export class AccountStatsCalculatorService {
         totalSeals,
         perType: { ...perType },
       });
+      if (token === host.getCurrentStatsToken()) {
+        host.setLoadingAccountStats(false);
+        host.syncActivityStore();
+      }
+      host.detectChanges();
     } catch (error) {
-      console.error('[GuardianFirsts][ERROR] Error in calculateAccountStats:', error);
+      console.error('[AccountSummary][ERROR] Error in publishAccountStats:', error);
     } finally {
       if (token === host.getCurrentStatsToken()) {
         host.setLoadingAccountStats(false);
         host.syncActivityStore();
       }
-      host.setLoadingGuardianFirsts(false);
-      console.log('[🎯 CALLING] checkAndShowAnniversaryBanner from calculateAccountStats');
-      host.checkAndShowAnniversaryBanner();
       host.detectChanges();
     }
   }

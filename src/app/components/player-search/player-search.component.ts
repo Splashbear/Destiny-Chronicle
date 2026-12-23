@@ -57,7 +57,7 @@ import { AssetUrlService } from '../../services/asset-url.service';
 import { ActivityDbService } from '../../services/activity-db.service';
 import { FirstActivityService } from '../../services/first-activity.service';
 import { debounceTime, from } from 'rxjs';
-import { distinctUntilChanged, exhaustMap } from 'rxjs/operators';
+import { concatMap, distinctUntilChanged } from 'rxjs/operators';
 import { TimezoneService } from '../../services/timezone.service';
 import { ActivityIconService } from '../../services/activity-icon.service';
 import { DatePickerComponent } from '../date-picker/date-picker.component';
@@ -250,11 +250,14 @@ export class PlayerSearchComponent extends PlayerSearchUiMixin implements OnInit
     this.statsDebounce$
       .pipe(
         debounceTime(1000),
-        exhaustMap(() =>
+        concatMap(() =>
           from(
             (async () => {
-              await this.calculateAccountStats();
+              // Totals must publish without waiting on Firsts PGCR checks, and a
+              // sync-complete refresh must not be dropped while an earlier pass runs.
+              await this.publishAccountStats();
               if (this.selectedPlayers.length > 0) {
+                void this.calculateAccountStats();
                 await this.loadActivityBreakdown({
                   preserveView: (this.activityBreakdownGroups?.length || 0) > 0,
                 });

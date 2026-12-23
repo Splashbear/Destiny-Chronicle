@@ -59,5 +59,26 @@ describe('date-activity-grouping', () => {
     expect(d1.yearGroups[0].typeGroups[0].activities.length).toBe(1);
     expect(progressTicks.length).toBeGreaterThan(0);
   });
+
+  it('keeps a conflicted map name as other after a third typed row', () => {
+    const types = ['raid', 'crucible', 'strike'];
+    let i = 0;
+    const groups = groupActivitiesForDate(
+      [
+        act('D2', '2024-06-01T12:00:00Z', '20'),
+        act('D2', '2024-06-01T13:00:00Z', '21'),
+        act('D2', '2024-06-01T14:00:00Z', '22'),
+      ],
+      {
+        getActivityName: () => 'Shared Map',
+        getMappedActivityName: () => null,
+        getActivityType: () => types[i++] || 'other',
+        getBaseActivityName: baseActivityNameFromVersioned,
+        getActivityImage: () => null,
+      }
+    );
+    expect(groups[0].yearGroups[0].typeGroups[0].type).toBe('other');
+    expect(groups[0].yearGroups[0].typeGroups[0].activities.length).toBe(3);
+  });
 });
 

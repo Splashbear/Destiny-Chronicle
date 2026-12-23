@@ -628,7 +628,7 @@
               [hasSelectedPlayers]="selectedPlayers.length > 0"
               [syncInProgress]="timeStorySyncInProgress"
               [careerActiveSeconds]="careerActiveSecondsOrNull"
-              [careerActiveAtLeast]="!!accountStats?.totalActivityTimeAtLeast"
+              [careerActiveAtLeast]="careerActiveAtLeast"
               (openGroup)="openTimeStoryGroup($event)"
               (yearView)="onUnifiedYearView($event)"></app-time-story-tab>
             <app-breakdown-tab></app-breakdown-tab>

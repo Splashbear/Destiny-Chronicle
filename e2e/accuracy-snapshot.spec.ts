@@ -364,7 +364,7 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
     if (diffs.length) {
       console.error('[accuracy] diffs:\n' + diffs.map((d) => `  ${d.path}: ${JSON.stringify(d.expected)} → ${JSON.stringify(d.actual)}`).join('\n'));
     }
-    const careerSeconds = await page.evaluate(async () => {
+    const careerSeconds = await page.evaluate(async (targetSeconds: number) => {
       const w = window as unknown as {
         __dcRegression?: DcProbe & {
           host?: () => { onTabChange?: (tab: string) => Promise<void> | void };
@@ -382,8 +382,12 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
       const breakdownDeadline = Date.now() + 30_000;
       let breakdown: number | null = null;
       while (Date.now() < breakdownDeadline) {
+        // First Breakdown load selects a year, which drops the career attribute.
+        const tabEl = document.querySelector('app-time-story-tab');
+        const tab = tabEl && (window as unknown as { ng?: { getComponent?: (el: Element) => { resetYearFilter?: () => void } } }).ng?.getComponent?.(tabEl);
+        tab?.resetYearFilter?.();
         breakdown = read('.time-story__total[data-career-active-seconds]');
-        if (breakdown === 30485194) break;
+        if (breakdown === targetSeconds) break;
         await new Promise((r) => setTimeout(r, 250));
       }
       await host?.onTabChange?.('firsts');
@@ -391,18 +395,18 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
       let anniversary: number | null = null;
       while (Date.now() < anniversaryDeadline) {
         anniversary = read('app-guardian-anniversary-card [data-career-active-seconds]');
-        if (anniversary === 30485194) break;
+        if (anniversary === targetSeconds) break;
         await new Promise((r) => setTimeout(r, 250));
       }
       return { header, breakdown, anniversary };
-    });
+    }, expected.aggregate.timeInActivitiesSeconds);
     expect(diffs).toEqual([]);
 
-    expect(snap.aggregate.totalActivities).toBe(28835);
-    expect(snap.aggregate.timeInActivitiesSeconds).toBe(30485194);
-    expect(careerSeconds.header).toBe(30485194);
-    expect(careerSeconds.breakdown).toBe(30485194);
-    expect(careerSeconds.anniversary).toBe(30485194);
+    expect(snap.aggregate.totalActivities).toBe(expected.aggregate.totalActivities);
+    expect(snap.aggregate.timeInActivitiesSeconds).toBe(expected.aggregate.timeInActivitiesSeconds);
+    expect(careerSeconds.header).toBe(expected.aggregate.timeInActivitiesSeconds);
+    expect(careerSeconds.breakdown).toBe(expected.aggregate.timeInActivitiesSeconds);
+    expect(careerSeconds.anniversary).toBe(expected.aggregate.timeInActivitiesSeconds);
   });
 });
 

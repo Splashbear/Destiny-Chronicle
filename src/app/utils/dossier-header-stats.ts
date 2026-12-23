@@ -89,7 +89,8 @@ export function buildDossierHeaderStats(input: DossierHeaderStatsInput): Dossier
   let socialTitleExtra = '';
 
   // Active settles from IndexedDB activity-time sums. It does not wait on history-tab sync.
-  if (activeSettled && (activeSeconds > 0 || incomplete)) {
+  // Profile rollup still pending must not flash a previous Active/Orbit value.
+  if (!input.accountStatsPending && activeSettled && (activeSeconds > 0 || incomplete)) {
     const formatted = input.formatSeconds(activeSeconds);
     activeLabel = incomplete ? `≥ ${formatted}` : formatted;
     if (incomplete) {
