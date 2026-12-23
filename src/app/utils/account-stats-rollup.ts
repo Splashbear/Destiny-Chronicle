@@ -73,23 +73,81 @@ export function sumPlaytimeSecondsFromCharacters(
   return totalTime;
 }
 
-export function countSealsForPlatform(
+export interface SealAccountIdentity {
+  game?: string;
+  membershipType?: number;
+  membershipId?: string;
+}
+
+/** D1 has no seals. D2 holders match only game + membershipType + membershipId. */
+export function holderMatchesAccount(holder: any, account: SealAccountIdentity): boolean {
+  if (!holder || account.game !== 'D2') return false;
+  if (holder.game && holder.game !== 'D2') return false;
+  const holderId = String(holder.membershipId || '').trim();
+  const accountId = String(account.membershipId || '').trim();
+  if (!holderId || !accountId || holderId !== accountId) return false;
+  const holderType = Number(holder.membershipType);
+  const accountType = Number(account.membershipType);
+  if (!Number.isFinite(holderType) || !Number.isFinite(accountType) || holderType !== accountType) {
+    return false;
+  }
+  return true;
+}
+
+export function countSealsForAccount(
   aggregatedTitles: any[] | null | undefined,
-  displayName: string,
-  platform: string
+  account: SealAccountIdentity
+): number {
+  if (account.game !== 'D2') return 0;
+  if (!aggregatedTitles || aggregatedTitles.length === 0) return 0;
+  let seals = 0;
+  for (const t of aggregatedTitles) {
+    if (t.locked) continue;
+    if (Array.isArray(t.holders) && t.holders.some((h: any) => holderMatchesAccount(h, account))) {
+      seals++;
+    }
+  }
+  return seals;
+}
+
+/** Unique completed seals held by any of the given D2 accounts. Not a sum of card counts. */
+export function countUniqueSealsForAccounts(
+  aggregatedTitles: any[] | null | undefined,
+  accounts: SealAccountIdentity[]
 ): number {
   if (!aggregatedTitles || aggregatedTitles.length === 0) return 0;
+  const d2 = (accounts || []).filter((a) => a.game === 'D2');
+  if (!d2.length) return 0;
   let seals = 0;
   for (const t of aggregatedTitles) {
     if (t.locked) continue;
     if (
       Array.isArray(t.holders) &&
-      t.holders.some((h: any) => h.displayName === displayName && h.platform === platform)
+      t.holders.some((h: any) => d2.some((account) => holderMatchesAccount(h, account)))
     ) {
       seals++;
     }
   }
   return seals;
+}
+
+/**
+ * Bungie character power for the account card.
+ * D2 light 10 is the unequipped start value. A max-level character reporting 10
+ * is not a current power level — return undefined so the card shows an em dash.
+ */
+export function currentCharacterPower(
+  character: { light?: number; lightLevel?: number; baseCharacterLevel?: number; level?: number } | null | undefined,
+  game: 'D1' | 'D2'
+): number | undefined {
+  if (!character) return undefined;
+  const light = Number(character.light ?? character.lightLevel);
+  if (!Number.isFinite(light) || light <= 0) return undefined;
+  if (game === 'D2') {
+    const base = Number(character.baseCharacterLevel ?? character.level);
+    if (light <= 10 && (!Number.isFinite(base) || base >= 50)) return undefined;
+  }
+  return light;
 }
 
 function pickMostRecentlyPlayedCharacter(chars: any[]): any | undefined {
@@ -137,11 +195,11 @@ export function rollupPlatformStats(input: PlatformRollupInput): PlatformStats[]
       time = minutes * 60;
     }
 
-    const sealsForPlatform = countSealsForPlatform(
-      input.aggregatedTitles,
-      pl.displayName,
-      pl.platform
-    );
+    const sealsForPlatform = countSealsForAccount(input.aggregatedTitles, {
+      game: pl.game,
+      membershipType: pl.membershipType,
+      membershipId: pl.membershipId,
+    });
     const acts = input.activityCountByKey.get(key) ?? 0;
 
     if (!platformStatsMap[key]) {
@@ -176,7 +234,7 @@ export function rollupPlatformStats(input: PlatformRollupInput): PlatformStats[]
         if (top.classType !== undefined) {
           s.className = input.getClassName(top.classType);
         }
-        s.lightLevel = top.light || top.lightLevel || undefined;
+        s.lightLevel = currentCharacterPower(top, pl.game as 'D1' | 'D2');
       }
     }
   }

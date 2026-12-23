@@ -613,7 +613,8 @@ body {
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 0 10px 8px;
+    padding: 0 16px 8px 10px;
+    scroll-padding-inline: 12px;
     overflow-x: auto;
     overflow-y: hidden;
     -webkit-overflow-scrolling: touch;
@@ -628,6 +629,9 @@ body {
 
   .dc-mobile-acct-chip {
     flex: 0 0 auto;
+    max-width: none;
+    overflow: visible;
+    text-overflow: clip;
     min-height: 44px;
     padding: 0 14px;
     border-radius: 999px;

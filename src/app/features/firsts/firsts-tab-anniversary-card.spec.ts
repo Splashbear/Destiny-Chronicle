@@ -31,6 +31,8 @@ describe('FirstsTabComponent.anniversaryCard', () => {
       },
       perPlatformStats: [],
       guardianFirsts: [],
+      careerActiveSecondsOrNull: null,
+      careerActiveAtLeast: false,
     };
     const comp = makeComponent(host);
 
@@ -46,6 +48,8 @@ describe('FirstsTabComponent.anniversaryCard', () => {
       totalActivityTimeLoaded: true,
       totalActivityTimeAtLeast: true,
     };
+    host['careerActiveSecondsOrNull'] = 30485194;
+    host['careerActiveAtLeast'] = true;
     const loadedCard = comp.anniversaryCard()!;
     expect(loadedCard.totalActivities).toBe(28835);
     expect(loadedCard.timeInActivitiesSeconds).toBe(30485194);

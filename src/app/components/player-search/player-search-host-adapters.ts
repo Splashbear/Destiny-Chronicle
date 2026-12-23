@@ -453,6 +453,7 @@ export function build_asAccountStatsCalculatorHost(c: any) {
     },
     setAccountStats: (stats) => {
       c.accountStats = stats as any;
+      c.syncCareerActiveFromAccountStats?.();
     },
     syncActivityStore: () => c.syncActivityStore(),
     detectChanges: () => c.cdr.detectChanges(),
@@ -708,6 +709,7 @@ export function build_asPlayerSelectionClearHost(c: any) {
     },
     setAccountStats: (stats: any) => {
       c.accountStats = stats as any;
+      c.syncCareerActiveFromAccountStats?.();
     },
     clearPerPlatformStats: () => {
       c.perPlatformStats = [];

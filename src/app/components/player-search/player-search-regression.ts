@@ -124,7 +124,11 @@ export async function ensureTitlesForRegression(c: any): Promise<void> {
 
 export function isRegressionSnapshotReady(c: any): boolean {
   if (!c.selectedPlayers.length) return false;
+  if (c.timeStorySyncInProgress) return false;
   if (c.accountStatsPending) return false;
+  // Sync can finish ~1s before the debounced IndexedDB publish. A partial
+  // mid-sync count is not browse-ready.
+  if (c.accountStats?.totalActivityTimeLoaded !== true) return false;
   if ((c.accountStats?.totalActivityCount || 0) <= 0) return false;
   return true;
 }
@@ -213,8 +217,11 @@ export async function awaitTimeInActivitiesLoaded(
   let lastFlags: Record<string, boolean> = {};
   while (Date.now() - start < timeoutMs) {
     try {
-      // Direct IDB recompute (not statsDebounce$ — that path is debounced + exhaustMap).
-      if (typeof c.calculateAccountStats === 'function') {
+      // Direct IDB recompute. publishAccountStats writes time-in-activities
+      // without waiting on Guardian Firsts PGCR checks.
+      if (typeof c.publishAccountStats === 'function') {
+        await c.publishAccountStats();
+      } else if (typeof c.calculateAccountStats === 'function') {
         await c.calculateAccountStats();
       }
     } catch {
@@ -351,6 +358,42 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
     () => (c.filteredActivitiesForDate?.length || 0) > 0 || (c.accountStats?.totalActivityCount || 0) > 0,
     'activities'
   );
+  // Browse-ready no longer waits on Guardian Firsts PGCR checks. Per-account
+  // firsts arrive later, one membership at a time. Snapshot firstsCount is
+  // raid/dungeon only — wait until every fixture account has those rows.
+  const fixtureFirstsSignature = () =>
+    ACCURACY_FIXTURE_ACCOUNTS.map((acct) => {
+      const player = (c.selectedPlayers || []).find(
+        (p: any) =>
+          (p.game === 'D1' ? 'D1' : 'D2') === acct.game &&
+          String(p.membershipId) === acct.membershipId &&
+          Number(p.membershipType) === acct.membershipType
+      );
+      const key = player && typeof c.getPlayerKey === 'function' ? c.getPlayerKey(player) : '';
+      const list = (key && c.guardianFirstsMap?.[key]) || [];
+      const rd = list.filter((f: any) => f?.type === 'raid' || f?.type === 'dungeon').length;
+      return `${acct.key}:${rd}`;
+    }).join('|');
+  const fixtureFirstsReady = () =>
+    fixtureFirstsSignature()
+      .split('|')
+      .every((part) => {
+        const n = Number(part.slice(part.lastIndexOf(':') + 1));
+        return Number.isFinite(n) && n > 0;
+      });
+  const firstsDeadline = Date.now() + 720_000;
+  let lastFirstsSig = '';
+  let firstsStableSince = 0;
+  while (Date.now() < firstsDeadline) {
+    const sig = fixtureFirstsSignature();
+    if (sig !== lastFirstsSig) {
+      lastFirstsSig = sig;
+      firstsStableSince = Date.now();
+    }
+    // Counts must hold still: a later account can still be writing its list.
+    if (fixtureFirstsReady() && Date.now() - firstsStableSince >= 2000) break;
+    await sleep(500);
+  }
   await visit(
     'firsts',
     'firsts',

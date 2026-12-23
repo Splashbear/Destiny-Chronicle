@@ -89,6 +89,9 @@ export class TimeStoryTabComponent implements OnChanges {
   @Input() hasSelectedPlayers = false;
   /** When true, history is still writing; wait and compute once after it finishes. */
   @Input() syncInProgress = false;
+  /** Settled career Active seconds from IndexedDB sums. Null until every account is loaded. */
+  @Input() careerActiveSeconds: number | null = null;
+  @Input() careerActiveAtLeast = false;
   @Output() openGroup = new EventEmitter<{ group: string; year: number }>();
   @Output() yearView = new EventEmitter<UnifiedYearViewEvent>();
 
@@ -270,6 +273,31 @@ export class TimeStoryTabComponent implements OnChanges {
     }
     const year = Number(value);
     if (Number.isFinite(year)) this.selectYear(year);
+  }
+
+  /** Year slice seconds for the default Breakdown view. Null on All years. */
+  get headlineSeconds(): number | null {
+    if (this.yearFilter !== 'all') return this.groupTable.seconds;
+    return this.careerActiveSeconds;
+  }
+
+  /** Games that belong with the headline: selected year, or the all-years chart count. */
+  get headlineGames(): number {
+    if (this.yearFilter !== 'all') return this.groupTable.games;
+    return this.result?.totalGames || 0;
+  }
+
+  /**
+   * All-years Breakdown headline is the career Active total.
+   * A selected year shows that year's chart total, not the career sum.
+   */
+  get careerHeadline(): string {
+    if (this.yearFilter !== 'all') {
+      const bar = this.result?.years.find(item => item.year === this.yearFilter);
+      return this.formatTime(this.groupTable.seconds, { atLeast: !!(bar?.atLeast || this.groupTable.atLeast) });
+    }
+    if (this.careerActiveSeconds == null) return '—';
+    return this.formatTime(this.careerActiveSeconds, { atLeast: this.careerActiveAtLeast });
   }
 
   get groupTable() {

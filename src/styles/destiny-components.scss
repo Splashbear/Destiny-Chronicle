@@ -605,6 +605,20 @@
     position: relative;
     z-index: 2;
     isolation: isolate;
+    gap: 0.75rem 1rem;
+  }
+
+  .activity-year-heading__main {
+    display: inline-flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.75rem;
+    min-width: 0;
+  }
+
+  .activity-year-heading__count,
+  .activity-year-heading__sum {
+    margin-left: 0.25rem;
   }
 
   .activity-year-label {

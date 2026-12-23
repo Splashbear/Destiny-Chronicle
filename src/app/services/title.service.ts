@@ -50,7 +50,10 @@ export function isSealRecordUnobtainable(
 export interface TitleHolder {
   displayName: string;
   platform: string;
-  /** When set, dedupe holders by membership id (same display name on two accounts). */
+  /** Seals are Destiny 2 only. */
+  game?: 'D1' | 'D2';
+  membershipType?: number;
+  /** Dedupe holders by game + membershipType + membershipId. */
   membershipId?: string;
 }
 
@@ -137,8 +140,12 @@ export function dedupeTitlesByNormalizedName(titles: TitleItem[]): TitleItem[] {
 function sameHolder(a: TitleHolder, b: TitleHolder): boolean {
   const idA = String(a.membershipId || '').trim();
   const idB = String(b.membershipId || '').trim();
-  if (idA && idB) return idA === idB;
-  return a.displayName === b.displayName && a.platform === b.platform;
+  const typeA = Number(a.membershipType);
+  const typeB = Number(b.membershipType);
+  if (idA && idB && Number.isFinite(typeA) && Number.isFinite(typeB)) {
+    return (a.game || 'D2') === (b.game || 'D2') && typeA === typeB && idA === idB;
+  }
+  return a.displayName === b.displayName && a.platform === b.platform && (a.game || '') === (b.game || '');
 }
 
 function mergeHolders(
@@ -373,6 +380,8 @@ export class TitleService {
               {
                 displayName: mainPlayer.displayName,
                 platform: mainPlayer.platform,
+                game: 'D2',
+                membershipType: mainPlayer.membershipType,
                 membershipId: mainPlayer.membershipId,
               },
             ]
@@ -396,6 +405,8 @@ export class TitleService {
                   {
                     displayName: p.displayName,
                     platform: p.platform,
+                    game: 'D2',
+                    membershipType: p.membershipType,
                     membershipId: p.membershipId,
                   },
                 ]
@@ -407,6 +418,8 @@ export class TitleService {
             addHolder(existing, {
               displayName: p.displayName,
               platform: p.platform,
+              game: 'D2',
+              membershipType: p.membershipType,
               membershipId: p.membershipId,
             });
           }

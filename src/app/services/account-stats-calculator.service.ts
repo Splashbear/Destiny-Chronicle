@@ -98,15 +98,38 @@ export class AccountStatsCalculatorService {
   constructor(private activityDb: ActivityDbService) {}
 
   async calculateAccountStats(host: AccountStatsCalculatorHost): Promise<void> {
-    const token = host.beginStatsToken();
-    host.setLoadingAccountStats(true);
-    host.syncActivityStore();
+    await this.publishAccountStats(host);
     host.setLoadingGuardianFirsts(true);
-
     try {
       await this.refreshGuardianFirsts(host);
       host.detectChanges();
+    } catch (error) {
+      console.error('[GuardianFirsts][ERROR] Error in calculateAccountStats:', error);
+    } finally {
+      host.setLoadingGuardianFirsts(false);
+      console.log('[🎯 CALLING] checkAndShowAnniversaryBanner from calculateAccountStats');
+      host.checkAndShowAnniversaryBanner();
+      host.detectChanges();
+    }
+  }
 
+  /** Serializes publishes so an older pass cannot finish after a newer one and overwrite it. */
+  private publishTail: Promise<void> = Promise.resolve();
+
+  /** IndexedDB account totals only. Does not wait on Guardian Firsts PGCR checks. */
+  async publishAccountStats(host: AccountStatsCalculatorHost): Promise<void> {
+    const run = this.publishTail.then(() => this.writeAccountStats(host));
+    this.publishTail = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  private async writeAccountStats(host: AccountStatsCalculatorHost): Promise<void> {
+    const token = host.beginStatsToken();
+    host.setLoadingAccountStats(true);
+    host.syncActivityStore();
+
+    try {
+      // Browse-ready waits on these totals; firsts verification can take minutes on a cold cache.
       const bungieTotalTime = sumPlaytimeSecondsFromCharacters(
         host.getSelectedPlayers(),
         host.getCharactersByKey(),
@@ -122,9 +145,11 @@ export class AccountStatsCalculatorService {
       let totalActivities = 0;
       let totalActivityTime = 0;
       let activityTimeAtLeast = false;
-      let anyActivityTimeLoaded = false;
+      let loadedAccountCount = 0;
+      let selectedAccountCount = 0;
 
       for (const pl of host.getSelectedPlayers()) {
+        selectedAccountCount++;
         const game = pl.game as 'D1' | 'D2';
         const key = canonicalAccountKey(pl);
         const count = await this.activityDb.countActivitiesForMembershipAndGame(
@@ -163,12 +188,17 @@ export class AccountStatsCalculatorService {
           incomplete: syncFailed,
         });
         if (loaded) {
-          anyActivityTimeLoaded = true;
+          loadedAccountCount++;
           totalActivityTime += sum.seconds;
           if (sum.atLeast) activityTimeAtLeast = true;
           loadedStoredByKey[key] = forChars as unknown as ActivityHistory[];
         }
       }
+
+      // Career total settles only when every selected account is loaded and not incomplete.
+      // A partial sum must not become the dossier Active time.
+      const allActivityTimeLoaded =
+        selectedAccountCount > 0 && loadedAccountCount === selectedAccountCount;
 
       // Per-type counts/times come strictly from stored, loaded, active-character IDB rows
       // (never the in-memory UI cache or Bungie profile minutes). Empty until loaded.
@@ -178,7 +208,7 @@ export class AccountStatsCalculatorService {
         act => activityDurationSeconds(act)
       );
 
-      const displayActivityTime = anyActivityTimeLoaded ? totalActivityTime : 0;
+      const displayActivityTime = allActivityTimeLoaded ? totalActivityTime : 0;
 
       const issue = accountSummaryTimeIssue({
         activityCount: totalActivities,
@@ -223,28 +253,33 @@ export class AccountStatsCalculatorService {
         }
       }
 
+      // A later pass owns the token. Do not let this pass publish a stale total.
+      if (token !== host.getCurrentStatsToken()) {
+        return;
+      }
+
       host.setPerPlatformStats(platformStats);
 
       host.setAccountStats({
         totalTime: displayActivityTime,
         totalActivityTime: displayActivityTime,
         totalActivityTimeAtLeast: activityTimeAtLeast,
-        totalActivityTimeLoaded: anyActivityTimeLoaded,
+        totalActivityTimeLoaded: allActivityTimeLoaded,
         bungieTotalTime,
         totalActivityCount: totalActivities,
         totalSeals,
         perType: { ...perType },
       });
+      host.setLoadingAccountStats(false);
+      host.syncActivityStore();
+      host.detectChanges();
     } catch (error) {
-      console.error('[GuardianFirsts][ERROR] Error in calculateAccountStats:', error);
+      console.error('[AccountSummary][ERROR] Error in publishAccountStats:', error);
     } finally {
       if (token === host.getCurrentStatsToken()) {
         host.setLoadingAccountStats(false);
         host.syncActivityStore();
       }
-      host.setLoadingGuardianFirsts(false);
-      console.log('[🎯 CALLING] checkAndShowAnniversaryBanner from calculateAccountStats');
-      host.checkAndShowAnniversaryBanner();
       host.detectChanges();
     }
   }

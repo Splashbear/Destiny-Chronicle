@@ -68,4 +68,31 @@ describe('DestinyManifestService.getActivityType', () => {
     expect(svc.getActivityType('555001', 6, false)).toBe('dungeon');
     expect(svc.getActivityType('555001', 0, false)).toBe('dungeon');
   });
+
+  it('resolves Seasonal Arena and Onslaught from manifest activity type hashes', () => {
+    const http = { get: jasmine.createSpy('get').and.returnValue(new Subject<unknown>()) };
+    const svc = makeService(http);
+    svc.loadFromArchive(
+      {
+        '264770810': { displayProperties: { name: 'Eventide Ruins' }, activityTypeHash: 1728319841 },
+        '296790207': {
+          displayProperties: { name: "Widow's Court: Matchmade" },
+          activityTypeHash: 2897687202,
+          directActivityModeType: 86,
+          activityModeTypes: [86, 7],
+        },
+        '244166221': {
+          displayProperties: { name: "Kell's Grave" },
+          activityTypeHash: 2490937569,
+          directActivityModeType: 63,
+          activityModeTypes: [63, 64],
+        },
+      },
+      {}
+    );
+
+    expect(svc.getActivityType('264770810', 0, false)).toBe('seasonal arena');
+    expect(svc.getActivityType('296790207', 0, false)).toBe('onslaught');
+    expect(svc.getActivityType('244166221', 0, false)).toBe('gambit');
+  });
 });

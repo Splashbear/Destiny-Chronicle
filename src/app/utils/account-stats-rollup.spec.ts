@@ -1,6 +1,8 @@
 import {
   aggregatePerTypeFromActivities,
-  countSealsForPlatform,
+  countSealsForAccount,
+  countUniqueSealsForAccounts,
+  currentCharacterPower,
   rollupPlatformStats,
   sumPlaytimeSecondsFromCharacters,
 } from './account-stats-rollup';
@@ -37,17 +39,107 @@ describe('account-stats-rollup', () => {
     expect(total).toBe(120);
   });
 
-  it('counts seals per platform holders', () => {
-    expect(
-      countSealsForPlatform(
-        [
-          { locked: false, holders: [{ displayName: 'A', platform: 'Steam' }] },
-          { locked: true, holders: [{ displayName: 'A', platform: 'Steam' }] },
+  it('counts seals by game + membershipType + membershipId, not display name', () => {
+    const titles = [
+      {
+        locked: false,
+        holders: [
+          {
+            displayName: 'Splashbear',
+            platform: 'PlayStation',
+            game: 'D2',
+            membershipType: 2,
+            membershipId: 'd2-psn',
+          },
         ],
-        'A',
-        'Steam'
-      )
+      },
+      {
+        locked: true,
+        holders: [
+          {
+            displayName: 'Splashbear',
+            platform: 'PlayStation',
+            game: 'D2',
+            membershipType: 2,
+            membershipId: 'd2-psn',
+          },
+        ],
+      },
+    ];
+    expect(
+      countSealsForAccount(titles, {
+        game: 'D2',
+        membershipType: 2,
+        membershipId: 'd2-psn',
+      })
     ).toBe(1);
+    // Same display name and platform on the D1 PSN account must not inherit D2 seals.
+    expect(
+      countSealsForAccount(titles, {
+        game: 'D1',
+        membershipType: 2,
+        membershipId: 'd2-psn',
+      })
+    ).toBe(0);
+  });
+
+  it('does not assign D2 PSN seals to a same-name D1 PSN card, and header unique count is not the card sum', () => {
+    const titles = [
+      {
+        locked: false,
+        holders: [
+          {
+            displayName: 'Splashbear',
+            platform: 'PlayStation',
+            game: 'D2',
+            membershipType: 2,
+            membershipId: 'psn-shared',
+          },
+        ],
+      },
+    ];
+    const players = [
+      {
+        membershipId: 'psn-shared',
+        game: 'D1',
+        displayName: 'Splashbear',
+        membershipType: 2,
+        platform: 'PlayStation',
+      },
+      {
+        membershipId: 'psn-shared',
+        game: 'D2',
+        displayName: 'Splashbear',
+        membershipType: 2,
+        platform: 'PlayStation',
+      },
+    ] as PlayerSearchDisplay[];
+    const rows = rollupPlatformStats({
+      players,
+      charactersByKey: {
+        'D1|psn-shared': [{ minutesPlayedTotal: 2, dateLastPlayed: '2016-01-01', lightLevel: 400 }],
+        'D2|psn-shared': [{ minutesPlayedTotal: 2, dateLastPlayed: '2024-01-01', light: 2010, baseCharacterLevel: 50 }],
+      },
+      aggregatedTitles: titles,
+      activityCountByKey: new Map([
+        ['D1|2|psn-shared', 1],
+        ['D2|2|psn-shared', 1],
+      ]),
+      getPlayerKey: p => `${p.game}|${p.membershipId}`,
+      getClassName: () => 'Hunter',
+    });
+    const d1 = rows.find(r => r.game === 'D1');
+    const d2 = rows.find(r => r.game === 'D2');
+    expect(d1?.totalSeals).toBe(0);
+    expect(d2?.totalSeals).toBe(1);
+    expect(countUniqueSealsForAccounts(titles, players)).toBe(1);
+    expect((d1?.totalSeals || 0) + (d2?.totalSeals || 0)).toBe(1);
+  });
+
+  it('treats D2 light 10 on a max-level character as missing current power', () => {
+    expect(currentCharacterPower({ light: 10, baseCharacterLevel: 50 }, 'D2')).toBeUndefined();
+    expect(currentCharacterPower({ light: 2010, baseCharacterLevel: 50 }, 'D2')).toBe(2010);
+    expect(currentCharacterPower({ lightLevel: 400 }, 'D1')).toBe(400);
   });
 
   it('rollups platform stats and filters empty rows', () => {

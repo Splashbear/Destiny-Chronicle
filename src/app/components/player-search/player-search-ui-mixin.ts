@@ -1,5 +1,6 @@
 // @ts-nocheck
-import { buildDossierHeaderStats } from '../../utils/dossier-header-stats';
+import { buildDossierHeaderStats, scopedPlatformStats } from '../../utils/dossier-header-stats';
+import { countUniqueSealsForAccounts } from '../../utils/account-stats-rollup';
 /** Anniversary / loading / archive UI helpers (CODE_CLEANUP_SPEC). */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -1099,6 +1100,9 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       message,
       progress
     );
+    // Status changes flip timeStorySyncInProgress; keep the store in sync so
+    // browse-ready does not stay pending after the last account completes.
+    this.syncActivityStore();
   }
 
   /**
@@ -1307,14 +1311,19 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     const haveCharacters = scopedPlayers.some(
       (pl) => (this.characters[this.getPlayerKey(pl)] || []).length > 0
     );
+    const career = this.careerActiveScope();
+    const careerSettled = career.seconds != null;
     return buildDossierHeaderStats({
       platformStats: this.perPlatformStats || [],
       selectedAccountKeys: this.siteAccountFilterKeys,
-      activeSeconds: this.breakdownActiveTimeSeconds || this.activityBreakdownUnfilteredTimeSeconds || 0,
-      activeDurationIncomplete: !!this.breakdownActiveDurationIncomplete,
+      // Career Active is the settled IndexedDB activity-time sum, scoped to the card filter.
+      activeSeconds: careerSettled ? career.seconds : 0,
+      activeSettled: careerSettled,
+      activeDurationIncomplete: careerSettled && career.atLeast,
       historySyncInProgress: this.timeStorySyncInProgress,
       accountStatsPending: !!this.accountStatsPending,
       sealsPending: this.dossierSealsPending,
+      uniqueSealCount: countUniqueSealsForAccounts(this.aggregatedTitles, scopedPlayers),
       classSeconds,
       haveCharacters,
       formatSeconds: (s) => this.formatSecondsToHoursMinutes(s),
@@ -1332,7 +1341,50 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
   }
 
   get dossierHeaderActiveSeconds(): number {
-    return this.breakdownActiveTimeSeconds || this.activityBreakdownUnfilteredTimeSeconds || 0;
+    const career = this.careerActiveScope();
+    return career.seconds == null ? 0 : career.seconds;
+  }
+
+  /** Raw settled career Active seconds, or null while any scoped account is unsettled. */
+  get careerActiveSecondsOrNull(): number | null {
+    return this.careerActiveScope().seconds;
+  }
+
+  /** True when the scoped career Active sum includes a uint16-capped row. */
+  get careerActiveAtLeast(): boolean {
+    const career = this.careerActiveScope();
+    return career.seconds != null && career.atLeast;
+  }
+
+  /**
+   * Career Active from IndexedDB sums.
+   * No card filter: the settled all-account total.
+   * Card filter: sum scoped per-account rows only after every scoped row is loaded and not incomplete.
+   */
+  private careerActiveScope(): { seconds: number | null; atLeast: boolean } {
+    const keys = this.siteAccountFilterKeys || [];
+    if (!keys.length) {
+      if (this.accountStats?.totalActivityTimeLoaded !== true) {
+        return { seconds: null, atLeast: false };
+      }
+      return {
+        seconds: Number(this.accountStats?.totalActivityTime) || 0,
+        atLeast: !!this.accountStats?.totalActivityTimeAtLeast,
+      };
+    }
+    const scoped = scopedPlatformStats(this.perPlatformStats || [], keys);
+    const byKey = new Map(scoped.map((row) => [row.accountKey, row]));
+    let seconds = 0;
+    let atLeast = false;
+    for (const key of keys) {
+      const row = byKey.get(key);
+      if (!row || row.timeInActivitiesLoaded !== true || row.timeInActivitiesIncomplete) {
+        return { seconds: null, atLeast: false };
+      }
+      seconds += Number(row.timeInActivitiesSeconds) || 0;
+      if (row.timeInActivitiesAtLeast) atLeast = true;
+    }
+    return { seconds, atLeast };
   }
 
   get dossierHeaderActiveTimeLabel(): string {
@@ -1384,7 +1436,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       hoursLabel: this.dossierHeaderActiveTimeLabel,
       gamesLabel: this.dossierHeaderActivityCount,
       sealsLabel: this.dossierHeaderSealCount,
-      statsPending: !!this.accountStatsPending || !!this.timeStorySyncInProgress,
+      statsPending: this.careerActiveSecondsOrNull == null,
     });
   }
 
@@ -1396,8 +1448,8 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
   get mobileBreakdownSummaryLine(): string {
     const types = this.activityBreakdownSummaryCards?.length || 0;
     // All-years dossier Active for the hours (not a year-filtered card sum).
-    const secs = this.breakdownActiveTimeSeconds || 0;
-    if (secs <= 0) return '—';
+    const secs = this.careerActiveSecondsOrNull;
+    if (secs == null || secs <= 0) return '—';
     const time = this.formatSecondsToHoursMinutes(secs);
     return types > 0 ? `${time} in activities · ${types} types` : `${time} in activities`;
   }
@@ -2055,6 +2107,14 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     return Number(this.getMainD2Player()?.membershipType) || 0;
   }
 
+  /** Copy the settled IndexedDB career Active total onto the dossier fields. */
+  syncCareerActiveFromAccountStats(): void {
+    const career = this.careerActiveScope();
+    const settled = career.seconds != null;
+    this.breakdownActiveTimeSeconds = settled ? career.seconds : 0;
+    this.breakdownActiveDurationIncomplete = settled && career.atLeast;
+  }
+
   async loadActivityBreakdown(options?: { preserveView?: boolean }): Promise<void> {
     if ((this.selectedPlayers || []).length === 0) return;
     const preserve = !!options?.preserveView && (this.activityBreakdownGroups?.length || 0) > 0;
@@ -2073,16 +2133,9 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
           this.getBreakdownIdentityByMembership(),
           timeZone
         );
-        const next = view.bars.totalSeconds || 0;
-        // Keep the first settled dossier Active across tabs. Opening Breakdown
-        // reloads unified view (and may clear cache) with a different total that
-        // belongs on the time-story chart, not the career Active field.
-        if (!this.breakdownActiveTimeSeconds && next > 0) {
-          this.breakdownActiveTimeSeconds = next;
-          this.breakdownActiveDurationIncomplete = !!view.activeDurationIncomplete;
-        } else if (!this.breakdownActiveTimeSeconds) {
-          this.breakdownActiveDurationIncomplete = !!view.activeDurationIncomplete;
-        }
+        // Chart totals stay on the time-story view. Career Active comes from
+        // settled per-account IndexedDB activity-time sums, not this chart.
+        this.syncCareerActiveFromAccountStats();
         // Insight snapshot: already built with the unified view — no extra walk.
         this.tyraInsightEras = view.eras || [];
         this.tyraInsightYearBarsByGame = view.yearBarsByGame
@@ -2107,9 +2160,8 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
         this.tyraInsightPending = false;
         // Story rosters + partners from already-built summaries (not on panel open).
         void this.ensureTyraStoryPlayedWith(view.records || []);
-      } else if (!this.breakdownActiveTimeSeconds) {
-        this.breakdownActiveTimeSeconds = 0;
-        this.breakdownActiveDurationIncomplete = false;
+      } else {
+        this.syncCareerActiveFromAccountStats();
         this.tyraInsightEras = null;
         this.tyraInsightYearBarsByGame = null;
         this.tyraInsightDayRollup = null;

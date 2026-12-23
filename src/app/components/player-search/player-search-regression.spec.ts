@@ -22,7 +22,9 @@ describe('prepareAccuracySnapshot', () => {
       getPlayerKey: (p: any) => canonicalAccountKey(p),
       filteredActivitiesForDate: [],
       accountStats: { totalActivityCount: 1, totalSeals: 1 },
-      guardianFirstsMap: { a: [{ name: 'Vault of Glass' }] },
+      guardianFirstsMap: Object.fromEntries(
+        selectedPlayers.map((p) => [canonicalAccountKey(p), [{ name: 'Vault of Glass', type: 'raid' }]])
+      ),
       aggregatedTitles: [{ name: 'Fatebreaker' }],
       loadingActivityBreakdown: false,
       activityBreakdownRows: null,

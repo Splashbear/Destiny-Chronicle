@@ -375,7 +375,7 @@
           <span *ngIf="img && typeof img !== 'string'" class="activity-image shrink-0" [innerHTML]="img"></span>
         </ng-container>
         <span class="font-semibold text-slate-200 text-base min-w-0 break-words leading-snug">
-          {{ typeGroup.name }}<span *ngIf="typeGroup.type"> / {{ typeGroup.type | titlecase }}</span>
+          {{ typeGroup.name }}<span *ngIf="typeGroup.type && typeGroup.type !== 'other'"> / {{ typeGroup.type | titlecase }}</span>
         </span>
       </div>
       <div class="grid grid-cols-1 gap-2">
@@ -398,7 +398,7 @@
               <!-- Phone/tablet: always activity + version. Desktop multi-account: player label only (compact hidden). -->
               <span class="activity-row-name activity-row-name--compact"
                     [class.activity-row-name--compact-multi]="ps.selectedPlayers.length > 1">
-                <span class="activity-row-line1">{{ typeGroup.name }}<span *ngIf="typeGroup.type"> / {{ typeGroup.type | titlecase }}</span></span>
+                <span class="activity-row-line1">{{ typeGroup.name }}<span *ngIf="typeGroup.type && typeGroup.type !== 'other'"> / {{ typeGroup.type | titlecase }}</span></span>
                 <span class="activity-row-line2">
                   {{ versionGroup.version }}<span *ngIf="ps.selectedPlayers.length > 1"> · {{ ps.getActivityDisplayName(activity) }}</span>
                 </span>

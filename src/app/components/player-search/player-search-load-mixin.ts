@@ -454,6 +454,10 @@ export abstract class PlayerSearchLoadMixin extends PlayerSearchActivitiesMixin 
     );
   }
 
+  async publishAccountStats() {
+    await this.accountStatsCalculator.publishAccountStats(this.asAccountStatsCalculatorHost());
+  }
+
   async calculateAccountStats() {
     await this.accountStatsCalculator.calculateAccountStats(this.asAccountStatsCalculatorHost());
     // Account-stats firsts refresh does not go through scheduleAfterBrowseReady — still

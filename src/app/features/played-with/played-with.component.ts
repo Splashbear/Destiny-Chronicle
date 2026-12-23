@@ -175,6 +175,13 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
   private idsKey = '';
   private buildWaitStartedAt: number | null = null;
 
+  /** Drop coverage wording from notes shown in Played With. Internal counts stay unchanged. */
+  playedWithUserNote(note: string | null | undefined): string {
+    const text = String(note || '').trim();
+    if (!text) return '';
+    return text.replace(/^\s*D1 coverage:\s*/i, '').replace(/\bcoverage\b/gi, 'match history');
+  }
+
   constructor(
     public uiI18n: UiI18nService,
     private fireteamStats: FireteamStatsService,
