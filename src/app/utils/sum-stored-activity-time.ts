@@ -9,7 +9,7 @@ import {
   sumActivityDurationSecondsDetailed,
   type ActivityDurationSum,
 } from './activity-duration-seconds';
-import { dedupeByInstanceId, isSocialActivity } from './activity-history-filters';
+import { dedupeByInstanceId, isD2SocialSpace, isSocialActivity } from './activity-history-filters';
 
 export interface StoredActivityTimeSum extends ActivityDurationSum {
   /** Rows counted after dedupe + social exclude. */
@@ -34,7 +34,28 @@ function referenceIdOf(row: any): string | number | null {
 
 /** True when this stored / history row is a social space (Tower, Farm, etc.). */
 export function isStoredSocialActivity(row: any): boolean {
-  return isSocialActivity(modeOf(row), null, referenceIdOf(row));
+  const game = row?.game;
+  const mode = modeOf(row);
+  const ref = referenceIdOf(row);
+  const activityType =
+    row?.activityDetails?.activityTypeHash ??
+    row?.activityTypeHash ??
+    row?.activityType ??
+    null;
+  if (game === 'D1') {
+    return isSocialActivity(mode, null, ref);
+  }
+  if (game === 'D2') {
+    return isD2SocialSpace(mode, {
+      directActivityModeType: row?.activityDetails?.directActivityModeType ?? row?.directActivityModeType,
+      activityModeTypes: row?.activityDetails?.activityModeTypes ?? row?.activityModeTypes,
+      activityTypeHash: activityType,
+      activityType: row?.activityType ?? row?.activityDetails?.activityType,
+      isSocial: row?.isSocial,
+    }, activityType);
+  }
+  // Game missing: keep the D1 hash/mode check and the D2 Social-type check separate.
+  return isSocialActivity(mode, null, ref) || isD2SocialSpace(mode, null, activityType);
 }
 
 /**

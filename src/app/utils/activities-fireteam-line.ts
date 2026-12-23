@@ -3,7 +3,7 @@
  * PvP/Gambit uses fireteamId only — never values.team / filterToFireteamEntries.
  */
 import { classifyPvp } from './classify-pvp';
-import { isSocialActivity } from './activity-history-filters';
+import { isStoredSocialActivity } from './sum-stored-activity-time';
 import { shortFireteamName } from './firsts-fireteam';
 import { GAMBIT_MODES } from './gambit-modes';
 import type { PrunedPgcr } from './pgcr-prune';
@@ -94,7 +94,7 @@ export function isEligibleFireteamActivity(a: ActivityFireteamLike): boolean {
   if (game !== 'D2') return false;
   const mode = a.activityDetails?.mode ?? a.mode;
   const ref = a.activityDetails?.referenceId ?? a.referenceId;
-  if (isSocialActivity(mode, null, ref)) return false;
+  if (isStoredSocialActivity({ ...a, game: 'D2', mode, referenceId: ref })) return false;
   return !!instanceIdOfActivity(a);
 }
 

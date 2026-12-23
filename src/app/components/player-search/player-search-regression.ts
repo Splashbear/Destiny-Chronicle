@@ -9,6 +9,7 @@ import {
   ACCURACY_SNAPSHOT_VERSION,
   ACCURACY_TIMEZONE_ID,
   makePhaseTiming,
+  sortAccuracyInstanceIds,
   type AccuracyAccountSlice,
   type AccuracyPhaseTiming,
   type AccuracyPlayedWithProbe,
@@ -599,12 +600,24 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
   const typeCountsStart = rel();
   const typeCountsPerAccount: Record<string, AccuracyPhaseTiming> = {};
   const typeCountsByAccount: Record<string, Record<string, number>> = {};
+  const instanceIdsByAccount: Record<string, string[]> = {};
   for (const acct of ACCURACY_FIXTURE_ACCOUNTS) {
     const acctStart = rel();
     typeCountsByAccount[acct.key] = {};
+    instanceIdsByAccount[acct.key] = [];
     try {
       const acts = dedupeByInstanceId(
         (await c.activityDb?.getActivitiesForMembershipAndGame?.(acct.membershipId, acct.game)) || []
+      );
+      // Same counted set as Account Summary: membership+game rows after social exclusion, deduped by instanceId.
+      instanceIdsByAccount[acct.key] = sortAccuracyInstanceIds(
+        acts.map((act: any) => {
+          const fromDetails = act?.activityDetails?.instanceId;
+          const raw = fromDetails != null && String(fromDetails).trim() !== '' && String(fromDetails) !== '0'
+            ? fromDetails
+            : act?.instanceId;
+          return raw == null ? '' : String(raw);
+        })
       );
       const counts: Record<string, number> = {};
       for (const act of acts) {
@@ -667,6 +680,7 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
     tabsNonEmpty,
     d1MedalByAccount,
     typeCountsByAccount,
+    instanceIdsByAccount,
     breakdownByAccount,
     playedWithByAccount,
     playedWithProbe,
@@ -699,6 +713,7 @@ export function getAccuracySnapshot(
     tabsNonEmpty?: Record<AccuracyTabKey, boolean>;
     d1MedalByAccount?: Record<string, number>;
     typeCountsByAccount?: Record<string, Record<string, number>>;
+    instanceIdHashByAccount?: Record<string, string>;
     breakdownByAccount?: Record<string, { rowCount: number; totalCount: number }>;
     playedWithByAccount?: Record<
       string,
@@ -756,6 +771,7 @@ export function getAccuracySnapshot(
       journalCounts,
       playedWithPartnerCount: player.game === 'D1' ? 0 : Number(pw.partnerCount) || 0,
       playedWithTop10: player.game === 'D1' ? [] : pw.top10 || [],
+      instanceIdHash: String(meta.instanceIdHashByAccount?.[key] || ''),
     });
   }
 
@@ -787,6 +803,7 @@ export function getAccuracySnapshot(
       journalCounts,
       playedWithPartnerCount: fix.game === 'D1' ? 0 : Number(pw.partnerCount) || 0,
       playedWithTop10: fix.game === 'D1' ? [] : pw.top10 || [],
+      instanceIdHash: String(meta.instanceIdHashByAccount?.[fix.key] || ''),
     });
   }
 

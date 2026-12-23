@@ -287,6 +287,8 @@ export interface AccuracyAccountSlice {
   playedWithPartnerCount: number;
   /** D2 only: top 10 by activitiesTogether. */
   playedWithTop10: Array<{ displayName: string; activitiesTogether: number }>;
+  /** SHA-256 of the sorted counted instanceId list for this account. */
+  instanceIdHash?: string;
 }
 
 export interface AccuracySnapshot {
@@ -424,6 +426,7 @@ export function canonicalAccuracySnapshot(
           displayName: String(p.displayName || ''),
           activitiesTogether: Number(p.activitiesTogether) || 0,
         })),
+      instanceIdHash: String(a.instanceIdHash || ''),
     }))
     .sort((a, b) => a.key.localeCompare(b.key));
 
@@ -502,6 +505,36 @@ export function diffAccuracySnapshots(
 
   walk(a, b, '');
   return diffs;
+}
+
+/** Stable sort for counted instance ids (numeric when both sides are numeric). */
+export function sortAccuracyInstanceIds(ids: readonly string[]): string[] {
+  const unique = new Set<string>();
+  for (const raw of ids) {
+    const id = String(raw || '').trim();
+    if (!id || id === '0') continue;
+    unique.add(id);
+  }
+  return [...unique].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+}
+
+/** File body for one account's counted instance ids: sorted, one id per line. */
+export function formatAccuracyInstanceIdList(ids: readonly string[]): string {
+  const sorted = sortAccuracyInstanceIds(ids);
+  return sorted.length ? `${sorted.join('\n')}\n` : '';
+}
+
+/** Instance ids present in only one of the two counted lists. */
+export function diffAccuracyInstanceIds(
+  expected: readonly string[],
+  actual: readonly string[]
+): { added: string[]; removed: string[] } {
+  const exp = new Set(sortAccuracyInstanceIds(expected));
+  const act = new Set(sortAccuracyInstanceIds(actual));
+  return {
+    added: sortAccuracyInstanceIds([...act].filter((id) => !exp.has(id))),
+    removed: sortAccuracyInstanceIds([...exp].filter((id) => !act.has(id))),
+  };
 }
 
 /** Share `players` JSON for the 6-account fixture. */

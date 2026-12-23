@@ -13,7 +13,7 @@ import {
   formatSecondsToHoursMinutesGrouped,
   ratioTimesPhrase,
 } from './format-duration';
-import { isSocialActivity } from './activity-history-filters';
+import { isStoredSocialActivity } from './sum-stored-activity-time';
 import {
   selectClosestUnearnedSealInsight,
   selectFirstClearWithTopFireteammateInsight,
@@ -673,7 +673,7 @@ export function selectMostPlayedTypeInsight(
     let total = 0;
     for (const row of rows) {
       if (row.game !== game) continue;
-      if (isSocialActivity(row.mode, null, row.referenceId)) continue;
+      if (isStoredSocialActivity(row)) continue;
       const secs = Number(row.timeSeconds) || 0;
       if (secs <= 0) continue;
       const label = typeLabelForRow(row);

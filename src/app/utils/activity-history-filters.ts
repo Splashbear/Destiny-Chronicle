@@ -16,6 +16,12 @@ import {
 /** DestinyActivityModeType.Social (D2). */
 export const SOCIAL_ACTIVITY_MODE = 40;
 
+/**
+ * DestinyActivityTypeDefinition hash whose name is Social.
+ * D2 hubs such as Tharsis Outpost use this type while directActivityModeType stays 6.
+ */
+export const D2_SOCIAL_ACTIVITY_TYPE_HASH = 4151112093;
+
 export { D1_SOCIAL_EXACT_NAMES };
 
 /**
@@ -43,6 +49,11 @@ export interface ActivityDefLike {
   isSocial?: boolean | null;
   /** D1 activityName / D2 displayProperties.name when resolved from the hash. */
   activityName?: string | null;
+  /** D2 DestinyActivityDefinition.activityTypeHash. */
+  activityTypeHash?: number | string | null;
+  /** Manifest activity type name, or the activity's own stored type. */
+  activityTypeName?: string | null;
+  activityType?: string | number | null;
 }
 
 /** Exact whole-name match against known D1 social spaces (case-insensitive). */
@@ -77,20 +88,49 @@ export function isSocialActivity(
   return false;
 }
 
+/** True when a D2 activity type hash or type label is Social. */
+export function isD2SocialActivityType(type: unknown): boolean {
+  if (type == null || type === '') return false;
+  if (Number(type) === D2_SOCIAL_ACTIVITY_TYPE_HASH) return true;
+  return String(type).trim().toLowerCase() === 'social';
+}
+
 /**
- * True when a D2 row stored with mode 0 (None) resolves in the Bungie Manifest
- * to directActivityModeType === 40 (Social). Used on read/filter paths so
- * IndexedDB rows stay untouched while social/cutscene spaces are excluded.
- * Patrol-tagged hubs (e.g. directActivityModeType === 6) return false.
+ * D2 social space. Mode 40 and the existing manifest mode checks still apply.
+ * A Social activity type excludes the row whatever its mode or directActivityModeType.
+ * D1 callers must not use this helper.
+ */
+export function isD2SocialSpace(
+  mode: unknown,
+  def?: ActivityDefLike | null,
+  activityType?: unknown
+): boolean {
+  if (Number(mode) === SOCIAL_ACTIVITY_MODE) return true;
+  if (isD2SocialActivityType(activityType)) return true;
+  if (!def) return false;
+  if (def.isSocial === true) return true;
+  if (Number(def.directActivityModeType) === SOCIAL_ACTIVITY_MODE) return true;
+  if (Array.isArray(def.activityModeTypes) && def.activityModeTypes.some((m) => Number(m) === SOCIAL_ACTIVITY_MODE)) {
+    return true;
+  }
+  if (isD2SocialActivityType(def.activityTypeHash)) return true;
+  if (isD2SocialActivityType(def.activityTypeName)) return true;
+  if (isD2SocialActivityType(def.activityType)) return true;
+  return false;
+}
+
+/**
+ * D2 social-space check used by read and display filters.
+ * D1 always returns false here; D1 social spaces stay on isSocialActivity.
  */
 export function isD2ManifestSocialModeZero(
   game: string | null | undefined,
   mode: unknown,
-  def?: ActivityDefLike | null
+  def?: ActivityDefLike | null,
+  activityType?: unknown
 ): boolean {
   if (game === 'D1') return false;
-  if (mode == null || mode === '' || Number(mode) !== 0) return false;
-  return def != null && Number(def.directActivityModeType) === SOCIAL_ACTIVITY_MODE;
+  return isD2SocialSpace(mode, def, activityType);
 }
 
 /** Instance id from a stored row or a Bungie history row. */

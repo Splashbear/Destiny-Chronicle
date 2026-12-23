@@ -1,4 +1,4 @@
-import { isSocialActivity } from './activity-history-filters';
+import { isStoredSocialActivity } from './sum-stored-activity-time';
 import { ymdInTimeZone } from './time-story-eras';
 
 export interface TyraDayRollupRow {
@@ -200,7 +200,7 @@ export function buildTyraDayRollup(
   for (const row of rows) {
     const game = row.game === 'D1' || row.game === 'D2' ? row.game : null;
     if (!game) continue;
-    if (isSocialActivity(row.mode, null, row.referenceId)) continue;
+    if (isStoredSocialActivity(row)) continue;
     const secs = Number(row.seconds);
     if (!Number.isFinite(secs) || secs <= 0) continue;
     const ymd = ymdInTimeZone(row.period, timeZone);

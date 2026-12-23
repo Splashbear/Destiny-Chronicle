@@ -12,7 +12,7 @@ import { PGCRCacheService } from './pgcr-cache.service';
 import { d1PgcrCacheKey } from '../utils/pgcr-prune';
 import { backfillD1DurationsFromCache, needsD1DurationBackfill } from '../utils/time-story-d1-duration';
 import { dedupeLinkedSourceRows } from '../utils/time-story-linked-dedupe';
-import { isD2ManifestSocialModeZero } from '../utils/activity-history-filters';
+import { isD2SocialSpace } from '../utils/activity-history-filters';
 import {
   leanFromArchiveLight,
   mergeTimeStorySourceRows,
@@ -321,8 +321,10 @@ export class TimeStoryService {
         const rowGame = row.game || scope.game;
         if (
           rowGame === 'D2' &&
-          row.activityHash != null &&
-          isD2ManifestSocialModeZero(rowGame, row.mode, this.manifest?.getActivityDefinitionRaw?.(row.activityHash))
+          isD2SocialSpace(
+            row.mode,
+            row.activityHash != null ? this.manifest?.getActivityDefinitionRaw?.(row.activityHash) : null
+          )
         ) {
           continue;
         }
