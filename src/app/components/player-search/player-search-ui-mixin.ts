@@ -18,7 +18,7 @@ import { dedupeFirstCompletionsEarliest } from '../../utils/guardian-firsts-dedu
 import type { AnniversaryPlatformScope } from '../../utils/anniversary-banner-rows';
 import type { FirstsVariantGroup } from '../../utils/firsts-variant-grouping';
 import { anniversaryCardFlavor } from '../../utils/anniversary-share-flavor';
-import { anniversaryFirstTypeLabel } from '../../utils/anniversary-first-label';
+import { anniversaryMatchesActivity, anniversaryPlatformKindLabel } from '../../utils/anniversary-first-label';
 import { formatSelectedDateLabel as formatDateLabel } from '../../utils/format-selected-date-label';
 import { sumTotalTimeForSelectedDate } from '../../utils/total-time-for-date';
 import {
@@ -532,9 +532,11 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     }
     for (const [key, players] of groups) {
       const [game, platform] = key.split('|') as ['D1' | 'D2', string];
+      // Copy before earliest-dedupe: that helper writes solo flags onto its inputs.
       const firsts = dedupeFirstCompletionsEarliest(
         players.flatMap((player) => this.guardianFirstsMap[this.getPlayerKey(player)] || [])
           .filter((first) => first.game === game)
+          .map((first) => ({ ...first }))
       );
       const displayedRaidDungeonFirsts = dedupeFirstCompletionsEarliest(
         collectDisplayedRaidDungeonFirstsForPlayers(players, (player) => [
@@ -544,6 +546,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
           ...this.getPlayerPantheonVariants(player),
           ...this.getPlayerRiteOfTheNineVariants(player),
         ]).filter((first) => first.game === game)
+          .map((first) => ({ ...first }))
       );
       const firstEvers = players
         .map((player) => {
@@ -1670,11 +1673,6 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       this.dossierHeaderTitle ||
       this.selectedPlayers?.[0]?.displayName ||
       '';
-    const anniversaryIds = new Set(
-      (this.anniversaryFirsts || [])
-        .map((f: { instanceId?: string }) => String(f?.instanceId || ''))
-        .filter(Boolean)
-    );
     return pickTodayFeaturedMoment(this.groupedActivitiesByAccount, {
       getActivityName: (a, isD1) => this.getActivityName(a, isD1),
       getActivityType: (a, isD1) => {
@@ -1684,19 +1682,13 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       },
       formatTime: (period) => this.formatTime(period),
       resolveThumb: (a, isD1) => this.getActivityImage(a, isD1),
-      isFirstOrFlawless: (a) => {
+      isFirstOrFlawless: (a, isD1) => {
         const id = String(a?.activityDetails?.instanceId || '');
-        if (id && anniversaryIds.has(id)) return true;
+        if ((this.anniversaryFirsts || []).some((f) => anniversaryMatchesActivity(f, id, isD1))) return true;
         return !!(a?.isFlawless || a?.firstFlawless || a?.isSoloFlawless || a?.isFirst);
       },
-      firstKindLabel: (a) => {
-        const id = String(a?.activityDetails?.instanceId || '');
-        const match = (this.anniversaryFirsts || []).find(
-          (f: { instanceId?: string; firstScope?: string }) => String(f?.instanceId || '') === id
-        );
-        if (match?.firstScope === 'platform') return anniversaryFirstTypeLabel(match).toUpperCase();
-        return null;
-      },
+      firstKindLabel: (a, isD1) =>
+        anniversaryPlatformKindLabel(this.anniversaryFirsts, a?.activityDetails?.instanceId, isD1),
       playerName,
     });
   }

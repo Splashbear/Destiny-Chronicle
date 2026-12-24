@@ -352,4 +352,109 @@ describe('buildAnniversaryBannerRows', () => {
     expect(rows[0].type).toBe('guardian-first');
     expect(rows[0].fireteamLabel).toBeNull();
     expect(rows[0].fireteamNames).toEqual(['Splashbear', 'PuddleCubs']);
-  });});
+  });
+
+  it('does not copy solo flags onto cached first objects when pooling displayed clears', () => {
+    const psn = {
+      type: 'dungeon',
+      name: 'The Shattered Throne',
+      game: 'D2',
+      period: '2018-11-07T12:00:00',
+      completionDate: '2018-11-07T12:00:00',
+      instanceId: 'throne-psn',
+      referenceId: '2032534090',
+      mode: 82,
+      characterId: 'psn-char',
+      membershipId: 'psn',
+      completed: 1,
+      isSolo: false,
+      isSoloFlawless: false,
+    } as ActivityFirstCompletion;
+    const xbox = {
+      ...psn,
+      period: '2018-12-24T12:00:00',
+      completionDate: '2018-12-24T12:00:00',
+      instanceId: 'throne-xbox',
+      characterId: 'xbox-char',
+      membershipId: 'xbox',
+      isSolo: true,
+      isSoloFlawless: true,
+    } as ActivityFirstCompletion;
+    buildAnniversaryBannerRows({
+      selectedDate: '2018-12-24',
+      selectedPlayersLength: 2,
+      rawFirstsByPlayer: [[psn], [xbox]],
+      displayedRaidDungeonFirsts: [psn, xbox],
+      firstEvers: [],
+      resolvers: {
+        getActivityName: () => 'The Shattered Throne',
+        formatDate: (d: string) => d.slice(0, 10),
+        resolveIconUrl: () => null,
+        resolveFirstCompletionImage: () => null,
+        resolvePgcrImageUrl: () => null,
+        getFirstClearFireteam: () => null,
+        resolvePlatform: () => 'Xbox',
+      },
+    });
+    expect(psn.isSolo).toBe(false);
+    expect(psn.isSoloFlawless).toBe(false);
+    expect(xbox.isSolo).toBe(true);
+  });
+
+  it('keeps D1 and D2 firsts separate when they share an instance ID', () => {
+    const d1: ActivityFirstCompletion = {
+      type: 'raid',
+      name: 'Vault of Glass',
+      game: 'D1',
+      period: '2015-06-29T12:00:00',
+      completionDate: '2015-06-29T12:00:00',
+      instanceId: '9001',
+      referenceId: 'd1-vog',
+      mode: 4,
+      characterId: 'd1-char',
+      membershipId: 'psn',
+      completed: 1,
+    };
+    const d2: ActivityFirstCompletion = {
+      type: 'dungeon',
+      name: 'The Shattered Throne',
+      game: 'D2',
+      period: '2015-06-29T18:00:00',
+      completionDate: '2015-06-29T18:00:00',
+      instanceId: '9001',
+      referenceId: '2032534090',
+      mode: 82,
+      characterId: 'xbox-char',
+      membershipId: 'xbox',
+      completed: 1,
+    };
+    const rows = buildAnniversaryBannerRows({
+      selectedDate: '2026-06-29',
+      selectedPlayersLength: 2,
+      rawFirstsByPlayer: [[d1], [d2]],
+      displayedRaidDungeonFirsts: [d1, d2],
+      firstEvers: [],
+      platformScopes: [{
+        platform: 'Xbox',
+        game: 'D2',
+        firsts: [d2],
+        displayedRaidDungeonFirsts: [d2],
+        firstEvers: [],
+      }],
+      resolvers: {
+        getActivityName: (first: { name?: string }) => first.name || '',
+        formatDate: (d: string) => d.slice(0, 10),
+        resolveIconUrl: () => null,
+        resolveFirstCompletionImage: () => null,
+        resolvePgcrImageUrl: () => null,
+        getFirstClearFireteam: () => null,
+        resolvePlatform: ({ first }: { first: ActivityFirstCompletion }) =>
+          first.game === 'D1' ? 'PlayStation' : 'Xbox',
+      } as any,
+    });
+    expect(rows.map((row) => `${row.game}:${row.instanceId}:${row.firstScope}`).sort()).toEqual([
+      'D1:9001:overall',
+      'D2:9001:overall',
+    ]);
+  });
+});

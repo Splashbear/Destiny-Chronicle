@@ -27,6 +27,43 @@ function baseAnniversaryFirstLabel(anniversary: AnniversaryFirstLabelInput): str
   }
 }
 
+export interface AnniversaryInstanceMatch {
+  instanceId?: string;
+  game?: string;
+  firstScope?: AnniversaryFirstScope;
+  type?: string | null;
+  first?: unknown;
+  platform?: string | null;
+}
+
+/** D1 and D2 instance IDs overlap, so a first matches only game + instance ID. */
+export function anniversaryMatchesActivity(
+  first: AnniversaryInstanceMatch | null | undefined,
+  instanceId: string | undefined,
+  isD1: boolean
+): boolean {
+  const id = String(instanceId || '');
+  if (!id || !first) return false;
+  if (String(first.instanceId || '') !== id) return false;
+  return (first.game === 'D1') === isD1;
+}
+
+/**
+ * Featured On This Day label for a platform-only first.
+ * Empty instance IDs never match.
+ */
+export function anniversaryPlatformKindLabel(
+  anniversaryFirsts: readonly AnniversaryInstanceMatch[] | null | undefined,
+  instanceId: string | undefined,
+  isD1: boolean
+): string | null {
+  const match = (anniversaryFirsts || []).find((first) =>
+    anniversaryMatchesActivity(first, instanceId, isD1)
+  );
+  if (match?.firstScope !== 'platform') return null;
+  return anniversaryFirstTypeLabel(match).toUpperCase();
+}
+
 /**
  * On This Day chip / share label.
  * Overall firsts keep the Firsts-tab wording. A first that is only first on

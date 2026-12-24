@@ -95,7 +95,9 @@ export function buildAnniversaryBannerRows(input: {
   const overall = buildScopedAnniversaryRows({
     selectedDate,
     rawFirsts: mergeEarliestFirsts(input.rawFirstsByPlayer),
-    displayedRaidDungeonFirsts: dedupeFirstCompletionsEarliest(input.displayedRaidDungeonFirsts),
+    displayedRaidDungeonFirsts: dedupeFirstCompletionsEarliest(
+      input.displayedRaidDungeonFirsts.map((first) => ({ ...first }))
+    ),
     firstEvers: earliestFirstEverInputs(input.firstEvers),
     resolvers,
     firstScope: 'overall',
@@ -107,7 +109,9 @@ export function buildAnniversaryBannerRows(input: {
     const rows = buildScopedAnniversaryRows({
       selectedDate,
       rawFirsts: mergeEarliestFirsts([scope.firsts]),
-      displayedRaidDungeonFirsts: dedupeFirstCompletionsEarliest(scope.displayedRaidDungeonFirsts),
+      displayedRaidDungeonFirsts: dedupeFirstCompletionsEarliest(
+        scope.displayedRaidDungeonFirsts.map((first) => ({ ...first }))
+      ),
       firstEvers: earliestFirstEverInputs(scope.firstEvers),
       resolvers,
       firstScope: 'platform',
