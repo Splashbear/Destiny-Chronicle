@@ -30,6 +30,37 @@ export interface AccountCardPlatformStats {
         grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
         width: 100%;
       }
+      /* Bungie emblem banners are 474x96. Keep that strip even if the image fails. */
+      .emblem-banner {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 474 / 96;
+        background: #1e293b;
+        overflow: hidden;
+      }
+      .emblem-banner__image {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: fill;
+        object-position: left top;
+      }
+      .emblem-banner__icon {
+        position: absolute;
+        left: 0;
+        top: 0;
+        height: 100%;
+        width: auto;
+        aspect-ratio: 1 / 1;
+        object-fit: cover;
+      }
+      .emblem-banner__shade {
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(to top, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.08));
+        pointer-events: none;
+      }
     `,
   ],
   template: `
@@ -39,7 +70,7 @@ export interface AccountCardPlatformStats {
            (click)="onGridClick($event)"
            (keydown)="onGridKey($event)">
         <div *ngFor="let plat of displayStats; trackBy: trackAccount"
-             class="emblem-card relative rounded-lg overflow-hidden shadow-lg h-28 cursor-pointer transition-all duration-200 hover:ring-2 hover:ring-yellow-400/80"
+             class="emblem-card relative rounded-lg overflow-hidden shadow-lg cursor-pointer transition-all duration-200 hover:ring-2 hover:ring-yellow-400/80 bg-slate-950"
              [class.ring-2]="selectedAccountKeys?.has(plat.accountKey)"
              [class.ring-yellow-400]="selectedAccountKeys?.has(plat.accountKey)"
              [class.opacity-90]="selectedAccountKeys && selectedAccountKeys.size > 0 && !selectedAccountKeys.has(plat.accountKey)"
@@ -48,12 +79,22 @@ export interface AccountCardPlatformStats {
              [attr.data-account-key]="plat.accountKey"
              [attr.aria-pressed]="selectedAccountKeys?.has(plat.accountKey)"
              [attr.aria-label]="'Filter by ' + (plat.displayName || plat.platform) + ' ' + plat.platform + ' ' + plat.game">
-          <img *ngIf="plat.emblemBackground" [src]="resolveBungie(plat.emblemBackground)" class="absolute inset-0 w-full h-full object-cover" alt="emblem bg" />
-          <div class="absolute inset-0 bg-black/60"></div>
-          <div class="absolute bottom-0 left-0 right-0 p-3 flex flex-col gap-0.5 z-10">
+          <div class="emblem-banner">
+            <img *ngIf="plat.emblemBackground"
+                 [src]="resolveBungie(plat.emblemBackground)"
+                 class="emblem-banner__image"
+                 alt="emblem bg"
+                 (error)="hideBrokenImage($event)" />
+            <div class="emblem-banner__shade"></div>
+            <img *ngIf="plat.emblemIcon"
+                 [src]="resolveBungie(plat.emblemIcon)"
+                 class="emblem-banner__icon"
+                 alt="emblem icon"
+                 (error)="hideBrokenImage($event)" />
+          </div>
+          <div class="p-3 flex flex-col gap-0.5">
             <div class="flex items-center justify-between">
               <span class="text-slate-100 font-bold truncate">{{ plat.displayName || plat.platform }}</span>
-              <img *ngIf="plat.emblemIcon" [src]="resolveBungie(plat.emblemIcon)" class="w-6 h-6 rounded-full border border-slate-300" alt="emblem icon" />
             </div>
             <div class="flex items-center gap-2 text-slate-300 text-sm">
               <img [src]="getPlatformIconUrl(getPlatformId(plat.platform))" class="w-4 h-4" alt="platform icon" />
@@ -114,6 +155,14 @@ export class AccountCardGridComponent {
 
   resolveBungie(path: string | undefined): string {
     return path ? this.assetUrl.resolve(path) : '';
+  }
+
+  /** Keep the reserved banner box when a Bungie image 404s. */
+  hideBrokenImage(event: Event): void {
+    const img = event.target as HTMLImageElement | null;
+    if (img) {
+      img.style.display = 'none';
+    }
   }
 
   trackAccount(_index: number, plat: AccountCardPlatformStats): string {
