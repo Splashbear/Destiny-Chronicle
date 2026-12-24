@@ -228,7 +228,9 @@ export function rollupPlatformStats(input: PlatformRollupInput): PlatformStats[]
     if (!s.emblemBackground && chars && chars.length > 0) {
       const top = pickMostRecentlyPlayedCharacter(chars);
       if (top) {
-        s.emblemBackground = top.emblemBackgroundPath || top.emblemPath || undefined;
+        // D2 banners are emblemBackgroundPath; D1 banners are backgroundPath.
+        // Both are 474x96 strips. emblemPath is the square icon, not the banner.
+        s.emblemBackground = top.emblemBackgroundPath || top.backgroundPath || undefined;
         s.emblemIcon = top.emblemPath || undefined;
         s.displayName = pl.displayName;
         if (top.classType !== undefined) {

@@ -176,7 +176,41 @@ describe('account-stats-rollup', () => {
     expect(rows[0].accountKey).toBe('D2|3|1');
     expect(rows[0].totalActivities).toBe(3);
     expect(rows[0].emblemIcon).toBe('/e.png');
+    expect(rows[0].emblemBackground).toBe('/bg.png');
     expect(rows[0].className).toBe('Hunter');
+  });
+
+  it('uses the D1 character banner strip when emblemBackgroundPath is absent', () => {
+    const players = [
+      {
+        membershipId: '1',
+        game: 'D1',
+        displayName: 'Splash',
+        membershipType: 1,
+        platform: 'Xbox',
+      },
+    ] as PlayerSearchDisplay[];
+    const rows = rollupPlatformStats({
+      players,
+      charactersByKey: {
+        'D1|1': [
+          {
+            minutesPlayedTotal: 1,
+            dateLastPlayed: '2016-01-02',
+            emblemPath: '/icon.png',
+            backgroundPath: '/banner.jpg',
+            classType: 0,
+            lightLevel: 400,
+          },
+        ],
+      },
+      aggregatedTitles: [],
+      activityCountByKey: new Map([['D1|1|1', 1]]),
+      getPlayerKey: p => `${p.game}|${p.membershipId}`,
+      getClassName: () => 'Titan',
+    });
+    expect(rows[0].emblemBackground).toBe('/banner.jpg');
+    expect(rows[0].emblemIcon).toBe('/icon.png');
   });
 
   it('dedupes duplicate instanceId rows within each account key (same and cross-character) while keeping D1 and D2 separate', () => {
