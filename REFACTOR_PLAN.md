@@ -1,0 +1,30 @@
+# Player-search `@ts-nocheck` refactor plan
+
+14 files under `src/app/components/player-search` currently start with `// @ts-nocheck`.
+
+Type-error counts were measured with `npx tsc -p tsconfig.app.json --noEmit` after removing `@ts-nocheck` from that file only. Every error landed in the file being measured.
+
+Order: host adapters first, then state files, then the rest from fewest to most type errors.
+
+## Host adapters
+
+- [ ] `player-search-host-adapters.ts` — 113 type errors
+- [ ] `player-search-host-adapters-mixin.ts` — 6 type errors
+- [ ] `player-search-activity-history-host.ts` — 0 type errors
+
+## State files
+
+- [ ] `player-search-state.ts` — 18 type errors
+
+## Rest, fewest to most type errors
+
+- [ ] `player-search-activities-view.ts` — 0 type errors
+- [ ] `player-search-keyboard.ts` — 0 type errors
+- [ ] `player-search-session-reset.ts` — 0 type errors
+- [ ] `player-search-regression.ts` — 7 type errors
+- [ ] `player-search-activities-mixin.ts` — 17 type errors
+- [ ] `player-search-breakdown-mixin.ts` — 19 type errors
+- [ ] `player-search-load-mixin.ts` — 72 type errors
+- [ ] `player-search-firsts-mixin.ts` — 121 type errors
+- [ ] `player-search-firsts-methods.ts` — 128 type errors
+- [ ] `player-search-ui-mixin.ts` — 148 type errors
