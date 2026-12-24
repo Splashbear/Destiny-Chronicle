@@ -52,6 +52,40 @@ describe('AnniversaryCelebrationBannerComponent', () => {
     expect(fixture.nativeElement.querySelector('.fireside-hero__list')).toBeNull();
   });
 
+  it('labels a platform-only dungeon first with the platform', () => {
+    component.anniversaries = [
+      ann({
+        activityName: 'The Shattered Throne',
+        yearsAgo: 8,
+        type: 'guardian-first',
+        first: { type: 'dungeon' } as any,
+        firstScope: 'platform',
+        platform: 'Xbox',
+        completionDate: '2018-12-24T12:00:00Z',
+      }),
+    ];
+    component.selectedDate = '2026-12-24';
+    fixture.detectChanges();
+    const hero = fixture.nativeElement.querySelector('.fireside-hero');
+    expect(hero.textContent).toContain('Dungeon First on Xbox');
+    expect(hero.textContent).not.toMatch(/Dungeon First(?! on Xbox)/);
+  });
+
+  it('labels a platform-only First Ever with the platform', () => {
+    component.anniversaries = [
+      ann({
+        activityName: 'Homecoming',
+        yearsAgo: 9,
+        type: 'first-ever',
+        firstScope: 'platform',
+        platform: 'Xbox',
+      }),
+    ];
+    component.selectedDate = '2026-09-20';
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.fireside-hero').textContent).toContain('First Ever on Xbox');
+  });
+
   it('emits share and navigate for the featured first', () => {
     spyOn(component.shareMemory, 'emit');
     spyOn(component.navigateToFirst, 'emit');

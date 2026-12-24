@@ -13,7 +13,12 @@ import { anniversaryBannerPrecheck } from '../../utils/anniversary-banner-check'
 import { computeAnniversariesForSelectedDate as computeAnniversariesForDate } from '../../utils/compute-anniversaries-for-date';
 import { buildComputeAnniversariesDeps } from '../../utils/compute-anniversaries-deps';
 import { collectDisplayedRaidDungeonFirstsForPlayers } from '../../utils/collect-player-variant-groups';
+import { collectDisplayedRaidDungeonFirsts } from '../../utils/displayed-raid-dungeon-firsts';
+import { dedupeFirstCompletionsEarliest } from '../../utils/guardian-firsts-dedupe';
+import type { AnniversaryPlatformScope } from '../../utils/anniversary-banner-rows';
+import type { FirstsVariantGroup } from '../../utils/firsts-variant-grouping';
 import { anniversaryCardFlavor } from '../../utils/anniversary-share-flavor';
+import { anniversaryMatchesActivity, anniversaryPlatformKindLabel } from '../../utils/anniversary-first-label';
 import { formatSelectedDateLabel as formatDateLabel } from '../../utils/format-selected-date-label';
 import { sumTotalTimeForSelectedDate } from '../../utils/total-time-for-date';
 import {
@@ -508,15 +513,78 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     return computeAnniversariesForDate(buildComputeAnniversariesDeps(this as any));
   }
 
-  /** One clear per raid or dungeon version, the same records the Firsts cards render. */
+  /** One clear per raid or dungeon version, the same records the aggregate Firsts cards render. */
   protected displayedRaidDungeonFirsts(): ActivityFirstCompletion[] {
-    return collectDisplayedRaidDungeonFirstsForPlayers(this.selectedPlayers, (player) => [
-      ...this.getPlayerD2RaidVariants(player),
-      ...this.getPlayerD1RaidVariants(player),
-      ...this.getPlayerD2DungeonVariants(player),
-      ...this.getPlayerPantheonVariants(player),
-      ...this.getPlayerRiteOfTheNineVariants(player),
-    ]);
+    return collectDisplayedRaidDungeonFirsts(this.aggregateRaidDungeonVariantGroups());
+  }
+
+  /** Earliest first on each game+platform, used only for platform-scoped On This Day labels. */
+  protected platformAnniversaryScopes(): AnniversaryPlatformScope[] {
+    const scopes: AnniversaryPlatformScope[] = [];
+    const groups = new Map<string, typeof this.selectedPlayers>();
+    for (const player of this.selectedPlayers || []) {
+      const game = (player.game || (this.isD1Player(player) ? 'D1' : 'D2')) as 'D1' | 'D2';
+      const platform = player.platform || '';
+      const key = `${game}|${platform}`;
+      const list = groups.get(key) || [];
+      list.push(player);
+      groups.set(key, list);
+    }
+    for (const [key, players] of groups) {
+      const [game, platform] = key.split('|') as ['D1' | 'D2', string];
+      // Copy before earliest-dedupe: that helper writes solo flags onto its inputs.
+      const firsts = dedupeFirstCompletionsEarliest(
+        players.flatMap((player) => this.guardianFirstsMap[this.getPlayerKey(player)] || [])
+          .filter((first) => first.game === game)
+          .map((first) => ({ ...first }))
+      );
+      const displayedRaidDungeonFirsts = dedupeFirstCompletionsEarliest(
+        collectDisplayedRaidDungeonFirstsForPlayers(players, (player) => [
+          ...this.getPlayerD2RaidVariants(player),
+          ...this.getPlayerD1RaidVariants(player),
+          ...this.getPlayerD2DungeonVariants(player),
+          ...this.getPlayerPantheonVariants(player),
+          ...this.getPlayerRiteOfTheNineVariants(player),
+        ]).filter((first) => first.game === game)
+          .map((first) => ({ ...first }))
+      );
+      const firstEvers = players
+        .map((player) => {
+          const activity = this.getFirstEverForPlayer(player);
+          if (!activity) return null;
+          return {
+            activity,
+            name: this.getActivityName(activity, game === 'D1'),
+            game,
+            platform,
+            membershipId: player.membershipId,
+          };
+        })
+        .filter((row): row is NonNullable<typeof row> => !!row);
+      scopes.push({ platform, game, firsts, displayedRaidDungeonFirsts, firstEvers });
+    }
+    return scopes;
+  }
+
+  private aggregateRaidDungeonVariantGroups(): FirstsVariantGroup[] {
+    const pantheon = [
+      ...this.getGroupedPantheonEvent('legacy-pantheon'),
+      ...this.getGroupedPantheonEvent('mot-pantheon'),
+    ].map((group) => ({
+      baseName: group.baseName,
+      variants: (group.versions || []).map((first) => ({
+        version: first.name,
+        first,
+        hasClear: true,
+      })),
+    }));
+    return [
+      ...this.getAllD2RaidVariants(),
+      ...this.getAllD1RaidVariants(),
+      ...this.getAllD2DungeonVariants(),
+      ...pantheon,
+      ...this.getRiteOfTheNineDungeons(),
+    ];
   }
 
   /**
@@ -1605,11 +1673,6 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       this.dossierHeaderTitle ||
       this.selectedPlayers?.[0]?.displayName ||
       '';
-    const anniversaryIds = new Set(
-      (this.anniversaryFirsts || [])
-        .map((f: { instanceId?: string }) => String(f?.instanceId || ''))
-        .filter(Boolean)
-    );
     return pickTodayFeaturedMoment(this.groupedActivitiesByAccount, {
       getActivityName: (a, isD1) => this.getActivityName(a, isD1),
       getActivityType: (a, isD1) => {
@@ -1619,11 +1682,13 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       },
       formatTime: (period) => this.formatTime(period),
       resolveThumb: (a, isD1) => this.getActivityImage(a, isD1),
-      isFirstOrFlawless: (a) => {
+      isFirstOrFlawless: (a, isD1) => {
         const id = String(a?.activityDetails?.instanceId || '');
-        if (id && anniversaryIds.has(id)) return true;
+        if ((this.anniversaryFirsts || []).some((f) => anniversaryMatchesActivity(f, id, isD1))) return true;
         return !!(a?.isFlawless || a?.firstFlawless || a?.isSoloFlawless || a?.isFirst);
       },
+      firstKindLabel: (a, isD1) =>
+        anniversaryPlatformKindLabel(this.anniversaryFirsts, a?.activityDetails?.instanceId, isD1),
       playerName,
     });
   }

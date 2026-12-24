@@ -60,7 +60,11 @@ export function anniversaryCardFlavor(
   if (!list.length) return '';
   if (list.length === 1) return singleAnniversaryFlavor(list[0]);
 
-  const names = list.map(a => (a.activityName || '').trim() || 'that activity');
+  const names: string[] = [];
+  for (const anniversary of list) {
+    const name = (anniversary.activityName || '').trim() || 'that activity';
+    if (!names.includes(name)) names.push(name);
+  }
   const joined = formatActivityNameList(names);
   const yearSet = new Set(list.map(a => a.yearsAgo));
   const when =

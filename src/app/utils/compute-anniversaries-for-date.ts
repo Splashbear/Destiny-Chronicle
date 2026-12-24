@@ -6,6 +6,7 @@ import {
   buildAnniversaryBannerRows,
   AnniversaryBannerResolvers,
   AnniversaryFirstEverInput,
+  AnniversaryPlatformScope,
 } from './anniversary-banner-rows';
 
 export interface ComputeAnniversariesDeps {
@@ -16,6 +17,7 @@ export interface ComputeAnniversariesDeps {
   getPlayerKey(player: PlayerSearchDisplay): string;
   guardianFirstsMap: Record<string, ActivityFirstCompletion[]>;
   displayedRaidDungeonFirsts: ActivityFirstCompletion[];
+  platformScopes?: AnniversaryPlatformScope[];
   getActivityName(activity: ActivityHistory, isD1: boolean): string;
   formatDate(dateString: string): string;
   resolveIconUrl(referenceId: string | number, isD1: boolean): string | null;
@@ -76,6 +78,7 @@ export function computeAnniversariesForSelectedDate(
     ),
     displayedRaidDungeonFirsts: deps.displayedRaidDungeonFirsts,
     firstEvers,
+    platformScopes: deps.platformScopes,
     resolvers,
   });
 }

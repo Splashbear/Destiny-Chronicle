@@ -13,6 +13,7 @@ import {
 import { CommonModule } from '@angular/common';
 import { AnniversaryFirst } from '../anniversary-celebration-banner/anniversary-celebration-banner.component';
 import { anniversaryCardFlavor } from '../../utils/anniversary-share-flavor';
+import { anniversaryFirstTypeLabel } from '../../utils/anniversary-first-label';
 import { inlineImageDataUrl } from '../../utils/inline-image-data-url';
 import { exportCardElementToPng } from '../../utils/export-card-image';
 
@@ -268,21 +269,7 @@ export class DecryptedShareCardComponent implements OnChanges {
   }
 
   private labelFor(anniversary: AnniversaryFirst): string {
-    switch (anniversary.type) {
-      case 'first-ever':
-        return 'First Ever Activity';
-      case 'solo':
-        return 'Solo';
-      case 'solo-flawless':
-        return 'Solo Flawless';
-      default: {
-        const first = anniversary.first as { type?: string };
-        if (first?.type === 'story') return 'Story First';
-        if (first?.type === 'raid') return 'Raid First';
-        if (first?.type === 'dungeon') return 'Dungeon First';
-        return 'Guardian First';
-      }
-    }
+    return anniversaryFirstTypeLabel(anniversary);
   }
 
   private async prepareArt(url: string): Promise<void> {

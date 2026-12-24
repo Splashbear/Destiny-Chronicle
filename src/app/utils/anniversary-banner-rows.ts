@@ -11,6 +11,8 @@ import {
   anniversaryFirstDedupeKey,
   firstsDisplayNameWithDifficulty,
 } from './firsts-display-name';
+import { AnniversaryFirstScope } from './anniversary-first-label';
+import { dedupeFirstCompletionsEarliest } from './guardian-firsts-dedupe';
 
 export interface AnniversaryFirstEverInput {
   activity: ActivityHistory;
@@ -18,6 +20,14 @@ export interface AnniversaryFirstEverInput {
   game: 'D1' | 'D2';
   platform?: string;
   membershipId?: string;
+}
+
+export interface AnniversaryPlatformScope {
+  platform: string;
+  game: 'D1' | 'D2';
+  firsts: ActivityFirstCompletion[];
+  displayedRaidDungeonFirsts: ActivityFirstCompletion[];
+  firstEvers: AnniversaryFirstEverInput[];
 }
 
 export interface AnniversaryBannerResolvers {
@@ -38,21 +48,9 @@ export interface AnniversaryBannerResolvers {
  * Build anniversary banner rows for the selected calendar date (CODE_CLEANUP_SPEC).
  * Pure aside from resolvers for names/images/platform.
  */
-export function buildAnniversaryBannerRows(input: {
-  selectedDate: string;
-  selectedPlayersLength: number;
-  rawFirstsByPlayer: ActivityFirstCompletion[][];
-  displayedRaidDungeonFirsts: ActivityFirstCompletion[];
-  firstEvers: AnniversaryFirstEverInput[];
-  resolvers: AnniversaryBannerResolvers;
-}): AnniversaryFirst[] {
-  const { selectedDate, resolvers } = input;
-  if (!selectedDate || !input.selectedPlayersLength) return [];
-
-  const [targetYear] = selectedDate.split('-').map(Number);
-
+function mergeEarliestFirsts(lists: ActivityFirstCompletion[][]): ActivityFirstCompletion[] {
   const rawFirsts: ActivityFirstCompletion[] = [];
-  for (const list of input.rawFirstsByPlayer) {
+  for (const list of lists) {
     for (const first of list) {
       const key = guardianFirstsDedupKey(first);
       const existing = rawFirsts.find(f => guardianFirstsDedupKey(f) === key);
@@ -63,7 +61,89 @@ export function buildAnniversaryBannerRows(input: {
       }
     }
   }
-  const firsts = raidDungeonFirstsShownOnCards(rawFirsts, input.displayedRaidDungeonFirsts);
+  return rawFirsts;
+}
+
+function earliestFirstEverInputs(firstEvers: AnniversaryFirstEverInput[]): AnniversaryFirstEverInput[] {
+  const byGame = new Map<string, AnniversaryFirstEverInput>();
+  for (const candidate of firstEvers) {
+    const key = candidate.game;
+    const existing = byGame.get(key);
+    if (!existing || new Date(candidate.activity.period) < new Date(existing.activity.period)) {
+      byGame.set(key, candidate);
+    }
+  }
+  return [...byGame.values()];
+}
+
+function instanceKey(row: AnniversaryFirst): string {
+  return `${row.game}|${row.instanceId || ''}|${row.completionDate || ''}|${row.type}`;
+}
+
+export function buildAnniversaryBannerRows(input: {
+  selectedDate: string;
+  selectedPlayersLength: number;
+  rawFirstsByPlayer: ActivityFirstCompletion[][];
+  displayedRaidDungeonFirsts: ActivityFirstCompletion[];
+  firstEvers: AnniversaryFirstEverInput[];
+  platformScopes?: AnniversaryPlatformScope[];
+  resolvers: AnniversaryBannerResolvers;
+}): AnniversaryFirst[] {
+  const { selectedDate, resolvers } = input;
+  if (!selectedDate || !input.selectedPlayersLength) return [];
+
+  const overall = buildScopedAnniversaryRows({
+    selectedDate,
+    rawFirsts: mergeEarliestFirsts(input.rawFirstsByPlayer),
+    displayedRaidDungeonFirsts: dedupeFirstCompletionsEarliest(
+      input.displayedRaidDungeonFirsts.map((first) => ({ ...first }))
+    ),
+    firstEvers: earliestFirstEverInputs(input.firstEvers),
+    resolvers,
+    firstScope: 'overall',
+  });
+
+  const seen = new Set(overall.map(instanceKey));
+  const platformRows: AnniversaryFirst[] = [];
+  for (const scope of input.platformScopes || []) {
+    const rows = buildScopedAnniversaryRows({
+      selectedDate,
+      rawFirsts: mergeEarliestFirsts([scope.firsts]),
+      displayedRaidDungeonFirsts: dedupeFirstCompletionsEarliest(
+        scope.displayedRaidDungeonFirsts.map((first) => ({ ...first }))
+      ),
+      firstEvers: earliestFirstEverInputs(scope.firstEvers),
+      resolvers,
+      firstScope: 'platform',
+      platform: scope.platform,
+    });
+    for (const row of rows) {
+      const key = instanceKey(row);
+      if (seen.has(key)) continue;
+      // Same clear already celebrated as the overall first.
+      if (row.instanceId && overall.some(o => o.instanceId && o.instanceId === row.instanceId && o.game === row.game)) {
+        continue;
+      }
+      seen.add(key);
+      platformRows.push(row);
+    }
+  }
+
+  return [...overall, ...platformRows];
+}
+
+function buildScopedAnniversaryRows(input: {
+  selectedDate: string;
+  rawFirsts: ActivityFirstCompletion[];
+  displayedRaidDungeonFirsts: ActivityFirstCompletion[];
+  firstEvers: AnniversaryFirstEverInput[];
+  resolvers: AnniversaryBannerResolvers;
+  firstScope: AnniversaryFirstScope;
+  platform?: string;
+}): AnniversaryFirst[] {
+  const { selectedDate, resolvers } = input;
+  const [targetYear] = selectedDate.split('-').map(Number);
+  const firsts = raidDungeonFirstsShownOnCards(input.rawFirsts, input.displayedRaidDungeonFirsts);
 
   const matches = collectFirstsTabMilestonesOnDate(
     firsts,
@@ -91,7 +171,7 @@ export function buildAnniversaryBannerRows(input: {
       'D2') as 'D1' | 'D2';
     const completionYear = new Date(completionDate).getFullYear();
     const yearsAgo = targetYear - completionYear;
-    const platform = resolvers.resolvePlatform({
+    const platform = input.platform || resolvers.resolvePlatform({
       first,
       game,
       firstEvers: input.firstEvers,
@@ -148,6 +228,7 @@ export function buildAnniversaryBannerRows(input: {
       completionDate,
       dateLabel: resolvers.formatDate(completionDate),
       instanceId,
+      firstScope: input.firstScope,
       iconUrl,
       pgcrImageUrl,
       fireteamLabel: fireteam.label,

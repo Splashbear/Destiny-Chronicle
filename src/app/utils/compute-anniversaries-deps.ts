@@ -2,6 +2,7 @@ import { ActivityFirstCompletion } from '../models/guardian-firsts.model';
 import { ActivityHistory } from '../models/activity-history.model';
 import { PlayerSearchDisplay } from '../models/player-search-display.model';
 import { ComputeAnniversariesDeps } from './compute-anniversaries-for-date';
+import { AnniversaryPlatformScope } from './anniversary-banner-rows';
 
 /**
  * Bind component methods into ComputeAnniversariesDeps (CODE_CLEANUP_SPEC).
@@ -14,6 +15,7 @@ export function buildComputeAnniversariesDeps(host: {
   getPlayerKey(p: PlayerSearchDisplay): string;
   guardianFirstsMap: Record<string, ActivityFirstCompletion[]>;
   displayedRaidDungeonFirsts(): ActivityFirstCompletion[];
+  platformAnniversaryScopes?(): AnniversaryPlatformScope[];
   getActivityName(activity: ActivityHistory, isD1: boolean): string;
   formatDate(dateString: string): string;
   getFirstCompletionImage(first: ActivityFirstCompletion): string | unknown;
@@ -32,6 +34,7 @@ export function buildComputeAnniversariesDeps(host: {
     getPlayerKey: (p) => host.getPlayerKey(p),
     guardianFirstsMap: host.guardianFirstsMap,
     displayedRaidDungeonFirsts: host.displayedRaidDungeonFirsts(),
+    platformScopes: host.platformAnniversaryScopes?.() || [],
     getActivityName: (activity, isD1) => host.getActivityName(activity, isD1),
     formatDate: (d) => host.formatDate(d),
     resolveIconUrl: (referenceId, isD1) => {

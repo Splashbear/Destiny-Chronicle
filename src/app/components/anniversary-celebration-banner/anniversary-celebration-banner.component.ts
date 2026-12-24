@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { ActivityFirstCompletion } from '../../models/guardian-firsts.model';
 import { ActivityHistory } from '../../models/activity-history.model';
 import { anniversaryCardFlavor } from '../../utils/anniversary-share-flavor';
+import { anniversaryFirstTypeLabel, AnniversaryFirstScope } from '../../utils/anniversary-first-label';
 
 export interface AnniversaryFirst {
   first: ActivityFirstCompletion | ActivityHistory;
@@ -16,6 +17,8 @@ export interface AnniversaryFirst {
   dateLabel?: string;
   instanceId?: string;
   platform?: string;
+  /** overall = earliest completed clear across loaded accounts for that game. */
+  firstScope?: AnniversaryFirstScope;
   /** Bungie activity icon (manifest). */
   iconUrl?: string | null;
   /** Bungie PGCR / activity hero art when available. */
@@ -85,21 +88,7 @@ export class AnniversaryCelebrationBannerComponent {
   }
 
   getAnniversaryTypeLabel(anniversary: AnniversaryFirst): string {
-    switch (anniversary.type) {
-      case 'first-ever':
-        return 'First Ever Activity';
-      case 'solo':
-        return 'Solo';
-      case 'solo-flawless':
-        return 'Solo Flawless';
-      default: {
-        const first = anniversary.first as ActivityFirstCompletion;
-        if (first?.type === 'story') return 'Story First';
-        if (first?.type === 'raid') return 'Raid First';
-        if (first?.type === 'dungeon') return 'Dungeon First';
-        return 'Guardian First';
-      }
-    }
+    return anniversaryFirstTypeLabel(anniversary);
   }
 
   trackByAnniversary(_index: number, anniversary: AnniversaryFirst): string {

@@ -21,6 +21,14 @@ describe('anniversaryCardFlavor', () => {
     );
   });
 
+  it('lists a shared activity name once when overall and platform firsts share the night', () => {
+    expect(anniversaryCardFlavor([
+      { activityName: 'Homecoming', yearsAgo: 9, type: 'guardian-first' },
+      { activityName: 'Homecoming', yearsAgo: 9, type: 'guardian-first' },
+      { activityName: 'Vault of Glass', yearsAgo: 9, type: 'guardian-first' },
+    ])).toBe('Nine years ago tonight, you first cleared Homecoming and Vault of Glass.');
+  });
+
   it('uses On this day when anniversary ages differ', () => {
     expect(anniversaryCardFlavor([
       { activityName: "Darkness's Doorstep", yearsAgo: 6, type: 'guardian-first' },

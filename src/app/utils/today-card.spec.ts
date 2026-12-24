@@ -7,6 +7,7 @@ import {
   summarizeTodayCard,
   todayYearChipTrackKey,
 } from './today-card';
+import { anniversaryPlatformKindLabel } from './anniversary-first-label';
 
 describe('today-card helpers', () => {
   it('compactCareerHoursLabel drops minutes', () => {
@@ -194,6 +195,99 @@ describe('today-card helpers', () => {
     );
     expect(featured?.name).toBe('Flawless Strike');
     expect(featured?.kind).toBe('FLAWLESS');
+  });
+
+  it('pickTodayFeaturedMoment names the platform when the first is platform-only', () => {
+    const featured = pickTodayFeaturedMoment(
+      [
+        {
+          game: 'D2',
+          yearGroups: [
+            {
+              year: 2018,
+              typeGroups: [
+                {
+                  name: 'The Shattered Throne',
+                  type: 'Dungeon',
+                  activities: [{ period: '2018-12-24T18:00:00', activityDetails: { instanceId: 'throne-xbox' } }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      {
+        getActivityName: () => 'The Shattered Throne',
+        getActivityType: () => 'Dungeon',
+        formatTime: () => '6:55 PM',
+        resolveThumb: () => null,
+        isFirstOrFlawless: () => true,
+        firstKindLabel: () => 'DUNGEON FIRST ON XBOX',
+      }
+    );
+    expect(featured?.kind).toBe('DUNGEON FIRST ON XBOX');
+  });
+
+  it('pickTodayFeaturedMoment labels only the matching game when D1 and D2 share an instance ID', () => {
+    const sharedId = '9001';
+    const firsts = [
+      {
+        game: 'D1',
+        instanceId: sharedId,
+        type: 'guardian-first',
+        first: { type: 'raid' },
+        firstScope: 'overall' as const,
+        platform: 'PlayStation',
+      },
+      {
+        game: 'D2',
+        instanceId: sharedId,
+        type: 'guardian-first',
+        first: { type: 'dungeon' },
+        firstScope: 'platform' as const,
+        platform: 'Xbox',
+      },
+    ];
+    const label = (activity: { activityDetails?: { instanceId?: string } }, isD1: boolean) =>
+      anniversaryPlatformKindLabel(firsts, activity.activityDetails?.instanceId, isD1);
+    const opts = {
+      getActivityName: (_a: unknown, isD1: boolean) => (isD1 ? 'Vault of Glass' : 'The Shattered Throne'),
+      getActivityType: (_a: unknown, isD1: boolean) => (isD1 ? 'Raid' : 'Dungeon'),
+      formatTime: () => '6:55 PM',
+      resolveThumb: () => null,
+      isFirstOrFlawless: () => true,
+      firstKindLabel: label,
+    };
+    const d1 = pickTodayFeaturedMoment(
+      [{
+        game: 'D1',
+        yearGroups: [{
+          year: 2015,
+          typeGroups: [{
+            name: 'Vault of Glass',
+            type: 'Raid',
+            activities: [{ period: '2015-06-29T18:00:00', activityDetails: { instanceId: sharedId } }],
+          }],
+        }],
+      }],
+      opts
+    );
+    const d2 = pickTodayFeaturedMoment(
+      [{
+        game: 'D2',
+        yearGroups: [{
+          year: 2018,
+          typeGroups: [{
+            name: 'The Shattered Throne',
+            type: 'Dungeon',
+            activities: [{ period: '2018-12-24T18:00:00', activityDetails: { instanceId: sharedId } }],
+          }],
+        }],
+      }],
+      opts
+    );
+    expect(d1?.kind).not.toBe('DUNGEON FIRST ON XBOX');
+    expect(d2?.kind).toBe('DUNGEON FIRST ON XBOX');
   });
 
   it('todayYearChipTrackKey is stable across rebuilt objects (iOS tap needs the same DOM node)', () => {
