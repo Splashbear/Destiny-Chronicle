@@ -1,0 +1,89 @@
+/**
+ * Helpers for the manual Played With summary rebuild after the D2 social-space rule change.
+ * The API and worker never import this for request handling; the offline script does.
+ */
+import fs from 'fs';
+import path from 'path';
+import { isLegacySocialHubActivity, isSocialHubActivity, SocialHubLike } from './social-hubs';
+
+export interface SocialRebuildState {
+  version: 1;
+  completed: string[];
+  sampleMs: number[];
+  updatedAt: string;
+}
+
+export function socialRuleChanged(row: SocialHubLike): boolean {
+  return isSocialHubActivity(row) !== isLegacySocialHubActivity(row);
+}
+
+export function accountAffectedBySocialParity(rows: SocialHubLike[]): boolean {
+  return rows.some((row) => socialRuleChanged(row));
+}
+
+/** ETA for remaining accounts from a measured sample of full rebuilds. */
+export function estimateRebuildEtaMs(sampleMs: readonly number[], remaining: number): number {
+  if (!sampleMs.length || remaining <= 0) return 0;
+  const avg = sampleMs.reduce((sum, ms) => sum + ms, 0) / sampleMs.length;
+  return Math.round(avg * remaining);
+}
+
+export function formatEta(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return '0s';
+  const sec = Math.round(ms / 1000);
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+}
+
+export function defaultRebuildState(): SocialRebuildState {
+  return { version: 1, completed: [], sampleMs: [], updatedAt: new Date().toISOString() };
+}
+
+export function readRebuildState(file: string): SocialRebuildState {
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as SocialRebuildState;
+    if (raw?.version !== 1 || !Array.isArray(raw.completed)) return defaultRebuildState();
+    return {
+      version: 1,
+      completed: raw.completed.map(String),
+      sampleMs: Array.isArray(raw.sampleMs) ? raw.sampleMs.map(Number).filter((n) => Number.isFinite(n) && n >= 0) : [],
+      updatedAt: String(raw.updatedAt || ''),
+    };
+  } catch {
+    return defaultRebuildState();
+  }
+}
+
+export function writeRebuildState(file: string, state: SocialRebuildState): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const next = { ...state, updatedAt: new Date().toISOString() };
+  const tmp = `${file}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(next, null, 2));
+  fs.renameSync(tmp, file);
+}
+
+export function listAccountSummaryIds(summaryDir: string): string[] {
+  const acctDir = path.join(summaryDir, 'summaries', 'acct');
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(acctDir);
+  } catch {
+    return [];
+  }
+  return names
+    .filter((n) => n.endsWith('.json.gz'))
+    .map((n) => n.slice(0, -'.json.gz'.length))
+    .filter((id) => /^\d{1,20}$/.test(id))
+    .sort();
+}
+
+export function chunkIds(ids: readonly string[], size: number): string[][] {
+  const n = Math.max(1, Math.floor(size) || 1);
+  const out: string[][] = [];
+  for (let i = 0; i < ids.length; i += n) out.push(ids.slice(i, i + n));
+  return out;
+}

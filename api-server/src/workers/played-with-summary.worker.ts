@@ -89,7 +89,12 @@ export function needsArchiveRebuild(
 }
 
 /** Build (or incrementally refresh) one account summary. Returns the written summary. */
-export async function buildAccount(deps: BuildDeps, it: Pick<QueueItem, 'key' | 'membershipType'>, progress: (p: Omit<BuildProgress, 'updatedAt'>, force?: boolean) => void): Promise<AccountSummary> {
+export async function buildAccount(
+  deps: BuildDeps,
+  it: Pick<QueueItem, 'key' | 'membershipType'>,
+  progress: (p: Omit<BuildProgress, 'updatedAt'>, force?: boolean) => void,
+  opts?: { forceFullRebuild?: boolean }
+): Promise<AccountSummary> {
   const id = it.key; const { svc, cfg, dir, bungie, post } = deps;
   const prev = readAccountSummary(dir, id);
   const base = { accountsTotal: 1, accountsLoaded: 0, games: 0 };
@@ -97,7 +102,8 @@ export async function buildAccount(deps: BuildDeps, it: Pick<QueueItem, 'key' | 
   let archiveBuiltMaxIidExclusive: number;
   const hasV2 = !!(prev && prev.v === 2);
   const rebuildCheck = hasV2 ? needsArchiveRebuild(prev, cfg.compactMaxIid) : null;
-  const isArchiveRebuild = !!(rebuildCheck && rebuildCheck.rebuild);
+  const forceFullRebuild = opts?.forceFullRebuild === true;
+  const isArchiveRebuild = !!(rebuildCheck && rebuildCheck.rebuild) || (hasV2 && forceFullRebuild);
   if (hasV2 && !isArchiveRebuild) {
     b = AccountSummaryBuilder.fromSummary(prev);
     ({ coverage, archiveMaxIid, archiveGames, d1Games } = prev);
@@ -105,7 +111,9 @@ export async function buildAccount(deps: BuildDeps, it: Pick<QueueItem, 'key' | 
     archiveBuiltMaxIidExclusive = prev.archiveBuiltMaxIidExclusive as number;
     base.accountsLoaded = 1; base.games = prev.games;
   } else {
-    if (isArchiveRebuild) {
+    if (forceFullRebuild) {
+      log('forced full rebuild', { key: id, reason: 'd2-social-parity' });
+    } else if (isArchiveRebuild) {
       log('archive extension rebuild', { key: id, builtAgainst: rebuildCheck!.builtAgainst, compactMaxIid: cfg.compactMaxIid });
     }
     progress({ stage: 'loading_games', ...base }, true);

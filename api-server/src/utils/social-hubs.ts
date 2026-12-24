@@ -3,8 +3,9 @@
  * Exclude from player-activity lists, coverage checks, and clear/completion-oriented counts.
  * Social-space TIME still counts toward orbit/social totals on the site.
  *
- * Rule: mode === 40 (Social), OR a known D1 social hash (any mode), OR mode === 0 with a
- * known D2 hub hash, OR (when a definition name is supplied) an exact social-space name.
+ * D2 rule matches the site after PR #220: mode === 40, OR the activity hash is on the
+ * committed D2 social-definition list (Social type / mode-40 def), whatever the stored mode.
+ * D1 rule is unchanged: known D1 social hashes in any mode, plus exact D1 social names.
  * Mode 0 alone is NOT social.
  */
 
@@ -12,8 +13,10 @@ import {
   D1_SOCIAL_ACTIVITY_HASHES_LIST,
   D1_SOCIAL_EXACT_NAMES,
 } from './d1-social-hubs-data';
+import { D2_SOCIAL_ACTIVITY_HASHES_LIST } from './d2-social-spaces-data';
 
 export { D1_SOCIAL_EXACT_NAMES };
+export { D2_SOCIAL_ACTIVITY_TYPE_HASH } from './d2-social-spaces-data';
 
 /**
  * D1 Tower / Vestian Outpost / Tower-like spaces.
@@ -27,18 +30,20 @@ const D1_SOCIAL_NAME_SET: ReadonlySet<string> = new Set(
   D1_SOCIAL_EXACT_NAMES.map((n) => n.trim().toLowerCase())
 );
 
-/** Activity hashes for mode-0 hub visits (and known Tower variants). */
+/**
+ * D2 hashes whose manifest definition is a social space under the site #220 rule.
+ * Applied whatever the stored mode. Regenerated from a local DestinyActivityDefinition cache.
+ */
+export const D2_SOCIAL_ACTIVITY_HASHES: ReadonlySet<number> = new Set(
+  D2_SOCIAL_ACTIVITY_HASHES_LIST
+);
+
+/**
+ * Combined social hash set used by older call sites and SQL fallbacks.
+ * D2 members apply in any mode; D1 members apply in any mode.
+ */
 export const SOCIAL_HUB_ACTIVITY_HASHES: ReadonlySet<number> = new Set([
-  3737830648, // Tower
-  2728138991, // Tower (variant)
-  1771176108, // The Last City
-  2081550970, // The Enclave
-  3449580079, // Hall of Champions
-  2565561509, // Xur's Treasure Hoard
-  330545737, // The Farm
-  3053411168, // Last City: Eliksni Quarter
-  // Blank-named def with directActivityModeType=40 / Social mode hash (often stored as mode 0)
-  1202765834,
+  ...D2_SOCIAL_ACTIVITY_HASHES_LIST,
   ...D1_SOCIAL_ACTIVITY_HASHES_LIST,
 ]);
 
@@ -59,15 +64,42 @@ export function isD1SocialExactName(name: string | null | undefined): boolean {
   return !!n && D1_SOCIAL_NAME_SET.has(n);
 }
 
-/** True if this row is a social hub visit (mode 40, D1 Tower hash, mode-0 hub hash, or exact social name). */
-export function isSocialHubActivity(row: SocialHubLike): boolean {
+/**
+ * Old API rule (pre-#220 parity): mode 40, D1 social hash/name, or mode 0 with a
+ * short known hub hash list. Used only to detect summaries the new rule changes.
+ */
+const LEGACY_MODE0_HUB_HASHES: ReadonlySet<number> = new Set([
+  3737830648, // Tower
+  2728138991, // Tower (variant)
+  1771176108, // The Last City
+  2081550970, // The Enclave
+  3449580079, // Hall of Champions
+  2565561509, // Xûr's Treasure Hoard
+  330545737, // The Farm
+  3053411168, // Last City: Eliksni Quarter
+  1202765834, // blank social-mode def
+  ...D1_SOCIAL_ACTIVITY_HASHES_LIST,
+]);
+
+export function isLegacySocialHubActivity(row: SocialHubLike): boolean {
   const hash = Number(row.activity_hash ?? row.activityHash ?? NaN);
   if (Number.isFinite(hash) && D1_SOCIAL_ACTIVITY_HASHES.has(hash)) return true;
   const mode = Number(row.mode ?? NaN);
   if (mode === 40) return true;
   if (row.activityName != null && isD1SocialExactName(row.activityName)) return true;
   if (mode !== 0) return false;
-  return Number.isFinite(hash) && SOCIAL_HUB_ACTIVITY_HASHES.has(hash);
+  return Number.isFinite(hash) && LEGACY_MODE0_HUB_HASHES.has(hash);
+}
+
+/** True if this row is a social hub visit under the current D1 / #220 D2 rules. */
+export function isSocialHubActivity(row: SocialHubLike): boolean {
+  const hash = Number(row.activity_hash ?? row.activityHash ?? NaN);
+  if (Number.isFinite(hash) && D1_SOCIAL_ACTIVITY_HASHES.has(hash)) return true;
+  if (Number.isFinite(hash) && D2_SOCIAL_ACTIVITY_HASHES.has(hash)) return true;
+  const mode = Number(row.mode ?? NaN);
+  if (mode === 40) return true;
+  if (row.activityName != null && isD1SocialExactName(row.activityName)) return true;
+  return false;
 }
 
 /** Drop hub rows; returns kept + how many were excluded. */

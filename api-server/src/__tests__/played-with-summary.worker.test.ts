@@ -210,6 +210,43 @@ describe('Played With summary worker archive-extension rebuild', () => {
     }
   });
 
+  test('forceFullRebuild rescans even when the incremental path would keep the old summary', async () => {
+    const dir = tmp();
+    const post = new PostArchiveStore(tmp());
+    const id = '1005';
+    writeAccountSummary(
+      dir,
+      makeSummary(id, [['16500000001', 60, '2026-01-01T00:00:00Z', [id, '2001']]], {
+        archiveBuiltMaxIidExclusive: NEW_MAX,
+        coverage: { complete: true, archiveMaxIidExclusive: NEW_MAX },
+      })
+    );
+
+    const api = mockArchiveFetch([{ instanceId: '16500000002', durationSeconds: 90 }]);
+    const { svc, scanRosters } = makeMockSvc([
+      ['16500000002', '2002', 'AllyC#0003', '2026-01-11T00:00:00Z'],
+    ]);
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    try {
+      const s = await buildAccount(
+        { svc, cfg: makeCfg(NEW_MAX), dir, bungie: null, post },
+        { key: id, membershipType: 2 },
+        () => undefined,
+        { forceFullRebuild: true }
+      );
+      expect(scanRosters).toHaveBeenCalledTimes(1);
+      expect(s.archiveGames).toBe(1);
+      expect(s.g.map((g) => g[0])).toEqual(['16500000002']);
+      const rebuildLog = logSpy.mock.calls
+        .map((c) => JSON.parse(String(c[0])))
+        .find((e) => e.msg === 'forced full rebuild');
+      expect(rebuildLog).toMatchObject({ key: id, reason: 'd2-social-parity' });
+    } finally {
+      api.restore();
+    }
+  });
+
   test('(b) stays on fast incremental path when archiveBuiltMaxIidExclusive >= cfg.compactMaxIid', async () => {
     const dir = tmp();
     const post = new PostArchiveStore(tmp());

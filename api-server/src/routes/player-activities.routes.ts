@@ -48,7 +48,7 @@ function applySocialHubFilter(
   const { kept, excluded } = filterSocialHubs(activities);
   if (excluded > 0) {
     notes.push(
-      `W6: excluded ${excluded} social hub rows (mode 40 / mode-0 hub hashes)`
+      `W6: excluded ${excluded} social hub rows (mode 40 / D2 social hashes / D1 social hashes)`
     );
   }
   return { activities: kept.slice(0, limit), notes };

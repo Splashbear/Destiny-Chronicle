@@ -1,4 +1,4 @@
-import { D1_SOCIAL_ACTIVITY_HASHES, SOCIAL_HUB_ACTIVITY_HASHES } from '../utils/social-hubs';
+import { D1_SOCIAL_ACTIVITY_HASHES, D2_SOCIAL_ACTIVITY_HASHES } from '../utils/social-hubs';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Database } from 'duckdb-async';
@@ -222,15 +222,16 @@ const PERIOD_LEGACY = `strftime(CAST(replace(replace(CAST(period AS VARCHAR), 'T
 const PERIOD_COMPACT = `strftime(CAST(period AS TIMESTAMP), '%Y-%m-%dT%H:%M:%SZ')`;
 
 /**
- * Social hubs (Tower, Farm, ...) are excluded from Played With, same rule as the activity list (W6/PR #22):
- * mode 40, or mode 0 with a known hub activity hash; never mode 0 alone. Both band formats carry
- * mode + activity_hash per row, so this also covers accounts found only in 10-16B (no mode in their
- * activity list) - those bands are still read, the hub rows are dropped in the scan.
+ * Social hubs (Tower, Farm, Tharsis Outpost, ...) are excluded from Played With, same rule as
+ * the activity list and the site after PR #220: mode 40, D1 social hash, or a D2 social-definition
+ * hash whatever the stored mode. Never mode 0 alone. Both band formats carry mode + activity_hash
+ * per row, so this also covers accounts found only in 10-16B (no mode in their activity list) —
+ * those bands are still read, the hub rows are dropped in the scan.
  */
 export const HUB_CLAUSE = ` AND NOT (
   COALESCE(mode, -1) = 40
   OR activity_hash IN (${[...D1_SOCIAL_ACTIVITY_HASHES].join(',')})
-  OR (COALESCE(mode, -1) = 0 AND activity_hash IN (${[...SOCIAL_HUB_ACTIVITY_HASHES].join(',')}))
+  OR activity_hash IN (${[...D2_SOCIAL_ACTIVITY_HASHES].join(',')})
 )`;
 
 /**
