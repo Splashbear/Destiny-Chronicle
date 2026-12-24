@@ -21,6 +21,24 @@ export function accountAffectedBySocialParity(rows: SocialHubLike[]): boolean {
   return rows.some((row) => socialRuleChanged(row));
 }
 
+/**
+ * Stored summaries keep post-archive Bungie games that the archive activity list never returns.
+ * Check those instance ids against the slim PGCR store.
+ */
+export function summaryAffectedByPostArchiveSocialParity(
+  games: ReadonlyArray<readonly [string, ...unknown[]]> | null | undefined,
+  lookup: (iid: string) => { m?: number | null; h?: number | null } | null
+): boolean {
+  if (!games) return false;
+  for (const game of games) {
+    const iid = String(game?.[0] ?? '');
+    if (!iid) continue;
+    const slim = lookup(iid);
+    if (slim && socialRuleChanged({ mode: slim.m, activity_hash: slim.h })) return true;
+  }
+  return false;
+}
+
 /** ETA for remaining accounts from a measured sample of full rebuilds. */
 export function estimateRebuildEtaMs(sampleMs: readonly number[], remaining: number): number {
   if (!sampleMs.length || remaining <= 0) return 0;

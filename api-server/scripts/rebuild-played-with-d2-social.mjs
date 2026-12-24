@@ -8,9 +8,10 @@
  *
  * What it rebuilds:
  *   Per-account v2 summaries under PLAYED_WITH_SUMMARY_DIR/summaries/acct.
- *   An account is affected when any of its unfiltered D2 archive rows is classified
- *   differently by the old hub rule and the site #220 rule. Each affected account
- *   gets a forced full archive rescan (incremental refresh would keep the old games).
+ *   An account is affected when any unfiltered D2 archive row, or any stored
+ *   post-archive Bungie game, is classified differently by the old hub rule and
+ *   the site #220 rule. Each affected account gets a forced full archive rescan
+ *   (incremental refresh would keep the old games).
  *
  * Usage:
  *   node scripts/rebuild-played-with-d2-social.mjs              # detect only
@@ -26,6 +27,7 @@
  *   --restart          ignore an existing resume file
  *
  * Resume: rerun the same --apply command. Completed membership ids are skipped.
+ * Stop the Played With worker before --apply so it cannot rewrite the same summaries.
  */
 import fs from 'fs';
 import path from 'path';
@@ -34,29 +36,6 @@ import { fileURLToPath } from 'url';
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
-
-function loadDist(rel) {
-  const p = path.join(here, '..', 'dist', rel);
-  if (!fs.existsSync(p)) {
-    console.error('Missing', p, '- run npm run build in api-server first.');
-    process.exit(2);
-  }
-  return require(p);
-}
-
-const {
-  accountAffectedBySocialParity,
-  chunkIds,
-  defaultRebuildState,
-  estimateRebuildEtaMs,
-  formatEta,
-  listAccountSummaryIds,
-  readRebuildState,
-  writeRebuildState,
-} = loadDist('utils/played-with-social-rebuild.js');
-const { loadPlayedWithConfig, PlayedWithService } = loadDist('services/played-with.service.js');
-const { buildAccount, bungieKey } = loadDist('workers/played-with-summary.worker.js');
-const { BungieLite, PostArchiveStore } = loadDist('services/post-archive.js');
 
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
@@ -78,7 +57,37 @@ if (!dir) {
   process.exit(2);
 }
 
+// Worker module reads PLAYED_WITH_SUMMARY_API; set it before load so --api is honored on --apply.
+process.env.PLAYED_WITH_SUMMARY_API = api;
+
+function loadDist(rel) {
+  const p = path.join(here, '..', 'dist', rel);
+  if (!fs.existsSync(p)) {
+    console.error('Missing', p, '- run npm run build in api-server first.');
+    process.exit(2);
+  }
+  return require(p);
+}
+
+const {
+  accountAffectedBySocialParity,
+  chunkIds,
+  defaultRebuildState,
+  estimateRebuildEtaMs,
+  formatEta,
+  listAccountSummaryIds,
+  readRebuildState,
+  summaryAffectedByPostArchiveSocialParity,
+  writeRebuildState,
+} = loadDist('utils/played-with-social-rebuild.js');
+const { loadPlayedWithConfig, PlayedWithService } = loadDist('services/played-with.service.js');
+const { buildAccount, bungieKey } = loadDist('workers/played-with-summary.worker.js');
+const { BungieLite, PostArchiveStore } = loadDist('services/post-archive.js');
+const { readAccountSummary } = loadDist('services/played-with-account.js');
+
 const httpFetch = (u) => globalThis.fetch(u);
+const postRoot = (process.env.PLAYED_WITH_POST_ARCHIVE_DIR || '').trim() || path.join(path.dirname(path.resolve(dir)), 'pgcr_post_archive');
+const post = new PostArchiveStore(postRoot);
 
 async function loadUnfilteredD2(id) {
   const r = await httpFetch(`${api}/players/${id}/activities?limit=100000&includePartial=1&game=D2&includeSocialHubs=1`);
@@ -88,6 +97,12 @@ async function loadUnfilteredD2(id) {
   return (j.activities || []).filter((a) => (a.game ?? 'D2') === 'D2');
 }
 
+function accountNeedsRebuild(id, archiveRows) {
+  if (accountAffectedBySocialParity(archiveRows)) return true;
+  const prev = readAccountSummary(dir, id);
+  return summaryAffectedByPostArchiveSocialParity(prev?.g, (iid) => post.get(iid));
+}
+
 async function main() {
   const ids = listAccountSummaryIds(dir);
   console.log(JSON.stringify({ msg: 'scan start', summaries: ids.length, apply, api }));
@@ -95,12 +110,12 @@ async function main() {
   const affected = [];
   for (const id of ids) {
     const rows = await loadUnfilteredD2(id);
-    if (accountAffectedBySocialParity(rows)) affected.push(id);
+    if (accountNeedsRebuild(id, rows)) affected.push(id);
   }
   console.log(JSON.stringify({ msg: 'affected', count: affected.length, summaries: ids.length }));
 
   if (!apply) {
-    console.log('Detect-only. Re-run with --apply after the API release and Played With worker restart.');
+    console.log('Detect-only. Stop the Played With worker, then re-run with --apply after the API release.');
     console.log('A full rebuild historically takes about 2 minutes median / 4 minutes average per account.');
     return;
   }
@@ -116,8 +131,6 @@ async function main() {
   const todo = affected.filter((id) => !done.has(id));
   console.log(JSON.stringify({ msg: 'rebuild plan', todo: todo.length, alreadyDone: affected.length - todo.length, chunkSize, sampleN }));
 
-  const postRoot = (process.env.PLAYED_WITH_POST_ARCHIVE_DIR || '').trim() || path.join(path.dirname(path.resolve(dir)), 'pgcr_post_archive');
-  const post = new PostArchiveStore(postRoot);
   const key = bungieKey();
   const bungie = key ? new BungieLite(key) : null;
 
@@ -129,7 +142,7 @@ async function main() {
         { svc, cfg, dir, bungie, post },
         { key: id },
         () => undefined,
-        { forceFullRebuild: true }
+        { forceFullRebuild: true, apiBase: api }
       );
     } finally {
       await svc.close();

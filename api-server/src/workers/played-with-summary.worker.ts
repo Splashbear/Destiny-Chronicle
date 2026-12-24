@@ -18,7 +18,10 @@ import { AccountSummary, AccountSummaryBuilder, readAccountSummary, writeAccount
 import { accountInfo, BungieLite, fetchMissing, historyAbove, PostArchiveStore, rosterAllowed } from '../services/post-archive';
 
 const env = process.env;
-const API = (env.PLAYED_WITH_SUMMARY_API || 'http://127.0.0.1:3001').replace(/\/$/, '');
+/** Archive API base. Read at call time so a rebuild script can set PLAYED_WITH_SUMMARY_API after this module loads. */
+export function summaryApiBase(override?: string): string {
+  return (override || env.PLAYED_WITH_SUMMARY_API || 'http://127.0.0.1:3001').replace(/\/$/, '');
+}
 const REFRESH_MS = (Number(env.PLAYED_WITH_REFRESH_HOURS) || 168) * 3600_000;
 const IDLE_MS = Number(env.PLAYED_WITH_IDLE_MS) || 30_000;
 const NAME_TOP = Math.max(0, Number(env.PLAYED_WITH_NAME_TOP ?? 2000));
@@ -36,9 +39,10 @@ export function bungieKey(): string {
 }
 
 /** D2 archive games of one account (D1 counted separately: the Played With index is D2 only). */
-export async function loadAccountGames(id: string): Promise<{ instances: PlayerInstance[]; maxIid: bigint; d1Games: number }> {
+export async function loadAccountGames(id: string, apiBase?: string): Promise<{ instances: PlayerInstance[]; maxIid: bigint; d1Games: number }> {
+  const api = summaryApiBase(apiBase);
   const get = async (game: string) => {
-    const r = await httpFetch(`${API}/players/${id}/activities?limit=100000&includePartial=1&game=${game}`);
+    const r = await httpFetch(`${api}/players/${id}/activities?limit=100000&includePartial=1&game=${game}`);
     if (r.status === 404) return { activities: [], partialInstanceIds: [] };
     if (!r.ok) throw new Error(`activities ${id}: HTTP ${r.status}`);
     return r.json();
@@ -93,7 +97,7 @@ export async function buildAccount(
   deps: BuildDeps,
   it: Pick<QueueItem, 'key' | 'membershipType'>,
   progress: (p: Omit<BuildProgress, 'updatedAt'>, force?: boolean) => void,
-  opts?: { forceFullRebuild?: boolean }
+  opts?: { forceFullRebuild?: boolean; apiBase?: string }
 ): Promise<AccountSummary> {
   const id = it.key; const { svc, cfg, dir, bungie, post } = deps;
   const prev = readAccountSummary(dir, id);
@@ -117,7 +121,7 @@ export async function buildAccount(
       log('archive extension rebuild', { key: id, builtAgainst: rebuildCheck!.builtAgainst, compactMaxIid: cfg.compactMaxIid });
     }
     progress({ stage: 'loading_games', ...base }, true);
-    const loaded = await loadAccountGames(id);
+    const loaded = await loadAccountGames(id, opts?.apiBase);
     base.accountsLoaded = 1; base.games = loaded.instances.length;
     progress({ stage: 'loading_games', ...base }, true);
     const scan = await svc.scanRosters([id], loaded.instances, (p) => progress({ ...base, ...p }, p.stage === 'ranking'));
@@ -213,7 +217,7 @@ async function main(): Promise<void> {
   const store = new SummaryStore(dir); store.ensure();
   const key = bungieKey();
   const post = new PostArchiveStore((env.PLAYED_WITH_POST_ARCHIVE_DIR || '').trim() || path.join(path.dirname(path.resolve(dir)), 'pgcr_post_archive'));
-  log('worker start', { api: API, refreshHours: REFRESH_MS / 3600_000, bungie: !!key, postArchive: post.root });
+  log('worker start', { api: summaryApiBase(), refreshHours: REFRESH_MS / 3600_000, bungie: !!key, postArchive: post.root });
   for (;;) {
     const q = store.readQueue(); const added = store.ingest(q); store.writeQueue(q);
     if (added) log('enqueued', { added });

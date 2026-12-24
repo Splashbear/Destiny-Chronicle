@@ -55,6 +55,8 @@ describe('per-account Played With merge', () => {
 
   test('gzip file round trip and incremental builder keeps old games', () => {
     const dir = tmp(); writeAccountSummary(dir, A);
+    const leftover = fs.readdirSync(path.join(dir, 'summaries', 'acct')).filter((n) => n.endsWith('.tmp'));
+    expect(leftover).toEqual([]);
     const r = readAccountSummary(dir, 'A')!;
     expect(r.games).toBe(2);
     const b = AccountSummaryBuilder.fromSummary(r);

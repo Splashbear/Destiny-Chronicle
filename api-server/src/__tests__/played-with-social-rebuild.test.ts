@@ -9,6 +9,7 @@ import {
   listAccountSummaryIds,
   readRebuildState,
   socialRuleChanged,
+  summaryAffectedByPostArchiveSocialParity,
   writeRebuildState,
 } from '../utils/played-with-social-rebuild';
 
@@ -30,6 +31,22 @@ describe('Played With D2 social rebuild helpers', () => {
       { mode: 4, activity_hash: 1 },
       { mode: 40, activity_hash: 3 },
     ])).toBe(false);
+  });
+
+  test('stored post-archive games are checked when the archive list has no social extras', () => {
+    const games: Array<[string, number, string, number[]]> = [
+      ['16000000001', 60, '2026-12-01T00:00:00Z', []],
+      ['16000000002', 90, '2026-12-02T00:00:00Z', []],
+    ];
+    const store = new Map<string, { m: number; h: number }>([
+      ['16000000002', { m: 6, h: 1477356389 }],
+    ]);
+    expect(summaryAffectedByPostArchiveSocialParity(games, (iid) => store.get(iid) || null)).toBe(true);
+    expect(summaryAffectedByPostArchiveSocialParity(
+      [['16000000001', 60, '2026-12-01T00:00:00Z', []]],
+      () => ({ m: 4, h: 2693136602 })
+    )).toBe(false);
+    expect(summaryAffectedByPostArchiveSocialParity(games, () => null)).toBe(false);
   });
 
   test('ETA uses the measured sample average', () => {
