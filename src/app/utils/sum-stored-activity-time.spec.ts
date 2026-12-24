@@ -36,6 +36,24 @@ describe('sumStoredActivityTime', () => {
     expect(sum.atLeast).toBe(false);
   });
 
+  it('excludes one Xûr\'s Treasure Hoard row by activity hash', () => {
+    const sum = sumStoredActivityTime([
+      { ...row({ instanceId: 'raid', mode: 4, seconds: 600 }), game: 'D2' },
+      {
+        ...row({ instanceId: 'hoard', mode: 0, referenceId: '2565561509', seconds: 308 }),
+        game: 'D2',
+        activityDetails: {
+          instanceId: 'hoard',
+          mode: 0,
+          referenceId: '2565561509',
+          activityTypeHash: 951708808,
+        },
+      },
+    ]);
+    expect(sum.seconds).toBe(600);
+    expect(sum.counted).toBe(1);
+  });
+
   it('excludes social spaces (mode 40 and D1 Tower hashes)', () => {
     const sum = sumStoredActivityTime([
       row({ instanceId: 'raid', mode: 4, seconds: 600 }),

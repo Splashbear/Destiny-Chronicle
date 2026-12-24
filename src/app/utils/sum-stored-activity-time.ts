@@ -52,10 +52,10 @@ export function isStoredSocialActivity(row: any): boolean {
       activityTypeHash: activityType,
       activityType: row?.activityType ?? row?.activityDetails?.activityType,
       isSocial: row?.isSocial,
-    }, activityType);
+    }, activityType, ref);
   }
   // Game missing: keep the D1 hash/mode check and the D2 Social-type check separate.
-  return isSocialActivity(mode, null, ref) || isD2SocialSpace(mode, null, activityType);
+  return isSocialActivity(mode, null, ref) || isD2SocialSpace(mode, null, activityType, ref);
 }
 
 /**

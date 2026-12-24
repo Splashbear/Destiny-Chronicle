@@ -651,7 +651,8 @@ export class ActivityHistoryLoaderService {
           return !isD2SocialSpace(
             a.activityDetails?.mode,
             def,
-            (a.activityDetails as { activityTypeHash?: string | number } | undefined)?.activityTypeHash
+            (a.activityDetails as { activityTypeHash?: string | number } | undefined)?.activityTypeHash,
+            ref
           );
         }
         return !isSocialActivity(a.activityDetails?.mode, def, ref);

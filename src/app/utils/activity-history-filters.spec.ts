@@ -66,6 +66,16 @@ describe('activity-history-filters', () => {
       })).toBeTrue();
     });
 
+    it('excludes Xûr\'s Treasure Hoard by activity hash', () => {
+      expect(isD2SocialSpace(0, {
+        activityTypeHash: 951708808,
+        directActivityModeType: 6,
+        activityModeTypes: [6, 7],
+      }, null, '2565561509')).toBeTrue();
+      expect(isD2ManifestSocialModeZero('D2', 0, { directActivityModeType: 6 }, null, 2565561509)).toBeTrue();
+      expect(isD2SocialSpace(0, { directActivityModeType: 6, activityModeTypes: [6] }, null, '1148989311')).toBeFalse();
+    });
+
     it('keeps Forge Ignition', () => {
       expect(isD2SocialSpace(0, {
         activityTypeHash: 838603889,

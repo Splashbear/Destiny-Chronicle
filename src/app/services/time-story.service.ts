@@ -323,7 +323,9 @@ export class TimeStoryService {
           rowGame === 'D2' &&
           isD2SocialSpace(
             row.mode,
-            row.activityHash != null ? this.manifest?.getActivityDefinitionRaw?.(row.activityHash) : null
+            row.activityHash != null ? this.manifest?.getActivityDefinitionRaw?.(row.activityHash) : null,
+            undefined,
+            row.activityHash
           )
         ) {
           continue;

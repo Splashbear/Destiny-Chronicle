@@ -34,16 +34,18 @@ const D1_SOCIAL_NAME_SET: ReadonlySet<string> = new Set(
  * D2 hashes whose manifest definition is a social space under the site #220 rule.
  * Applied whatever the stored mode. Regenerated from a local DestinyActivityDefinition cache.
  */
-export const D2_SOCIAL_ACTIVITY_HASHES: ReadonlySet<number> = new Set(
-  D2_SOCIAL_ACTIVITY_HASHES_LIST
-);
+export const D2_SOCIAL_ACTIVITY_HASHES: ReadonlySet<number> = new Set([
+  ...D2_SOCIAL_ACTIVITY_HASHES_LIST,
+  // Manifest mode is Patrol / type Explore, but this hub must never count.
+  2565561509, // Xûr's Treasure Hoard
+]);
 
 /**
  * Combined social hash set used by older call sites and SQL fallbacks.
  * D2 members apply in any mode; D1 members apply in any mode.
  */
 export const SOCIAL_HUB_ACTIVITY_HASHES: ReadonlySet<number> = new Set([
-  ...D2_SOCIAL_ACTIVITY_HASHES_LIST,
+  ...D2_SOCIAL_ACTIVITY_HASHES,
   ...D1_SOCIAL_ACTIVITY_HASHES_LIST,
 ]);
 

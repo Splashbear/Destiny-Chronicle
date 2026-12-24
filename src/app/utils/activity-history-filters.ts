@@ -22,6 +22,14 @@ export const SOCIAL_ACTIVITY_MODE = 40;
  */
 export const D2_SOCIAL_ACTIVITY_TYPE_HASH = 4151112093;
 
+/**
+ * D2 activity hashes that are social spaces even when the manifest mode is not Social.
+ * Xûr's Treasure Hoard is stored as mode 0 and tagged Explore / Patrol.
+ */
+export const D2_SOCIAL_ACTIVITY_HASHES: ReadonlySet<string> = new Set([
+  '2565561509', // Xûr's Treasure Hoard
+]);
+
 export { D1_SOCIAL_EXACT_NAMES };
 
 /**
@@ -54,6 +62,8 @@ export interface ActivityDefLike {
   /** Manifest activity type name, or the activity's own stored type. */
   activityTypeName?: string | null;
   activityType?: string | number | null;
+  /** DestinyActivityDefinition.hash when the full definition is available. */
+  hash?: number | string | null;
 }
 
 /** Exact whole-name match against known D1 social spaces (case-insensitive). */
@@ -103,8 +113,11 @@ export function isD2SocialActivityType(type: unknown): boolean {
 export function isD2SocialSpace(
   mode: unknown,
   def?: ActivityDefLike | null,
-  activityType?: unknown
+  activityType?: unknown,
+  referenceId?: string | number | null
 ): boolean {
+  const hash = referenceId ?? def?.hash;
+  if (hash != null && hash !== '' && D2_SOCIAL_ACTIVITY_HASHES.has(String(hash))) return true;
   if (Number(mode) === SOCIAL_ACTIVITY_MODE) return true;
   if (isD2SocialActivityType(activityType)) return true;
   if (!def) return false;
@@ -127,10 +140,11 @@ export function isD2ManifestSocialModeZero(
   game: string | null | undefined,
   mode: unknown,
   def?: ActivityDefLike | null,
-  activityType?: unknown
+  activityType?: unknown,
+  referenceId?: string | number | null
 ): boolean {
   if (game === 'D1') return false;
-  return isD2SocialSpace(mode, def, activityType);
+  return isD2SocialSpace(mode, def, activityType, referenceId);
 }
 
 /** Instance id from a stored row or a Bungie history row. */
