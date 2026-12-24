@@ -1,0 +1,21 @@
+{
+  "label": "fixture D2 account for site #220 social parity",
+  "siteGamesAfter220": 6,
+  "rows": [
+    { "instance_id": "1001", "mode": 4, "activity_hash": 2693136602, "duration_seconds": 900, "game": "D2", "def": { "activityTypeHash": 2043403989, "directActivityModeType": 4, "activityModeTypes": [4], "activityName": "Leviathan" } },
+    { "instance_id": "1002", "mode": 3, "activity_hash": 2327434505, "duration_seconds": 600, "game": "D2", "def": { "activityTypeHash": 4110605575, "directActivityModeType": 3, "activityModeTypes": [3, 7], "activityName": "Strike" } },
+    { "instance_id": "1003", "mode": 0, "activity_hash": 1148989311, "duration_seconds": 480, "game": "D2", "def": { "activityTypeHash": 1728319841, "directActivityModeType": 6, "activityModeTypes": [6], "activityName": "Arena: Breach Executable (Expert)" } },
+    { "instance_id": "1004", "mode": 0, "activity_hash": 1019949956, "duration_seconds": 420, "game": "D2", "def": { "activityTypeHash": 838603889, "directActivityModeType": 2, "activityModeTypes": [2, 7], "activityName": "Forge Ignition" } },
+    { "instance_id": "1005", "mode": 6, "activity_hash": 333, "duration_seconds": 300, "game": "D2", "def": { "activityTypeHash": 3497767639, "directActivityModeType": 6, "activityModeTypes": [6], "activityName": "Patrol" } },
+    { "instance_id": "1006", "mode": 0, "activity_hash": 2565561509, "duration_seconds": 180, "game": "D2", "def": { "activityTypeHash": 951708808, "directActivityModeType": 6, "activityModeTypes": [6, 7], "activityName": "Xur Treasure Hoard" } },
+    { "instance_id": "2001", "mode": 6, "activity_hash": 1477356389, "duration_seconds": 120, "game": "D2", "def": { "activityTypeHash": 4151112093, "directActivityModeType": 6, "activityModeTypes": [6, 7], "activityName": "Tharsis Outpost" } },
+    { "instance_id": "2002", "mode": 0, "activity_hash": 4140517944, "duration_seconds": 90, "game": "D2", "def": { "activityTypeHash": 4151112093, "directActivityModeType": 6, "activityModeTypes": [6, 7], "activityName": "Tharsis Outpost" } },
+    { "instance_id": "2003", "mode": 6, "activity_hash": 2535003759, "duration_seconds": 80, "game": "D2", "def": { "activityTypeHash": 4151112093, "directActivityModeType": 6, "activityModeTypes": [6, 7], "activityName": "The Rite of the Nine" } },
+    { "instance_id": "2004", "mode": 6, "activity_hash": 3965088759, "duration_seconds": 70, "game": "D2", "def": { "activityTypeHash": 4151112093, "directActivityModeType": 6, "activityModeTypes": [6, 7], "activityName": "The Farm" } },
+    { "instance_id": "2005", "mode": 6, "activity_hash": 3124175325, "duration_seconds": 60, "game": "D2", "def": { "activityTypeHash": 4151112093, "directActivityModeType": 6, "activityModeTypes": [6, 7], "activityName": "Last City: Eliksni Quarter" } },
+    { "instance_id": "2006", "mode": 6, "activity_hash": 2128524205, "duration_seconds": 50, "game": "D2", "def": { "activityTypeHash": 4151112093, "directActivityModeType": 6, "activityModeTypes": [6, 7], "activityName": "Hall of Champions" } },
+    { "instance_id": "2007", "mode": 4, "activity_hash": 3737830648, "duration_seconds": 40, "game": "D2", "def": { "activityTypeHash": 1589650888, "directActivityModeType": 40, "activityModeTypes": [40], "activityName": "Tower" } },
+    { "instance_id": "2008", "mode": 40, "activity_hash": 330545737, "duration_seconds": 30, "game": "D2", "def": { "activityTypeHash": 1589650888, "directActivityModeType": 40, "activityModeTypes": [40], "activityName": "The Farm" } },
+    { "instance_id": "3001", "mode": 0, "activity_hash": 2330516073, "duration_seconds": 200, "game": "D1", "def": { "activityName": "Tower" } }
+  ]
+}

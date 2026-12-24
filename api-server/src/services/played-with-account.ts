@@ -45,7 +45,7 @@ export function accountSummaryPath(dir: string, id: string): string { return pat
 
 export function writeAccountSummary(dir: string, s: AccountSummary): void {
   const p = accountSummaryPath(dir, s.id); fs.mkdirSync(path.dirname(p), { recursive: true });
-  const tmp = `${p}.tmp`; fs.writeFileSync(tmp, zlib.gzipSync(JSON.stringify(s))); fs.renameSync(tmp, p);
+  const tmp = `${p}.${process.pid}.tmp`; fs.writeFileSync(tmp, zlib.gzipSync(JSON.stringify(s))); fs.renameSync(tmp, p);
   cache.delete(p);
 }
 

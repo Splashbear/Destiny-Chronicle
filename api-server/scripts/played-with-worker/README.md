@@ -14,4 +14,11 @@ multi-minute band scan. Played With stays hidden on the site; this only fills th
   An item left `running` by a crash is retried (max 3 attempts, then `failed`; a new lookup re-queues it).
 - **Logs:** `worker.log`, JSON lines with the account key, games, partners and ms. No visitor data.
 - **Needs:** the archive API (`PLAYED_WITH_SUMMARY_API`) up for activity lists, and the index drives mounted.
+- **D2 social parity rebuild:** after deploying the #220 social hash rule, restart this worker so live
+  roster scans use the new filter. Then **stop the worker** before
+  `node scripts/rebuild-played-with-d2-social.mjs --apply`, and start it again after the rebuild finishes.
+  `--apply` needs a Bungie API key. If Bungie fill is skipped or fails, the previous summary is restored
+  and that membership id is not marked completed.
+  Detect-only (`node scripts/rebuild-played-with-d2-social.mjs`) can run while the worker is stopped or idle.
+  The script is manual, resumable, and never started by the API or this worker.
 - Runs on the home PC for now; move to the OptiPlex with the indexes (same env file, re-run install-task.ps1).

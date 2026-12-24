@@ -1,5 +1,7 @@
 import {
+  D2_SOCIAL_ACTIVITY_HASHES,
   filterSocialHubs,
+  isLegacySocialHubActivity,
   isSocialHubActivity,
   SOCIAL_HUB_ACTIVITY_HASHES,
 } from '../utils/social-hubs';
@@ -22,9 +24,11 @@ describe('W6 social hub filter', () => {
     expect(isSocialHubActivity({ mode: 0, activity_hash: 1202765834 })).toBe(true);
   });
 
-  test('raid/strike modes are kept', () => {
-    expect(isSocialHubActivity({ mode: 4, activity_hash: 3737830648 })).toBe(false);
+  test('D2 social hashes are hubs whatever the stored mode; real raid/strike hashes are kept', () => {
+    expect(isSocialHubActivity({ mode: 4, activity_hash: 3737830648 })).toBe(true);
+    expect(isSocialHubActivity({ mode: 6, activity_hash: 1477356389 })).toBe(true);
     expect(isSocialHubActivity({ mode: 6, activity_hash: 123 })).toBe(false);
+    expect(isSocialHubActivity({ mode: 4, activity_hash: 2693136602 })).toBe(false);
   });
 
   test('D1 Tower hashes are social regardless of mode', () => {
@@ -46,12 +50,18 @@ describe('W6 social hub filter', () => {
     expect(kept.map((r) => r.mode)).toEqual([4, 2]);
   });
 
-  test('hub hash set includes named hubs from oddity report', () => {
+  test('hub hash set includes D2 social defs and D1 towers', () => {
     for (const h of [
-      3737830648, 2728138991, 1771176108, 2081550970, 3449580079, 2565561509, 330545737,
-      3053411168,
+      3737830648, 2728138991, 1771176108, 2081550970, 3449580079, 330545737,
+      3053411168, 1477356389, 4140517944, 3965088759, 3124175325, 2128524205,
+      2535003759,
     ]) {
       expect(SOCIAL_HUB_ACTIVITY_HASHES.has(h)).toBe(true);
+      expect(D2_SOCIAL_ACTIVITY_HASHES.has(h)).toBe(true);
     }
+    // Xûr's Treasure Hoard is not Social under the site #220 rule.
+    expect(D2_SOCIAL_ACTIVITY_HASHES.has(2565561509)).toBe(false);
+    expect(isSocialHubActivity({ mode: 0, activity_hash: 2565561509 })).toBe(false);
+    expect(isLegacySocialHubActivity({ mode: 0, activity_hash: 2565561509 })).toBe(true);
   });
 });
