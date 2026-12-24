@@ -1,11 +1,31 @@
-// @ts-nocheck
 /** Host adapter factories extracted from PlayerSearchComponent (CODE_CLEANUP_SPEC). */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { getCharacterId } from "../../utils/character-profile";
 import { baseActivityNameFromVersioned } from "../../utils/date-activity-grouping";
 import type { AccountLoadingStatus } from "../../models/account-loading-status.model";
+import type { PlayerSearchResult } from "../../core/data/bungie-api.service";
+import type { GameGroup } from "./player-search.types";
+import type { PlayerSearchInitHost } from "../../services/player-search-init.service";
+import type { FavoritesLoadHost } from "../../services/favorites-load.service";
+import type { PlayerSelectLoadHost } from "../../services/player-select-load.service";
+import type { PlayerAccountSyncHost } from "../../services/player-account-sync.service";
+import type { ProfileCharacterLoadHost } from "../../services/profile-character-loader.service";
+import type { ActivityHistoryLoadHost } from "../../services/activity-history-loader.service";
+import type { DateActivityGroupingHost } from "../../services/date-activity-grouping.service";
+import type { FilteredActivitiesBrowseHost } from "../../services/filtered-activities-browse.service";
+import type { AccountStatsCalculatorHost } from "../../services/account-stats-calculator.service";
+import type { DateSelectFlowHost } from "../../services/date-select-flow.service";
+import type { PlayerSearchFlowHost } from "../../services/player-search-flow.service";
+import type { PlayerSearchTabChangeHost } from "../../services/player-search-tab-change.service";
+import type { PlayerSelectionClearHost, PlayerSelectionRemoveHost } from "../../services/player-selection-clear.service";
+import type { GuardianFirstsLoadHost } from "../../services/guardian-firsts-load.service";
+import type { ActivityBreakdownLoadHost } from "../../services/activity-breakdown-load.service";
+import type { AccountLoadingStatusHost } from "../../services/account-loading-status.service";
+import type { TitlesTabLoadHost } from "../../services/titles-tab-load.service";
+import type { ExportShareFlowHost } from "../../services/export-share-flow.service";
+import type { ArchiveExportFlowHost } from "../../services/archive-export-flow.service";
 
-export function build_asPlayerSearchInitHost(c: any) {
+export function build_asPlayerSearchInitHost(c: any): PlayerSearchInitHost {
   return {
     installRegressionProbe: () => c.installRegressionProbe(),
     isOfflineArchiveMode: () => c.isOfflineArchiveMode,
@@ -58,7 +78,7 @@ export function build_asPlayerSearchInitHost(c: any) {
   };
 }
 
-export function build_asFavoritesLoadHost(c: any) {
+export function build_asFavoritesLoadHost(c: any): FavoritesLoadHost {
   return {
     ...c.asPlayerAccountSyncHost(),
     getCurrentLoadToken: () => c.currentLoadToken,
@@ -131,7 +151,7 @@ export function build_asFavoritesLoadHost(c: any) {
   };
 }
 
-export function build_asPlayerSelectLoadHost(c: any) {
+export function build_asPlayerSelectLoadHost(c: any): PlayerSelectLoadHost {
   return {
     ...c.asPlayerAccountSyncHost(),
     getSelectedPlayers: () => c.selectedPlayers,
@@ -203,7 +223,7 @@ export function build_asPlayerSelectLoadHost(c: any) {
   };
 }
 
-export function build_asPlayerAccountSyncHost(c: any) {
+export function build_asPlayerAccountSyncHost(c: any): PlayerAccountSyncHost {
   return {
     isD1Player: (p) => c.isD1Player(p),
     runWithPlayerSyncLimit: (task) => c.runWithPlayerSyncLimit(task),
@@ -216,7 +236,7 @@ export function build_asPlayerAccountSyncHost(c: any) {
   };
 }
 
-export function build_asProfileCharacterLoadHost(c: any) {
+export function build_asProfileCharacterLoadHost(c: any): ProfileCharacterLoadHost {
   return {
     getPlayerKey: (p) => c.getPlayerKey(p),
     isD1Player: (p) => c.isD1Player(p),
@@ -282,7 +302,7 @@ export function build_asProfileCharacterLoadHost(c: any) {
   };
 }
 
-export function build_asActivityHistoryLoadHost(c: any) {
+export function build_asActivityHistoryLoadHost(c: any): ActivityHistoryLoadHost {
   return {
     setCharacterActivityLoading: (k, v) => c.setCharacterActivityLoading(k, v),
     setCharacterActivityError: (k, m) => c.setCharacterActivityError(k, m),
@@ -305,7 +325,7 @@ export function build_asActivityHistoryLoadHost(c: any) {
   };
 }
 
-export function build_asDateActivityGroupingHost(c: any) {
+export function build_asDateActivityGroupingHost(c: any): DateActivityGroupingHost {
   return {
     getFilteredActivitiesForDate: () => c.filteredActivitiesForDate,
     setGroupedActivitiesByAccount: (groups: any) => {
@@ -328,7 +348,7 @@ export function build_asDateActivityGroupingHost(c: any) {
   };
 }
 
-export function build_asFilteredActivitiesBrowseHost(c: any) {
+export function build_asFilteredActivitiesBrowseHost(c: any): FilteredActivitiesBrowseHost {
   return {
     beginLoadToken: (markComplete) =>
       markComplete ? ++c.currentLoadToken : c.currentLoadToken,
@@ -415,7 +435,7 @@ export function build_asFilteredActivitiesBrowseHost(c: any) {
   };
 }
 
-export function build_asAccountStatsCalculatorHost(c: any) {
+export function build_asAccountStatsCalculatorHost(c: any): AccountStatsCalculatorHost {
   return {
     beginStatsToken: () => ++c.statsCalcToken,
     getCurrentStatsToken: () => c.statsCalcToken,
@@ -476,7 +496,7 @@ export function build_asAccountStatsCalculatorHost(c: any) {
   };
 }
 
-export function build_asDateSelectFlowHost(c: any) {
+export function build_asDateSelectFlowHost(c: any): DateSelectFlowHost {
   return {
     getSelectedYear: () => c.selectedYear || new Date().getFullYear(),
     setSelectedYear: (year: number) => {
@@ -537,7 +557,7 @@ export function build_asDateSelectFlowHost(c: any) {
   };
 }
 
-export function build_asPlayerSearchFlowHost(c: any) {
+export function build_asPlayerSearchFlowHost(c: any): PlayerSearchFlowHost {
   return {
     isOfflineArchiveMode: () => c.isOfflineArchiveMode,
     offlineSearchDisabledMessage: () => c.uiI18n.t('archive.offlineSearchDisabled'),
@@ -595,7 +615,7 @@ export function build_asPlayerSearchFlowHost(c: any) {
   };
 }
 
-export function build_asPlayerSearchTabChangeHost(c: any) {
+export function build_asPlayerSearchTabChangeHost(c: any): PlayerSearchTabChangeHost {
   return {
     setActiveTab: (tab: any) => {
       c.activeTab = tab;
@@ -612,7 +632,7 @@ export function build_asPlayerSearchTabChangeHost(c: any) {
   };
 }
 
-export function build_asPlayerSelectionRemoveHost(c: any) {
+export function build_asPlayerSelectionRemoveHost(c: any): PlayerSelectionRemoveHost {
   return {
     getSelectedPlayers: () => c.selectedPlayers,
     removeSelectedAccount: (membershipId: string) =>
@@ -650,7 +670,7 @@ export function build_asPlayerSelectionRemoveHost(c: any) {
   };
 }
 
-export function build_asPlayerSelectionClearHost(c: any) {
+export function build_asPlayerSelectionClearHost(c: any): PlayerSelectionClearHost {
   return {
     cancelBackgroundOperations: () => c.cancelBackgroundOperations(),
     clearPlayerSpecificCaches: () => c.clearPlayerSpecificCaches(),
@@ -756,7 +776,7 @@ export function build_asPlayerSelectionClearHost(c: any) {
   };
 }
 
-export function build_asGuardianFirstsLoadHost(c: any) {
+export function build_asGuardianFirstsLoadHost(c: any): GuardianFirstsLoadHost {
   return {
     setLoadingGuardianFirsts: (loading: boolean) => {
       c.loadingGuardianFirsts = loading;
@@ -799,7 +819,7 @@ export function build_asGuardianFirstsLoadHost(c: any) {
   };
 }
 
-export function build_asActivityBreakdownLoadHost(c: any) {
+export function build_asActivityBreakdownLoadHost(c: any): ActivityBreakdownLoadHost {
   return {
     getSelectedPlayersLength: () => c.selectedPlayers.length,
     getActivityBreakdownGroupsLength: () => c.activityBreakdownGroups?.length ?? 0,
@@ -853,7 +873,7 @@ export function build_asActivityBreakdownLoadHost(c: any) {
   };
 }
 
-export function build_asAccountLoadingStatusHost(c: any) {
+export function build_asAccountLoadingStatusHost(c: any): AccountLoadingStatusHost {
   return {
     getAccountLoadingStatusMap: () => c.accountLoadingStatus,
     setAccountLoadingStatuses: (statuses: any) => {
@@ -885,7 +905,7 @@ export function build_asAccountLoadingStatusHost(c: any) {
   };
 }
 
-export function build_asTitlesTabLoadHost(c: any) {
+export function build_asTitlesTabLoadHost(c: any): TitlesTabLoadHost {
   return {
     getSelectedPlayers: () => c.selectedPlayers,
     isD1Player: (p: any) => c.isD1Player(p),
@@ -912,7 +932,7 @@ export function build_asTitlesTabLoadHost(c: any) {
   };
 }
 
-export function build_asExportShareFlowHost(c: any) {
+export function build_asExportShareFlowHost(c: any): ExportShareFlowHost {
   return {
     getSelectedPlayers: () => c.selectedPlayers,
     getSelectedDate: () => c.selectedDate,
@@ -967,7 +987,7 @@ export function build_asExportShareFlowHost(c: any) {
   };
 }
 
-export function build_asArchiveExportFlowHost(c: any) {
+export function build_asArchiveExportFlowHost(c: any): ArchiveExportFlowHost {
   return {
     getSelectedPlayers: () => c.selectedPlayers,
     setErrorMessage: (message: string) => {
