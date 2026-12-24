@@ -1,4 +1,4 @@
-import { buildTimeStoryByYear, resetYearOfPeriodFormatters, timeStoryGroupTable, timeStoryGroupsReconcile, yearOfPeriod } from './time-story-by-year';
+import { buildTimeStoryByYear, resetYearOfPeriodFormatters, timeStoryCategorySecondsReconcile, timeStoryFilteredYearSeconds, timeStoryGroupTable, timeStoryGroupsReconcile, yearOfPeriod } from './time-story-by-year';
 import type { TimeStoryGroupId } from './time-story-groups';
 
 describe('yearOfPeriod', () => {
@@ -127,5 +127,22 @@ describe('timeStoryGroupTable', () => {
   it('reset/All years after a year filter returns the full aggregation', () => {
     expect(timeStoryGroupTable(result, 2023).seconds).toBe(5400);
     expect(timeStoryGroupTable(result, 'all').seconds).toBe(14400);
+  });
+
+  it('sums each category back to the unfiltered year total', () => {
+    expect(timeStoryCategorySecondsReconcile(result)).toBe(true);
+    for (const bar of result.years) {
+      const summed = bar.groups.reduce(
+        (sum, part) => sum + timeStoryFilteredYearSeconds(bar, [part.group]),
+        0
+      );
+      expect(summed).toBe(bar.seconds);
+      expect(timeStoryFilteredYearSeconds(bar, [])).toBe(bar.seconds);
+      expect(timeStoryFilteredYearSeconds(bar, ['raids', 'dungeons'])).toBe(
+        bar.groups
+          .filter(part => part.group === 'raids' || part.group === 'dungeons')
+          .reduce((sum, part) => sum + part.seconds, 0)
+      );
+    }
   });
 });

@@ -143,6 +143,46 @@ export function buildTimeStoryByYear(
   return { years, totalSeconds, totalGames, ...(atLeast ? { atLeast: true } : {}) };
 }
 
+/** Groups shown for a legend filter. An empty selection means every group. */
+export function timeStoryVisibleGroups(
+  bar: TimeStoryYearBar,
+  selectedGroups: readonly string[] | null | undefined
+): TimeStoryGroupStat[] {
+  if (!selectedGroups?.length) return bar.groups;
+  const selected = new Set(selectedGroups);
+  return bar.groups.filter(part => selected.has(part.group));
+}
+
+/** Filtered year seconds. Uses the stored group seconds; does not recompute durations. */
+export function timeStoryFilteredYearSeconds(
+  bar: TimeStoryYearBar,
+  selectedGroups: readonly string[] | null | undefined
+): number {
+  return timeStoryVisibleGroups(bar, selectedGroups).reduce((sum, part) => sum + part.seconds, 0);
+}
+
+export function timeStoryFilteredYearGames(
+  bar: TimeStoryYearBar,
+  selectedGroups: readonly string[] | null | undefined
+): number {
+  return timeStoryVisibleGroups(bar, selectedGroups).reduce((sum, part) => sum + part.games, 0);
+}
+
+/**
+ * Summing every category in a year must equal that year's unfiltered total.
+ * Used to keep a legend filter from dropping or double-counting hours.
+ */
+export function timeStoryCategorySecondsReconcile(result: TimeStoryByYearResult): boolean {
+  return result.years.every(bar => {
+    const categories = bar.groups.map(part => part.group);
+    const summed = categories.reduce(
+      (sum, group) => sum + timeStoryFilteredYearSeconds(bar, [group]),
+      0
+    );
+    return summed === bar.seconds && timeStoryFilteredYearSeconds(bar, categories) === bar.seconds;
+  });
+}
+
 /** True when every year's group seconds add up to the year total within 1 minute. */
 export function timeStoryGroupsReconcile(result: TimeStoryByYearResult, toleranceSeconds = ONE_MINUTE): boolean {
   if (Math.abs(result.years.reduce((s, y) => s + y.seconds, 0) - result.totalSeconds) > toleranceSeconds) {

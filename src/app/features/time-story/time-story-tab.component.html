@@ -108,20 +108,31 @@
         <button type="button" class="time-story__reset" (click)="resetYearFilter()" [disabled]="yearFilter === 'all'">{{ allYearsLabel }}</button>
         <span class="time-story__year-status">Showing {{ yearFilterLabel() }}</span>
       </div>
+      <p *ngIf="filterNote() as note" class="time-story__filter-note">{{ note }}</p>
+      <p *ngIf="tooltip" class="time-story__tooltip" role="tooltip">{{ tooltip }}</p>
 
       <div class="time-story__chart time-story__chart--desktop" role="list" [attr.aria-label]="chartAriaLabel">
-        <div class="time-story__col" *ngFor="let bar of result.years" role="listitem" [class.time-story__col--selected]="isYearSelected(bar)">
-          <div class="time-story__col-total" [attr.title]="formatTime(bar.seconds, { atLeast: bar.atLeast })">{{ formatTime(bar.seconds, { atLeast: bar.atLeast }) }}</div>
+        <div class="time-story__col" *ngFor="let bar of result.years" role="listitem" [class.time-story__col--selected]="isYearSelected(bar)" [attr.data-year]="bar.year" [attr.data-year-seconds]="bar.seconds" [attr.data-filtered-seconds]="filteredSeconds(bar)">
+          <div class="time-story__col-total" [attr.title]="yearBarLabel(bar)">{{ yearBarLabel(bar) }}</div>
           <div class="time-story__stack" [style.height.%]="barHeightPercent(bar)">
             <button
-              *ngFor="let part of bar.groups"
+              *ngFor="let part of visibleGroups(bar)"
               type="button"
               class="time-story__seg"
               [class.time-story__seg--selected]="isSelected(bar, part.group)"
               [style.flex-grow]="part.seconds"
               [style.background]="groupColor(part.group)"
+              [attr.data-year]="bar.year"
+              [attr.data-group]="part.group"
+              [attr.data-seconds]="part.seconds"
               [attr.aria-label]="segmentLabel(bar, part.group, part.seconds, part.games, part.atLeast)"
               [attr.aria-pressed]="isSelected(bar, part.group)"
+              [attr.title]="segmentLabel(bar, part.group, part.seconds, part.games, part.atLeast)"
+              (mouseenter)="showTooltip(bar, part)"
+              (mouseleave)="hideTooltip()"
+              (focus)="showTooltip(bar, part)"
+              (blur)="hideTooltip()"
+              (keydown)="onSegmentKey($event, bar, part.group)"
               (click)="selectSegment(bar, part.group, part.seconds, part.games, part.atLeast)">
             </button>
           </div>
@@ -137,17 +148,26 @@
 
       <div *ngIf="phoneBar as bar" class="time-story__chart time-story__chart--phone" role="list" [attr.aria-label]="bar.year + ' time in activities'">
         <div class="time-story__col time-story__col--selected" role="listitem">
-          <div class="time-story__col-total" [attr.title]="formatTime(bar.seconds, { atLeast: bar.atLeast })">{{ formatTime(bar.seconds, { atLeast: bar.atLeast }) }}</div>
+          <div class="time-story__col-total" [attr.title]="yearBarLabel(bar)">{{ yearBarLabel(bar) }}</div>
           <div class="time-story__stack" [style.height.%]="100">
             <button
-              *ngFor="let part of bar.groups"
+              *ngFor="let part of visibleGroups(bar)"
               type="button"
               class="time-story__seg"
               [class.time-story__seg--selected]="isSelected(bar, part.group)"
               [style.flex-grow]="part.seconds"
               [style.background]="groupColor(part.group)"
+              [attr.data-year]="bar.year"
+              [attr.data-group]="part.group"
+              [attr.data-seconds]="part.seconds"
               [attr.aria-label]="segmentLabel(bar, part.group, part.seconds, part.games, part.atLeast)"
               [attr.aria-pressed]="isSelected(bar, part.group)"
+              [attr.title]="segmentLabel(bar, part.group, part.seconds, part.games, part.atLeast)"
+              (mouseenter)="showTooltip(bar, part)"
+              (mouseleave)="hideTooltip()"
+              (focus)="showTooltip(bar, part)"
+              (blur)="hideTooltip()"
+              (keydown)="onSegmentKey($event, bar, part.group)"
               (click)="selectSegment(bar, part.group, part.seconds, part.games, part.atLeast)">
             </button>
           </div>
@@ -177,8 +197,19 @@
 
     <ul *ngIf="!results && !resultsLoading && result && result.years.length > 0" class="time-story__legend">
       <li *ngFor="let id of legendGroups()">
-        <span class="time-story__swatch" [style.background]="groupColor(id)"></span>
-        {{ groupLabel(id) }}
+        <button
+          type="button"
+          class="time-story__legend-btn"
+          [class.time-story__legend-btn--dim]="isLegendDimmed(id)"
+          [class.time-story__legend-btn--on]="isLegendSelected(id)"
+          [attr.aria-pressed]="isLegendSelected(id)"
+          (click)="toggleLegendGroup(id)">
+          <span class="time-story__swatch" [style.background]="groupColor(id)"></span>
+          {{ groupLabel(id) }}
+        </button>
+      </li>
+      <li *ngIf="legendFilterActive">
+        <button type="button" class="time-story__legend-clear" (click)="clearLegendFilter()">Clear</button>
       </li>
     </ul>
   </section>

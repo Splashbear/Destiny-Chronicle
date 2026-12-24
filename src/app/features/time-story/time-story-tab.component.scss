@@ -96,7 +96,7 @@
   align-items: flex-end;
   gap: 0.65rem;
   overflow-x: auto;
-  overflow-y: hidden;
+  overflow-y: visible;
   min-height: 16rem;
   padding: 0.25rem 0 0.15rem;
   scrollbar-color: rgba(232, 195, 106, 0.4) transparent;
@@ -126,7 +126,7 @@
   width: 100%;
   min-height: 4px;
   border-radius: 3px 3px 0 0;
-  overflow: hidden;
+  overflow: visible;
   background: rgba(255, 220, 160, 0.04);
 }
 
@@ -134,7 +134,7 @@
   display: block;
   position: relative;
   width: 100%;
-  min-height: 3px;
+  min-height: 2px;
   margin: 0;
   padding: 0;
   border: 0;
@@ -142,8 +142,21 @@
   flex-basis: 0;
 }
 
-.time-story__seg:hover {
-  filter: brightness(1.1);
+/* Invisible 12px hit area. The painted segment stays proportional. */
+.time-story__seg::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 12px;
+  transform: translateY(-50%);
+}
+
+.time-story__seg:hover,
+.time-story__seg:focus-visible {
+  filter: brightness(1.28);
+  z-index: 2;
 }
 
 .time-story__seg:focus {
@@ -244,6 +257,18 @@
   outline-offset: 1px;
 }
 
+.time-story__filter-note,
+.time-story__tooltip {
+  margin: 0 0 0.55rem;
+  color: #ede6da;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.time-story__tooltip {
+  color: var(--destiny-gold-bright, #e8c36a);
+}
+
 .time-story__legend {
   display: flex;
   flex-wrap: wrap;
@@ -253,6 +278,35 @@
   list-style: none;
   color: #ede6da;
   font-size: 0.8rem;
+}
+
+.time-story__legend-btn,
+.time-story__legend-clear {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  padding: 0.15rem 0.2rem;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.time-story__legend-btn--dim {
+  opacity: 0.4;
+}
+
+.time-story__legend-btn--on,
+.time-story__legend-clear {
+  box-shadow: inset 0 0 0 1px var(--destiny-gold-bright, #e8c36a);
+}
+
+.time-story__legend-btn:focus-visible,
+.time-story__legend-clear:focus-visible {
+  outline: 2px solid #ede6da;
+  outline-offset: 1px;
 }
 
 .time-story__swatch {
