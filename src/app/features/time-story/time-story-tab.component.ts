@@ -15,7 +15,7 @@ import { BreakdownMembershipScope, type ActivityCountRow } from '../../services/
 import { TimeStoryService } from '../../services/time-story.service';
 import { isDurationCappedSeconds } from '../../utils/activity-duration-seconds';
 import { formatSecondsToHoursMinutes } from '../../utils/format-duration';
-import { groupSharePercent, timeStoryGroupTable, type TimeStoryByYearResult, type TimeStoryGroupTableRow, type TimeStoryYearBar, type TimeStoryYearFilter } from '../../utils/time-story-by-year';
+import { groupSharePercent, timeStoryFilteredYearGames, timeStoryFilteredYearSeconds, timeStoryGroupTable, timeStoryVisibleGroups, type TimeStoryByYearResult, type TimeStoryGroupStat, type TimeStoryGroupTableRow, type TimeStoryYearBar, type TimeStoryYearFilter } from '../../utils/time-story-by-year';
 import { aggregateUnifiedCountRows, breakdownSectionColor, filterUnifiedByYear, type UnifiedBreakdownSource } from '../../utils/unified-breakdown-year';
 import {
   TIME_STORY_RESULTS_PAGE_SIZE,
@@ -124,6 +124,9 @@ export class TimeStoryTabComponent implements OnChanges {
   yearFilter: TimeStoryYearFilter = 'all';
   readonly allYearsLabel = 'All years';
   records: UnifiedBreakdownSource[] = [];
+  /** Empty means show every category. Not persisted, so a reload shows all. */
+  selectedLegendGroups: string[] = [];
+  tooltip: string | null = null;
   private chartTimeZone?: string;
   private resultsLoadGen = 0;
 
@@ -145,6 +148,8 @@ export class TimeStoryTabComponent implements OnChanges {
       this.records = [];
       this.selection = null;
       this.yearFilter = 'all';
+      this.selectedLegendGroups = [];
+      this.tooltip = null;
       this.emitYearView();
       this.clearResultsView();
       this.loading = false;
@@ -195,9 +200,47 @@ export class TimeStoryTabComponent implements OnChanges {
     }
   }
 
+  get legendFilterActive(): boolean {
+    return this.selectedLegendGroups.length > 0;
+  }
+
   get maxYearSeconds(): number {
     const years = this.result?.years || [];
-    return years.reduce((max, bar) => Math.max(max, bar.seconds), 0) || 1;
+    return years.reduce((max, bar) => Math.max(max, this.filteredSeconds(bar)), 0) || 1;
+  }
+
+  visibleGroups(bar: TimeStoryYearBar): TimeStoryGroupStat[] {
+    return timeStoryVisibleGroups(bar, this.selectedLegendGroups);
+  }
+
+  filteredSeconds(bar: TimeStoryYearBar): number {
+    return timeStoryFilteredYearSeconds(bar, this.selectedLegendGroups);
+  }
+
+  filteredGames(bar: TimeStoryYearBar): number {
+    return timeStoryFilteredYearGames(bar, this.selectedLegendGroups);
+  }
+
+  /** Unfiltered year keeps the "at least" prefix, including while a legend filter is on. */
+  yearBarLabel(bar: TimeStoryYearBar): string {
+    return formatSecondsToHoursMinutes(this.filteredSeconds(bar), { atLeast: !!bar.atLeast });
+  }
+
+  filterNote(): string | null {
+    if (!this.legendFilterActive) return null;
+    const names = this.selectedLegendGroups.map(group => this.groupLabel(group)).join(' + ');
+    if (this.yearFilter !== 'all') {
+      const bar = this.result?.years.find(item => item.year === this.yearFilter);
+      if (!bar) return names;
+      const filtered = this.filteredSeconds(bar);
+      const pct = groupSharePercent(filtered, bar.seconds).toFixed(0);
+      return `${names} · ${bar.year} · ${this.yearBarLabel(bar)} · ${pct}% of ${formatSecondsToHoursMinutes(bar.seconds, { atLeast: !!bar.atLeast })}`;
+    }
+    const filtered = (this.result?.years || []).reduce((sum, bar) => sum + this.filteredSeconds(bar), 0);
+    const full = this.result?.totalSeconds || 0;
+    const atLeast = !!(this.result?.atLeast || this.result?.years.some(bar => bar.atLeast));
+    const pct = groupSharePercent(filtered, full).toFixed(0);
+    return `${names} · ${this.allYearsLabel} · ${formatSecondsToHoursMinutes(filtered, { atLeast })} · ${pct}% of ${formatSecondsToHoursMinutes(full, { atLeast })}`;
   }
 
   get gameCaption(): string {
@@ -206,13 +249,74 @@ export class TimeStoryTabComponent implements OnChanges {
   }
 
   barHeightPercent(bar: TimeStoryYearBar): number {
-    return (bar.seconds / this.maxYearSeconds) * 100;
+    return (this.filteredSeconds(bar) / this.maxYearSeconds) * 100;
   }
 
   segmentLabel(bar: TimeStoryYearBar, group: string, seconds: number, games: number, atLeast?: boolean): string {
     const hours = formatSecondsToHoursMinutes(seconds, { atLeast });
     const pct = groupSharePercent(seconds, bar.seconds).toFixed(1);
-    return `${bar.year} ${this.groupLabel(group)}: ${hours}, ${pct}%, ${games} ${games === 1 ? 'game' : 'games'}`;
+    return `${this.groupLabel(group)}, ${hours}, ${pct}% of ${bar.year}, ${games} ${games === 1 ? 'game' : 'games'}`;
+  }
+
+  showTooltip(bar: TimeStoryYearBar, part: TimeStoryGroupStat): void {
+    this.tooltip = this.segmentLabel(bar, part.group, part.seconds, part.games, part.atLeast);
+    this.cdr.markForCheck();
+  }
+
+  hideTooltip(): void {
+    if (!this.tooltip) return;
+    this.tooltip = null;
+    this.cdr.markForCheck();
+  }
+
+  toggleLegendGroup(group: string): void {
+    const next = this.selectedLegendGroups.includes(group)
+      ? this.selectedLegendGroups.filter(id => id !== group)
+      : [...this.selectedLegendGroups, group];
+    this.selectedLegendGroups = next;
+    this.keepSelectionVisible();
+    this.cdr.markForCheck();
+  }
+
+  clearLegendFilter(): void {
+    this.selectedLegendGroups = [];
+    this.cdr.markForCheck();
+  }
+
+  isLegendSelected(group: string): boolean {
+    return this.selectedLegendGroups.includes(group);
+  }
+
+  isLegendDimmed(group: string): boolean {
+    return this.legendFilterActive && !this.isLegendSelected(group);
+  }
+
+  onSegmentKey(event: KeyboardEvent, bar: TimeStoryYearBar, group: string): void {
+    const key = event.key;
+    if (key !== 'ArrowUp' && key !== 'ArrowDown' && key !== 'ArrowLeft' && key !== 'ArrowRight') return;
+    const years = this.result?.years || [];
+    const yearIndex = years.findIndex(item => item.year === bar.year);
+    if (yearIndex < 0) return;
+    // Stack is column-reverse, so the first group sits at the bottom.
+    const groups = this.visibleGroups(bar);
+    const groupIndex = groups.findIndex(part => part.group === group);
+    let nextYear = yearIndex;
+    let nextGroup = groupIndex;
+    if (key === 'ArrowUp') nextGroup = Math.min(groups.length - 1, groupIndex + 1);
+    if (key === 'ArrowDown') nextGroup = Math.max(0, groupIndex - 1);
+    if (key === 'ArrowRight') nextYear = Math.min(years.length - 1, yearIndex + 1);
+    if (key === 'ArrowLeft') nextYear = Math.max(0, yearIndex - 1);
+    const targetBar = years[nextYear];
+    const targetGroups = targetBar ? this.visibleGroups(targetBar) : [];
+    if (!targetBar || !targetGroups.length) return;
+    const target = targetGroups[Math.min(Math.max(nextGroup, 0), targetGroups.length - 1)];
+    event.preventDefault();
+    const button = document.querySelector<HTMLButtonElement>(
+      `.time-story__chart--desktop .time-story__seg[data-year="${targetBar.year}"][data-group="${target.group}"]`
+    ) || document.querySelector<HTMLButtonElement>(
+      `.time-story__chart--phone .time-story__seg[data-year="${targetBar.year}"][data-group="${target.group}"]`
+    );
+    button?.focus();
   }
 
   /** Click/tap or native button activation (Enter/Space). Hover and focus alone do not select. */
@@ -243,8 +347,11 @@ export class TimeStoryTabComponent implements OnChanges {
       return;
     }
     const group = this.selection?.group;
-    const part = (group && bar.groups.find(item => item.group === group)) ||
-      bar.groups.reduce((best, item) => (item.seconds > best.seconds ? item : best), bar.groups[0]);
+    const visible = this.visibleGroups(bar);
+    const part = (group && visible.find(item => item.group === group)) ||
+      (visible.length
+        ? visible.reduce((best, item) => (item.seconds > best.seconds ? item : best), visible[0])
+        : undefined);
     if (part) {
       this.selection = {
         year: bar.year,
@@ -277,27 +384,81 @@ export class TimeStoryTabComponent implements OnChanges {
 
   /** Year slice seconds for the default Breakdown view. Null on All years. */
   get headlineSeconds(): number | null {
-    if (this.yearFilter !== 'all') return this.groupTable.seconds;
+    if (this.yearFilter !== 'all') {
+      const bar = this.result?.years.find(item => item.year === this.yearFilter);
+      if (this.legendFilterActive && bar) return this.filteredSeconds(bar);
+      return this.groupTable.seconds;
+    }
+    if (this.legendFilterActive) {
+      return (this.result?.years || []).reduce((sum, bar) => sum + this.filteredSeconds(bar), 0);
+    }
     return this.careerActiveSeconds;
   }
 
   /** Games that belong with the headline: selected year, or the all-years chart count. */
   get headlineGames(): number {
-    if (this.yearFilter !== 'all') return this.groupTable.games;
+    if (this.yearFilter !== 'all') {
+      const bar = this.result?.years.find(item => item.year === this.yearFilter);
+      if (this.legendFilterActive && bar) return this.filteredGames(bar);
+      return this.groupTable.games;
+    }
+    if (this.legendFilterActive) {
+      return (this.result?.years || []).reduce((sum, bar) => sum + this.filteredGames(bar), 0);
+    }
     return this.result?.totalGames || 0;
   }
 
   /**
    * All-years Breakdown headline is the career Active total.
    * A selected year shows that year's chart total, not the career sum.
+   * A legend filter changes only this chart total.
    */
   get careerHeadline(): string {
+    if (this.legendFilterActive) {
+      const atLeast = this.yearFilter !== 'all'
+        ? !!this.result?.years.find(item => item.year === this.yearFilter)?.atLeast
+        : !!(this.result?.atLeast || this.result?.years.some(bar => bar.atLeast));
+      return this.formatTime(this.headlineSeconds ?? 0, { atLeast });
+    }
     if (this.yearFilter !== 'all') {
       const bar = this.result?.years.find(item => item.year === this.yearFilter);
       return this.formatTime(this.groupTable.seconds, { atLeast: !!(bar?.atLeast || this.groupTable.atLeast) });
     }
     if (this.careerActiveSeconds == null) return '—';
     return this.formatTime(this.careerActiveSeconds, { atLeast: this.careerActiveAtLeast });
+  }
+
+  private keepSelectionVisible(): void {
+    if (!this.selection || !this.result) return;
+    const bar = this.result.years.find(item => item.year === this.selection!.year);
+    if (!bar) return;
+    const visible = this.visibleGroups(bar);
+    if (visible.some(part => part.group === this.selection!.group)) return;
+    const part = visible.length
+      ? visible.reduce((best, item) => (item.seconds > best.seconds ? item : best), visible[0])
+      : null;
+    if (!part) {
+      this.selection = null;
+      return;
+    }
+    this.selection = {
+      year: bar.year,
+      group: part.group,
+      seconds: part.seconds,
+      games: part.games,
+      percent: groupSharePercent(part.seconds, bar.seconds),
+      ...(part.atLeast ? { atLeast: true } : {}),
+    };
+  }
+
+  private pruneLegendFilter(): void {
+    if (!this.selectedLegendGroups.length) return;
+    const present = new Set<string>();
+    for (const bar of this.result?.years || []) {
+      for (const part of bar.groups) present.add(part.group);
+    }
+    this.selectedLegendGroups = this.selectedLegendGroups.filter(group => present.has(group));
+    this.keepSelectionVisible();
   }
 
   get groupTable() {
@@ -478,6 +639,8 @@ export class TimeStoryTabComponent implements OnChanges {
       this.records = [];
       this.selection = null;
       this.yearFilter = 'all';
+      this.selectedLegendGroups = [];
+      this.tooltip = null;
       this.emitYearView();
       this.clearResultsView();
       this.loading = false;
@@ -499,6 +662,7 @@ export class TimeStoryTabComponent implements OnChanges {
       this.result = view.bars;
       this.syncSelectionToResult(view.bars);
       if (firstLoad && this.selection) this.yearFilter = this.selection.year;
+      this.pruneLegendFilter();
       this.emitYearView();
     } catch (err) {
       if (gen !== this.loadGen) return;

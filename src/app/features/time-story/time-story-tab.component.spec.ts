@@ -236,9 +236,9 @@ describe('TimeStoryTabComponent details panel selection', () => {
     expect(chart).toContain('type="button"');
     expect(chart).toContain('class="time-story__seg"');
     expect(chart).toContain('(click)="selectSegment(');
-    expect(chart).not.toContain('(mouseenter)');
-    expect(chart).not.toContain('(mouseleave)');
-    expect(chart).not.toContain('(focus)');
+    expect(chart).toContain('(mouseenter)="showTooltip(');
+    expect(chart).not.toContain('(mouseenter)="selectSegment(');
+    expect(chart).not.toContain('(focus)="selectSegment(');
     expect(chart).not.toContain('(pointerenter)');
     expect(scss).toContain('.time-story__seg:focus-visible');
     expect(scss).toContain('.time-story__seg--selected');
