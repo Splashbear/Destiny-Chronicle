@@ -304,17 +304,23 @@ export class TimeStoryTabComponent implements OnChanges {
     let nextGroup = groupIndex;
     if (key === 'ArrowUp') nextGroup = Math.min(groups.length - 1, groupIndex + 1);
     if (key === 'ArrowDown') nextGroup = Math.max(0, groupIndex - 1);
-    if (key === 'ArrowRight') nextYear = Math.min(years.length - 1, yearIndex + 1);
-    if (key === 'ArrowLeft') nextYear = Math.max(0, yearIndex - 1);
+    if (key === 'ArrowRight' || key === 'ArrowLeft') {
+      const step = key === 'ArrowRight' ? 1 : -1;
+      let index = yearIndex + step;
+      while (index >= 0 && index < years.length && this.visibleGroups(years[index]).length === 0) {
+        index += step;
+      }
+      if (index < 0 || index >= years.length) return;
+      nextYear = index;
+    }
     const targetBar = years[nextYear];
     const targetGroups = targetBar ? this.visibleGroups(targetBar) : [];
     if (!targetBar || !targetGroups.length) return;
     const target = targetGroups[Math.min(Math.max(nextGroup, 0), targetGroups.length - 1)];
     event.preventDefault();
-    const button = document.querySelector<HTMLButtonElement>(
-      `.time-story__chart--desktop .time-story__seg[data-year="${targetBar.year}"][data-group="${target.group}"]`
-    ) || document.querySelector<HTMLButtonElement>(
-      `.time-story__chart--phone .time-story__seg[data-year="${targetBar.year}"][data-group="${target.group}"]`
+    const chart = (event.currentTarget as HTMLElement | null)?.closest('.time-story__chart');
+    const button = chart?.querySelector<HTMLButtonElement>(
+      `.time-story__seg[data-year="${targetBar.year}"][data-group="${target.group}"]`
     );
     button?.focus();
   }
@@ -361,6 +367,8 @@ export class TimeStoryTabComponent implements OnChanges {
         percent: groupSharePercent(part.seconds, bar.seconds),
         ...(part.atLeast ? { atLeast: true } : {}),
       };
+    } else {
+      this.selection = null;
     }
     this.emitYearView();
     this.cdr.markForCheck();
@@ -483,17 +491,23 @@ export class TimeStoryTabComponent implements OnChanges {
   }
 
   legendGroups(): string[] {
-    if (this.yearFilter !== 'all') {
-      return (this.phoneBar?.groups || []).map(part => part.group);
-    }
     const seen: string[] = [];
     const have = new Set<string>();
-    for (const bar of this.result?.years || []) {
+    const bars = this.yearFilter === 'all'
+      ? (this.result?.years || [])
+      : (this.phoneBar ? [this.phoneBar] : []);
+    for (const bar of bars) {
       for (const part of bar.groups) {
         if (have.has(part.group)) continue;
         have.add(part.group);
         seen.push(part.group);
       }
+    }
+    // An active filter can be absent from the selected year and must stay toggleable.
+    for (const group of this.selectedLegendGroups) {
+      if (have.has(group)) continue;
+      have.add(group);
+      seen.push(group);
     }
     return seen;
   }

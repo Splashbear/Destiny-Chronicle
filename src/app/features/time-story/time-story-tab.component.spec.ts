@@ -225,6 +225,16 @@ describe('TimeStoryTabComponent details panel selection', () => {
     expect(opened).toEqual([]);
   });
 
+  it('clears the detail selection when the chosen year has no groups in the active legend filter', async () => {
+    await load();
+    comp.toggleLegendGroup('strikes');
+    expect(comp.selection?.year).toBe(2024);
+    comp.selectYear(2023);
+    expect(comp.yearFilter).toBe(2023);
+    expect(comp.selection).toBeNull();
+    expect(comp.legendGroups()).toContain('strikes');
+  });
+
   it('binds segment selection to click only on native buttons, not hover or focus', () => {
     const { readFileSync } = require('fs') as { readFileSync: (path: string, enc: string) => string };
     const { resolve } = require('path') as { resolve: (...parts: string[]) => string };
