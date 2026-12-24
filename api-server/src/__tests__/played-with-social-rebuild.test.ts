@@ -20,7 +20,7 @@ describe('Played With D2 social rebuild helpers', () => {
     expect(socialRuleChanged({ mode: 0, activity_hash: 3965088759 })).toBe(true);
     expect(socialRuleChanged({ mode: 40, activity_hash: 3737830648 })).toBe(false);
     expect(socialRuleChanged({ mode: 4, activity_hash: 2693136602 })).toBe(false);
-    expect(socialRuleChanged({ mode: 0, activity_hash: 2565561509 })).toBe(false);
+    expect(socialRuleChanged({ mode: 0, activity_hash: 2565561509 })).toBe(true);
   });
 
   test('account is affected when any row classification changes', () => {

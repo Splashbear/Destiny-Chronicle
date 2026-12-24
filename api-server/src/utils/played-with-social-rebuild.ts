@@ -13,7 +13,12 @@ export interface SocialRebuildState {
   updatedAt: string;
 }
 
+/** Counted under the #220 rule, excluded again now. Legacy and current rules both drop it. */
+const TREASURE_HOARD_HASH = 2565561509;
+
 export function socialRuleChanged(row: SocialHubLike): boolean {
+  const hash = Number(row.activity_hash ?? row.activityHash ?? NaN);
+  if (hash === TREASURE_HOARD_HASH) return true;
   return isSocialHubActivity(row) !== isLegacySocialHubActivity(row);
 }
 
