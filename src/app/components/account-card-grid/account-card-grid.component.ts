@@ -84,13 +84,15 @@ export interface AccountCardPlatformStats {
                  [src]="resolveBungie(plat.emblemBackground)"
                  class="emblem-banner__image"
                  alt="emblem bg"
-                 (error)="hideBrokenImage($event)" />
+                 (error)="hideBrokenImage($event)"
+                 (load)="showLoadedImage($event)" />
             <div class="emblem-banner__shade"></div>
             <img *ngIf="plat.emblemIcon"
                  [src]="resolveBungie(plat.emblemIcon)"
                  class="emblem-banner__icon"
                  alt="emblem icon"
-                 (error)="hideBrokenImage($event)" />
+                 (error)="hideBrokenImage($event)"
+                 (load)="showLoadedImage($event)" />
           </div>
           <div class="p-3 flex flex-col gap-0.5">
             <div class="flex items-center justify-between">
@@ -162,6 +164,14 @@ export class AccountCardGridComponent {
     const img = event.target as HTMLImageElement | null;
     if (img) {
       img.style.display = 'none';
+    }
+  }
+
+  /** The same card node is reused, so a later successful load must show the image again. */
+  showLoadedImage(event: Event): void {
+    const img = event.target as HTMLImageElement | null;
+    if (img) {
+      img.style.display = '';
     }
   }
 
