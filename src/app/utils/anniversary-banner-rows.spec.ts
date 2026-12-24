@@ -1,4 +1,5 @@
 import { anniversaryFireteamFacts, buildAnniversaryBannerRows } from './anniversary-banner-rows';
+import { anniversaryFirstTypeLabel } from './anniversary-first-label';
 import { ActivityFirstCompletion } from '../models/guardian-firsts.model';
 
 describe('buildAnniversaryBannerRows', () => {
@@ -184,6 +185,132 @@ describe('buildAnniversaryBannerRows', () => {
       label: null,
       names: ['Splashbear', 'PuddleCubs'],
     });
+  });
+
+  it('does not call a later platform clear Dungeon First when an earlier clear exists on another account', () => {
+    const earlier: ActivityFirstCompletion = {
+      type: 'dungeon',
+      name: 'The Shattered Throne',
+      game: 'D2',
+      period: '2018-11-07T12:00:00',
+      completionDate: '2018-11-07T12:00:00',
+      instanceId: 'throne-psn',
+      referenceId: '2032534090',
+      mode: 82,
+      characterId: 'psn-char',
+      membershipId: 'psn',
+      completed: 1,
+      fireteamNames: ['Splashbear', 'hollz333', 'hugie18'],
+    };
+    const laterXbox: ActivityFirstCompletion = {
+      ...earlier,
+      period: '2018-12-24T12:00:00',
+      completionDate: '2018-12-24T12:00:00',
+      instanceId: 'throne-xbox',
+      characterId: 'xbox-char',
+      membershipId: 'xbox',
+      fireteamNames: ['KaiserHughes', 'Splashbear', 'Luna'],
+    };
+    const resolvers = {
+      getActivityName: () => 'The Shattered Throne',
+      formatDate: (d: string) => d.slice(0, 10),
+      resolveIconUrl: () => null,
+      resolveFirstCompletionImage: () => null,
+      resolvePgcrImageUrl: () => null,
+      getFirstClearFireteam: () => null,
+      resolvePlatform: ({ first }: { first: ActivityFirstCompletion }) =>
+        first.membershipId === 'xbox' ? 'Xbox' : 'PlayStation',
+    };
+
+    const onLaterDate = buildAnniversaryBannerRows({
+      selectedDate: '2018-12-24',
+      selectedPlayersLength: 2,
+      rawFirstsByPlayer: [[earlier], [laterXbox]],
+      displayedRaidDungeonFirsts: [earlier],
+      firstEvers: [],
+      platformScopes: [{
+        platform: 'Xbox',
+        game: 'D2',
+        firsts: [laterXbox],
+        displayedRaidDungeonFirsts: [laterXbox],
+        firstEvers: [],
+      }],
+      resolvers: resolvers as any,
+    });
+    expect(onLaterDate.length).toBe(1);
+    expect(onLaterDate[0].instanceId).toBe('throne-xbox');
+    expect(onLaterDate[0].firstScope).toBe('platform');
+    expect(onLaterDate[0].platform).toBe('Xbox');
+    expect(anniversaryFirstTypeLabel(onLaterDate[0])).toBe('Dungeon First on Xbox');
+    expect(anniversaryFirstTypeLabel(onLaterDate[0])).not.toBe('Dungeon First');
+
+    const onOverallDate = buildAnniversaryBannerRows({
+      selectedDate: '2018-11-07',
+      selectedPlayersLength: 2,
+      rawFirstsByPlayer: [[earlier], [laterXbox]],
+      displayedRaidDungeonFirsts: [earlier],
+      firstEvers: [],
+      platformScopes: [{
+        platform: 'PlayStation',
+        game: 'D2',
+        firsts: [earlier],
+        displayedRaidDungeonFirsts: [earlier],
+        firstEvers: [],
+      }],
+      resolvers: resolvers as any,
+    });
+    expect(onOverallDate.length).toBe(1);
+    expect(onOverallDate[0].instanceId).toBe('throne-psn');
+    expect(onOverallDate[0].firstScope).toBe('overall');
+    expect(anniversaryFirstTypeLabel(onOverallDate[0])).toBe('Dungeon First');
+  });
+
+  it('does not call a later platform tutorial First Ever Activity', () => {
+    const psnEver = {
+      period: '2017-09-06T12:00:00',
+      activityDetails: { referenceId: 'homecoming', instanceId: 'ever-psn', mode: 0 },
+      values: { completed: { basic: { value: 1 } } },
+      game: 'D2' as const,
+    };
+    const xboxEver = {
+      period: '2017-09-20T12:00:00',
+      activityDetails: { referenceId: 'homecoming', instanceId: 'ever-xbox', mode: 0 },
+      values: { completed: { basic: { value: 1 } } },
+      game: 'D2' as const,
+    };
+    const rows = buildAnniversaryBannerRows({
+      selectedDate: '2017-09-20',
+      selectedPlayersLength: 2,
+      rawFirstsByPlayer: [[], []],
+      displayedRaidDungeonFirsts: [],
+      firstEvers: [
+        { activity: psnEver as any, name: 'Homecoming', game: 'D2', platform: 'PlayStation', membershipId: 'psn' },
+        { activity: xboxEver as any, name: 'Homecoming', game: 'D2', platform: 'Xbox', membershipId: 'xbox' },
+      ],
+      platformScopes: [{
+        platform: 'Xbox',
+        game: 'D2',
+        firsts: [],
+        displayedRaidDungeonFirsts: [],
+        firstEvers: [
+          { activity: xboxEver as any, name: 'Homecoming', game: 'D2', platform: 'Xbox', membershipId: 'xbox' },
+        ],
+      }],
+      resolvers: {
+        getActivityName: () => 'Homecoming',
+        formatDate: () => 'September 20, 2017',
+        resolveIconUrl: () => null,
+        resolveFirstCompletionImage: () => null,
+        resolvePgcrImageUrl: () => null,
+        getFirstClearFireteam: () => null,
+        resolvePlatform: () => 'Xbox',
+      },
+    });
+    expect(rows.length).toBe(1);
+    expect(rows[0].type).toBe('first-ever');
+    expect(rows[0].firstScope).toBe('platform');
+    expect(anniversaryFirstTypeLabel(rows[0])).toBe('First Ever on Xbox');
+    expect(anniversaryFirstTypeLabel(rows[0])).not.toBe('First Ever Activity');
   });
 
   it('still emits the anniversary row for a first clear whose solo flag was merged from a later clear', () => {

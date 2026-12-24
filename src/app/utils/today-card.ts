@@ -87,6 +87,8 @@ export function pickTodayFeaturedMoment(
     resolveThumb: (activity: any, isD1: boolean) => string | null;
     /** True when this PGCR is a first clear or flawless already known for the day. */
     isFirstOrFlawless?: (activity: any, isD1: boolean) => boolean;
+    /** Optional featured label, used when a first is only first on one platform. */
+    firstKindLabel?: (activity: any, isD1: boolean) => string | null;
     playerName?: string;
   }
 ): TodayFeaturedMoment | null {
@@ -96,7 +98,7 @@ export function pickTodayFeaturedMoment(
     year: number | string;
     isD1: boolean;
     typeLabel: string;
-    kindBoost: 'FIRST' | 'FLAWLESS' | null;
+    kindBoost: string | null;
   }> = [];
   for (const game of groups || []) {
     const isD1 = game.game === 'D1';
@@ -107,14 +109,15 @@ export function pickTodayFeaturedMoment(
           const resolvedType = String(opts.getActivityType(activity, isD1) || groupType || '').trim();
           const typeLabel = resolvedType || String(tg.name || 'Activity');
           const firstOrFlawless = !!opts.isFirstOrFlawless?.(activity, isD1);
-          let kindBoost: 'FIRST' | 'FLAWLESS' | null = null;
+          let kindBoost: string | null = null;
           if (firstOrFlawless) {
             const flag =
               activity?.isFlawless ||
               activity?.firstFlawless ||
               activity?.isSoloFlawless ||
               /flawless/i.test(String(activity?.type || ''));
-            kindBoost = flag ? 'FLAWLESS' : 'FIRST';
+            const scoped = opts.firstKindLabel?.(activity, isD1);
+            kindBoost = flag ? 'FLAWLESS' : (scoped || 'FIRST');
           }
           // Raid > first/flawless > dungeon/nightfall/trials > other
           let score = 1;

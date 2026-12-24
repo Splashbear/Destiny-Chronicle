@@ -196,6 +196,37 @@ describe('today-card helpers', () => {
     expect(featured?.kind).toBe('FLAWLESS');
   });
 
+  it('pickTodayFeaturedMoment names the platform when the first is platform-only', () => {
+    const featured = pickTodayFeaturedMoment(
+      [
+        {
+          game: 'D2',
+          yearGroups: [
+            {
+              year: 2018,
+              typeGroups: [
+                {
+                  name: 'The Shattered Throne',
+                  type: 'Dungeon',
+                  activities: [{ period: '2018-12-24T18:00:00', activityDetails: { instanceId: 'throne-xbox' } }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      {
+        getActivityName: () => 'The Shattered Throne',
+        getActivityType: () => 'Dungeon',
+        formatTime: () => '6:55 PM',
+        resolveThumb: () => null,
+        isFirstOrFlawless: () => true,
+        firstKindLabel: () => 'DUNGEON FIRST ON XBOX',
+      }
+    );
+    expect(featured?.kind).toBe('DUNGEON FIRST ON XBOX');
+  });
+
   it('todayYearChipTrackKey is stable across rebuilt objects (iOS tap needs the same DOM node)', () => {
     const a = { year: 2025, game: 'D2' as const, season: null, line: 'x' };
     const b = { year: 2025, game: 'D2' as const, season: null, line: 'x' };
