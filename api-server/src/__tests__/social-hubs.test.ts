@@ -59,9 +59,9 @@ describe('W6 social hub filter', () => {
       expect(SOCIAL_HUB_ACTIVITY_HASHES.has(h)).toBe(true);
       expect(D2_SOCIAL_ACTIVITY_HASHES.has(h)).toBe(true);
     }
-    // Xûr's Treasure Hoard is not Social under the site #220 rule.
-    expect(D2_SOCIAL_ACTIVITY_HASHES.has(2565561509)).toBe(false);
-    expect(isSocialHubActivity({ mode: 0, activity_hash: 2565561509 })).toBe(false);
+    // Xûr's Treasure Hoard is a social space and never counts, including mode 0.
+    expect(D2_SOCIAL_ACTIVITY_HASHES.has(2565561509)).toBe(true);
+    expect(isSocialHubActivity({ mode: 0, activity_hash: 2565561509 })).toBe(true);
     expect(isLegacySocialHubActivity({ mode: 0, activity_hash: 2565561509 })).toBe(true);
   });
 });

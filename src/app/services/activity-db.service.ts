@@ -681,7 +681,7 @@ export class ActivityDbService extends Dexie {
         ?.activityTypeHash ??
       (row.activityDetails as { activityType?: string | number } | undefined)?.activityType ??
       (row as { activityType?: string | number }).activityType;
-    return isD2SocialSpace(row.activityDetails?.mode ?? (row as { mode?: number }).mode, def, activityType);
+    return isD2SocialSpace(row.activityDetails?.mode ?? (row as { mode?: number }).mode, def, activityType, refId);
   }
 
   private dropExcludedSocialRows(rows: StoredActivity[], game?: 'D1' | 'D2'): StoredActivity[] {

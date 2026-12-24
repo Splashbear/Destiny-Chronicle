@@ -1,6 +1,6 @@
 {
   "label": "fixture D2 account for site #220 social parity",
-  "siteGamesAfter220": 6,
+  "siteGamesAfter220": 5,
   "rows": [
     { "instance_id": "1001", "mode": 4, "activity_hash": 2693136602, "duration_seconds": 900, "game": "D2", "def": { "activityTypeHash": 2043403989, "directActivityModeType": 4, "activityModeTypes": [4], "activityName": "Leviathan" } },
     { "instance_id": "1002", "mode": 3, "activity_hash": 2327434505, "duration_seconds": 600, "game": "D2", "def": { "activityTypeHash": 4110605575, "directActivityModeType": 3, "activityModeTypes": [3, 7], "activityName": "Strike" } },

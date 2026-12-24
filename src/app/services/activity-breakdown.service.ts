@@ -642,7 +642,8 @@ export class ActivityBreakdownService {
       isD2SocialSpace(
         details?.mode,
         this.manifest?.getActivityDefinitionRaw?.(refId),
-        details?.activityTypeHash
+        details?.activityTypeHash,
+        refId
       )
     ) {
       return null;

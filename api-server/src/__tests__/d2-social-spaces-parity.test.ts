@@ -39,7 +39,8 @@ interface FixtureRow {
 }
 
 /** Site #220 D2 social check, copied so the API test does not import the Angular helper. */
-function siteD2SocialSpace(mode: unknown, def?: FixtureDef | null): boolean {
+function siteD2SocialSpace(mode: unknown, def?: FixtureDef | null, activityHash?: number | null): boolean {
+  if (Number(activityHash) === 2565561509) return true;
   if (Number(mode) === 40) return true;
   if (!def) return false;
   if (def.isSocial === true) return true;
@@ -93,7 +94,7 @@ describe('fixture account games count matches site #220', () => {
 
   test('API kept games equal the site #220 count; social time still sums separately', () => {
     const d2 = fixture.rows.filter((r) => r.game === 'D2');
-    const siteKept = d2.filter((r) => !siteD2SocialSpace(r.mode, r.def));
+    const siteKept = d2.filter((r) => !siteD2SocialSpace(r.mode, r.def, r.activity_hash));
     const api = filterSocialHubs(d2);
     expect(siteKept).toHaveLength(fixture.siteGamesAfter220);
     expect(api.kept).toHaveLength(fixture.siteGamesAfter220);
@@ -106,7 +107,7 @@ describe('fixture account games count matches site #220', () => {
       else activitySeconds += r.duration_seconds;
     }
     expect(activitySeconds).toBe(siteKept.reduce((s, r) => s + r.duration_seconds, 0));
-    expect(socialSeconds).toBe(120 + 90 + 80 + 70 + 60 + 50 + 40 + 30);
+    expect(socialSeconds).toBe(180 + 120 + 90 + 80 + 70 + 60 + 50 + 40 + 30);
   });
 
   test('mode-0 and non-zero-mode Social type rows are excluded; mode 0 alone is kept', () => {
