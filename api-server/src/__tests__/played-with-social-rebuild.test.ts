@@ -5,6 +5,7 @@ import {
   accountAffectedBySocialParity,
   chunkIds,
   estimateRebuildEtaMs,
+  forcedRebuildDroppedCountedGames,
   formatEta,
   listAccountSummaryIds,
   readRebuildState,
@@ -47,6 +48,19 @@ describe('Played With D2 social rebuild helpers', () => {
       () => ({ m: 4, h: 2693136602 })
     )).toBe(false);
     expect(summaryAffectedByPostArchiveSocialParity(games, () => null)).toBe(false);
+  });
+
+  test('forced rebuild keeps the previous summary when Bungie fill skips or drops counted games', () => {
+    const prev = {
+      g: [['17000000001', 60, '2026-12-01T00:00:00Z', []]] as Array<[string, number, string, number[]]>,
+      bungieMissing: [],
+    };
+    expect(forcedRebuildDroppedCountedGames(prev, { coverage: { bungie: 'ok' }, bungieMissing: [] })).toBe(false);
+    expect(forcedRebuildDroppedCountedGames(prev, { coverage: { bungie: 'account_not_found' }, bungieMissing: [] })).toBe(false);
+    expect(forcedRebuildDroppedCountedGames(prev, { coverage: { bungie: 'skipped_no_key' }, bungieMissing: [] })).toBe(true);
+    expect(forcedRebuildDroppedCountedGames(prev, { coverage: { bungie: 'error: timeout' }, bungieMissing: [] })).toBe(true);
+    expect(forcedRebuildDroppedCountedGames(prev, { coverage: { bungie: 'partial' }, bungieMissing: ['17000000001'] })).toBe(true);
+    expect(forcedRebuildDroppedCountedGames(prev, { coverage: { bungie: 'partial' }, bungieMissing: ['17000000099'] })).toBe(false);
   });
 
   test('ETA uses the measured sample average', () => {

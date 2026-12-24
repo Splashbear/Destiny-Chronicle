@@ -39,6 +39,30 @@ export function summaryAffectedByPostArchiveSocialParity(
   return false;
 }
 
+export interface ForcedRebuildSummaryLike {
+  g?: ReadonlyArray<readonly [string, ...unknown[]]>;
+  bungieMissing?: readonly string[];
+  coverage?: { bungie?: unknown } | null;
+}
+
+/**
+ * A forced rebuild starts from archive games only. If Bungie fill is skipped or fails,
+ * previously counted post-archive games disappear. `account_not_found` is left alone:
+ * that membership has no D2 profile to fill from.
+ */
+export function forcedRebuildDroppedCountedGames(
+  prev: ForcedRebuildSummaryLike | null | undefined,
+  next: ForcedRebuildSummaryLike | null | undefined
+): boolean {
+  const status = String((next?.coverage as { bungie?: unknown } | null | undefined)?.bungie ?? '');
+  if (status === 'ok' || status === 'account_not_found') return false;
+  if (status === 'partial') {
+    const counted = new Set((prev?.g || []).map((row) => String(row[0])));
+    return (next?.bungieMissing || []).some((id) => counted.has(String(id)));
+  }
+  return true;
+}
+
 /** ETA for remaining accounts from a measured sample of full rebuilds. */
 export function estimateRebuildEtaMs(sampleMs: readonly number[], remaining: number): number {
   if (!sampleMs.length || remaining <= 0) return 0;

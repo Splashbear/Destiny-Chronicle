@@ -28,6 +28,7 @@
  *
  * Resume: rerun the same --apply command. Completed membership ids are skipped.
  * Stop the Played With worker before --apply so it cannot rewrite the same summaries.
+ * --apply requires a Bungie API key so post-archive games can be refilled.
  */
 import fs from 'fs';
 import path from 'path';
@@ -78,12 +79,13 @@ const {
   listAccountSummaryIds,
   readRebuildState,
   summaryAffectedByPostArchiveSocialParity,
+  forcedRebuildDroppedCountedGames,
   writeRebuildState,
 } = loadDist('utils/played-with-social-rebuild.js');
 const { loadPlayedWithConfig, PlayedWithService } = loadDist('services/played-with.service.js');
 const { buildAccount, bungieKey } = loadDist('workers/played-with-summary.worker.js');
 const { BungieLite, PostArchiveStore } = loadDist('services/post-archive.js');
-const { readAccountSummary } = loadDist('services/played-with-account.js');
+const { readAccountSummary, writeAccountSummary: writeSummary } = loadDist('services/played-with-account.js');
 
 const httpFetch = (u) => globalThis.fetch(u);
 const postRoot = (process.env.PLAYED_WITH_POST_ARCHIVE_DIR || '').trim() || path.join(path.dirname(path.resolve(dir)), 'pgcr_post_archive');
@@ -126,24 +128,35 @@ async function main() {
     process.exit(2);
   }
 
+  const key = bungieKey();
+  if (!key) {
+    console.error('BUNGIE_API_KEY or BUNGIE_API_KEY_FILE is required for --apply so post-archive games are not dropped.');
+    process.exit(2);
+  }
+
   let state = restart ? defaultRebuildState() : readRebuildState(statePath);
   const done = new Set(state.completed);
   const todo = affected.filter((id) => !done.has(id));
   console.log(JSON.stringify({ msg: 'rebuild plan', todo: todo.length, alreadyDone: affected.length - todo.length, chunkSize, sampleN }));
 
-  const key = bungieKey();
-  const bungie = key ? new BungieLite(key) : null;
+  const bungie = new BungieLite(key);
 
   const rebuildOne = async (id) => {
+    const prev = readAccountSummary(dir, id);
     const svc = new PlayedWithService(cfg);
     const t0 = Date.now();
     try {
-      await buildAccount(
+      const next = await buildAccount(
         { svc, cfg, dir, bungie, post },
         { key: id },
         () => undefined,
         { forceFullRebuild: true, apiBase: api }
       );
+      if (forcedRebuildDroppedCountedGames(prev, next)) {
+        if (prev) writeSummary(dir, prev);
+        const status = next?.coverage?.bungie ?? 'missing';
+        throw new Error(`rebuild ${id} did not refill counted post-archive games (bungie=${status}); previous summary restored`);
+      }
     } finally {
       await svc.close();
     }
