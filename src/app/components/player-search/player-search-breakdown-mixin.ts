@@ -1,4 +1,3 @@
-// @ts-nocheck
 /** Breakdown-tab UI helpers for PlayerSearchComponent (CODE_CLEANUP_SPEC). */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -28,9 +27,30 @@ import { scheduleBreakdownRefresh } from '../../utils/breakdown-refresh-debounce
 import { formatRelativeElapsedSince } from '../../utils/relative-elapsed';
 import { toggleInSet } from '../../utils/selection-set';
 import { showBreakdownGameDropdown as showBreakdownGameDropdownUtil } from '../../utils/show-breakdown-game-dropdown';
+import { ChangeDetectorRef } from '@angular/core';
+import { ActivityBreakdownService } from '../../services/activity-breakdown.service';
+import { PGCRModalService } from '../../services/pgcr-modal.service';
+import { LocaleService } from '../../services/locale.service';
 import { PlayerSearchFirstsMixin } from './player-search-firsts-mixin';
 
 export abstract class PlayerSearchBreakdownMixin extends PlayerSearchFirstsMixin {
+  /** Provided by the component constructor. */
+  protected abstract readonly cdr: ChangeDetectorRef;
+  protected abstract readonly activityBreakdownService: ActivityBreakdownService;
+  protected abstract readonly pgcrModalService: PGCRModalService;
+  protected abstract readonly locale: LocaleService;
+  /** Implemented by later mixins. */
+  protected abstract publishTyraNotesContext(): void;
+  protected abstract formatDateTime(dateString: string): string;
+  protected abstract getPlatformName(membershipType: number | undefined): string;
+  protected abstract getAccountKeyForPlayer(pl: {
+    game?: string;
+    membershipId?: string;
+    membershipType?: number;
+  }): string;
+  protected abstract onSiteAccountCardToggle(accountKey: string): void;
+  protected abstract loadActivityBreakdown(options?: { preserveView?: boolean }): Promise<void>;
+
 
   /** Apply the year-filtered lean rows that also drive the yearly bars. */
   onUnifiedYearView(view: UnifiedYearViewEvent): void {

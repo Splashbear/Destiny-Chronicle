@@ -49,17 +49,17 @@ import { PlayerSearchBreakdownMixin } from './player-search-breakdown-mixin';
 
 export abstract class PlayerSearchActivitiesMixin extends PlayerSearchBreakdownMixin {
   /** Provided by the component constructor. */
-  protected abstract readonly cdr: ChangeDetectorRef;
+  protected abstract override readonly cdr: ChangeDetectorRef;
   protected abstract readonly manifest: DestinyManifestService;
   protected abstract readonly assetUrl: AssetUrlService;
   protected abstract readonly activityIconService: ActivityIconService;
   protected abstract readonly seasonService: SeasonService;
   /** Implemented by later mixins. */
   protected abstract onDateSelect(month: string, day: string): Promise<void>;
-  protected abstract loadActivityBreakdown(options?: { preserveView?: boolean }): Promise<void>;
+  protected abstract override loadActivityBreakdown(options?: { preserveView?: boolean }): Promise<void>;
   protected abstract isD1Player(player: PlayerSearchResult | PlayerSearchDisplay | undefined): boolean;
   protected abstract openExternalPGCR(activity: ActivityHistory, isD1: boolean, event?: MouseEvent): void;
-  protected abstract getPlatformName(membershipType: number | undefined): string;
+  protected abstract override getPlatformName(membershipType: number | undefined): string;
 
   activityYearCollapseKey(game: 'D1' | 'D2', year: string): string {
     return `${game}-${year}`;
