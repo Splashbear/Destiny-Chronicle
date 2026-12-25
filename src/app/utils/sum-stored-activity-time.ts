@@ -10,6 +10,7 @@ import {
   type ActivityDurationSum,
 } from './activity-duration-seconds';
 import { dedupeByInstanceId, isD2SocialSpace, isSocialActivity } from './activity-history-filters';
+import { isHollowD1ArchiveStub } from './hollow-d1-archive-stub';
 
 export interface StoredActivityTimeSum extends ActivityDurationSum {
   /** Rows counted after dedupe + social exclude. */
@@ -80,7 +81,7 @@ export function filterStoredActivitiesByCharacterIds(
  */
 export function sumStoredActivityTime(activities: readonly any[]): StoredActivityTimeSum {
   const unique = dedupeByInstanceId(activities);
-  const playable = unique.filter((row) => !isStoredSocialActivity(row));
+  const playable = unique.filter((row) => !isStoredSocialActivity(row) && !isHollowD1ArchiveStub(row));
   const { seconds, capped } = sumActivityDurationSecondsDetailed(playable);
   return {
     seconds,
