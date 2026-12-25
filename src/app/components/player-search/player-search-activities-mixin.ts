@@ -1,4 +1,3 @@
-// @ts-nocheck
 /** Activities-tab display / collapse / account-filter helpers (CODE_CLEANUP_SPEC). */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -38,9 +37,30 @@ import {
 import { syncMobileCollapsedYears } from '../../utils/activities-view-prefs';
 import { applyUserYearExpandPreference } from '../../utils/mobile-year-expand';
 import { summarizeActivityYearHeading } from '../../utils/today-card';
+import { ChangeDetectorRef } from '@angular/core';
+import { DestinyManifestService } from '../../core/data/manifest.service';
+import { AssetUrlService } from '../../services/asset-url.service';
+import { ActivityIconService } from '../../services/activity-icon.service';
+import { SeasonService } from '../../services/season.service';
+import { PlayerSearchResult } from '../../core/data/bungie-api.service';
+import { PlayerSearchDisplay } from '../../models/player-search-display.model';
+import { ActivityHistory } from '../../models/activity-history.model';
 import { PlayerSearchBreakdownMixin } from './player-search-breakdown-mixin';
 
 export abstract class PlayerSearchActivitiesMixin extends PlayerSearchBreakdownMixin {
+  /** Provided by the component constructor. */
+  protected abstract readonly cdr: ChangeDetectorRef;
+  protected abstract readonly manifest: DestinyManifestService;
+  protected abstract readonly assetUrl: AssetUrlService;
+  protected abstract readonly activityIconService: ActivityIconService;
+  protected abstract readonly seasonService: SeasonService;
+  /** Implemented by later mixins. */
+  protected abstract onDateSelect(month: string, day: string): Promise<void>;
+  protected abstract loadActivityBreakdown(options?: { preserveView?: boolean }): Promise<void>;
+  protected abstract isD1Player(player: PlayerSearchResult | PlayerSearchDisplay | undefined): boolean;
+  protected abstract openExternalPGCR(activity: ActivityHistory, isD1: boolean, event?: MouseEvent): void;
+  protected abstract getPlatformName(membershipType: number | undefined): string;
+
   activityYearCollapseKey(game: 'D1' | 'D2', year: string): string {
     return `${game}-${year}`;
   }
