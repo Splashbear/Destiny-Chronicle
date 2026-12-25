@@ -1,6 +1,6 @@
 # Player-search `@ts-nocheck` refactor plan
 
-10 files under `src/app/components/player-search` currently start with `// @ts-nocheck`.
+8 files under `src/app/components/player-search` currently start with `// @ts-nocheck`.
 
 Type-error counts were measured with `npx tsc -p tsconfig.app.json --noEmit` after removing `@ts-nocheck` from that file only. Every error landed in the file being measured.
 
