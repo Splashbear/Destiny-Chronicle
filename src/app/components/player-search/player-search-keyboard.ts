@@ -1,4 +1,3 @@
-// @ts-nocheck
 /** Keyboard / visibility handlers extracted from PlayerSearchComponent (CODE_CLEANUP_SPEC). */
 
 export function handleEscapeKey(c: any): void {

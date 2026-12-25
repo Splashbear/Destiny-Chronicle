@@ -1,4 +1,3 @@
-// @ts-nocheck
 /** ActivityHistoryLoadHost method bodies extracted from PlayerSearchComponent (CODE_CLEANUP_SPEC). */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { activityCountStatusMessage } from '../../utils/activity-count-status-message';

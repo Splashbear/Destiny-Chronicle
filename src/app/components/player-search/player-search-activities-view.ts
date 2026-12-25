@@ -1,4 +1,3 @@
-// @ts-nocheck
 /** Activities tab collapse / view preference helpers (CODE_CLEANUP_SPEC). */
 import {
   loadCollapsedActivityGames,
