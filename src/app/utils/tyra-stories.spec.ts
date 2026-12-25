@@ -494,7 +494,8 @@ describe('your rhythm', () => {
     }
     const line = buildRhythm({ activities, asOfYear: 2026, timeZone: 'UTC' }, 'D2');
     expect(line).not.toBeNull();
-    expect(line!.text).toMatch(/From 2018 to 2021, you played \d+ to \d+ weeks a year/);
+    expect(line!.text).toMatch(/From 2018 to 2021, you played nearly every week, usually \d+(?: to \d+)? days a week/);
+    expect(line!.text).not.toContain('53 weeks');
     expect(line!.text.toLowerCase()).toContain('by time played');
   });
 

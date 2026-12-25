@@ -12,6 +12,7 @@ import {
   type TimeStoryGroupId,
 } from './time-story-groups';
 import { ymdInTimeZone } from './time-story-eras';
+import { weeksAYearPhrase } from './tyra-weeks-a-year';
 import type { TyraInsightTap } from './tyra-insights';
 
 /** Same clear-leader gate the short insights use (hours/rhythm patterns). */
@@ -557,8 +558,6 @@ export function buildRhythm(
   const run = longestStableWeeksRun(yearStats);
   if (!run || run.length < 3) return null;
 
-  const weekLow = Math.min(...run.map(r => r.weeks));
-  const weekHigh = Math.max(...run.map(r => r.weeks));
   const daysLow = Math.min(...run.map(r => Math.round(r.medianDaysPerWeek)));
   const daysHigh = Math.max(...run.map(r => Math.round(r.medianDaysPerWeek)));
   const medDaySecs = median(run.map(r => r.medianDaySeconds));
@@ -571,7 +570,7 @@ export function buildRhythm(
     daysLow === daysHigh ? `${daysLow}` : `${daysLow} to ${daysHigh}`;
 
   const parts: string[] = [
-    `From ${startYear} to ${endYear}, you played ${weekLow} to ${weekHigh} weeks a year, usually ${daysPhrase} days a week, for about ${hoursPhrase} on a day you played.`,
+    `From ${startYear} to ${endYear}, ${weeksAYearPhrase(run.map(r => r.weeks))}, usually ${daysPhrase} days a week, for about ${hoursPhrase} on a day you played.`,
   ];
 
   const biggest = biggestDayByTimePlayed(run);
