@@ -152,16 +152,17 @@ export class AccountStatsCalculatorService {
         selectedAccountCount++;
         const game = pl.game as 'D1' | 'D2';
         const key = canonicalAccountKey(pl);
-        const count = await this.activityDb.countActivitiesForMembershipAndGame(
-          pl.membershipId,
-          game
-        );
-        activityCountByKey.set(key, count);
-        totalActivities += count;
-
         const charIds = (host.getCharactersByKey()[host.getPlayerKey(pl)] || [])
           .map(getCharacterId)
           .filter((id): id is string => !!id);
+        // Card count: same stored rows as time-in-activities, current characters only.
+        const count = await this.activityDb.countActivitiesForMembershipAndGame(
+          pl.membershipId,
+          game,
+          charIds
+        );
+        activityCountByKey.set(key, count);
+        totalActivities += count;
 
         // Await chunked write/tx completion before reading — never sum a mid-write cache.
         if (typeof this.activityDb.whenActivityWritesIdle === 'function') {

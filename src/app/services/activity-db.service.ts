@@ -26,7 +26,8 @@ import { MembershipRowCache } from '../utils/membership-row-cache';
 import { fireteamNamesFromPgcr } from '../utils/firsts-fireteam';
 import { activityDurationSeconds, isDurationCappedSeconds } from '../utils/activity-duration-seconds';
 import { sumStoredActivityTime } from '../utils/sum-stored-activity-time';
-import { dedupeByInstanceId, isD2SocialSpace } from '../utils/activity-history-filters';
+import { dedupeByInstanceId, isD2SocialSpace, isSocialActivity } from '../utils/activity-history-filters';
+import { countedActivityRows, isHollowD1ArchiveStub } from '../utils/counted-activity-rows';
 import { ARCHIVE_PGCR_MAX_PARALLEL, isPgcrCooldownError } from '../utils/pgcr-fetch-policy';
 import { activityMatchesMembershipGame } from '../utils/membership-game-idb';
 import { canonicalAccountKey } from '../utils/account-key';
@@ -668,20 +669,27 @@ export class ActivityDbService extends Dexie {
    * Shared by character, firsts, and Played With paths. Drops empty-period duplicates.
    */
   /**
-   * Read-side filter: exclude D2 social spaces, including Social activity types
-   * whose mode is not 40. D1 rows are not filtered here. Never mutates IDB
-   * or the cached raw accountRows (so a pre-manifest read cannot freeze stale rows).
+   * Read-side filter: exclude social spaces and hollow D1 archive stubs.
+   * D1 Tower / Vestian Outpost hashes are dropped the same way D2 social rows are.
+   * Never mutates IDB or the cached raw accountRows (so a pre-manifest read
+   * cannot freeze stale rows).
    */
   private isExcludedSocialRow(row: StoredActivity, game: 'D1' | 'D2'): boolean {
-    if (game === 'D1') return false;
+    const tagged = row.game === 'D1' || row.game === 'D2' ? row : { ...row, game };
+    if (isHollowD1ArchiveStub(tagged)) return true;
     const refId = row.activityDetails?.referenceId;
+    const mode = row.activityDetails?.mode ?? (row as { mode?: number }).mode;
+    if (game === 'D1') {
+      // Hash list and mode 40. D1 definitions are not the D2 manifest.
+      return isSocialActivity(mode, null, refId);
+    }
     const def = refId == null || refId === '' ? null : this.manifest?.getActivityDefinitionRaw?.(refId);
     const activityType =
       (row.activityDetails as { activityTypeHash?: string | number; activityType?: string | number } | undefined)
         ?.activityTypeHash ??
       (row.activityDetails as { activityType?: string | number } | undefined)?.activityType ??
       (row as { activityType?: string | number }).activityType;
-    return isD2SocialSpace(row.activityDetails?.mode ?? (row as { mode?: number }).mode, def, activityType, refId);
+    return isD2SocialSpace(mode, def, activityType, refId);
   }
 
   private dropExcludedSocialRows(rows: StoredActivity[], game?: 'D1' | 'D2'): StoredActivity[] {
@@ -692,7 +700,7 @@ export class ActivityDbService extends Dexie {
   }
 
   private filterReadAccountRows(rows: StoredActivity[], game: 'D1' | 'D2'): StoredActivity[] {
-    if (game === 'D1' || rows.length === 0) return rows;
+    if (rows.length === 0) return rows;
     let out: StoredActivity[] | null = null;
     for (let i = 0; i < rows.length; i++) {
       if (this.isExcludedSocialRow(rows[i], game)) {
@@ -3354,14 +3362,17 @@ export class ActivityDbService extends Dexie {
    * Used by Account Summary so Destiny 1 and Destiny 2 profiles on the same platform
    * don't share the same activity count.
    */
-  async countActivitiesForMembershipAndGame(membershipId: string, game: 'D1' | 'D2'): Promise<number> {
+  async countActivitiesForMembershipAndGame(
+    membershipId: string,
+    game: 'D1' | 'D2',
+    currentCharacterIds?: readonly string[]
+  ): Promise<number> {
     await this.initPromise;
     if (!membershipId) return 0;
-    // Read-side dedupe by instanceId within (membershipId, game) so Total Activities
-    // reflects unique games without rewriting IndexedDB rows or mixing D1/D2.
-    // Reuses readAccountRows (which also awaits idle writes and excludes D2 mode-0 social rows).
+    // Counted set: IndexedDB membership+game rows after social exclusion, hollow
+    // D1 archive-stub exclusion, optional current-character filter, and instanceId dedupe.
     const rows = await this.readAccountRows(membershipId, game);
-    return dedupeByInstanceId(rows).length;
+    return countedActivityRows(rows, currentCharacterIds).length;
   }
 
   /**

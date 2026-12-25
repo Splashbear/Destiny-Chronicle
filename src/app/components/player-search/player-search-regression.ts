@@ -19,6 +19,8 @@ import {
 } from '../../utils/accuracy-snapshot';
 import { canonicalAccountKey } from '../../utils/account-key';
 import { dedupeByInstanceId } from '../../utils/activity-history-filters';
+import { countedActivityRows } from '../../utils/counted-activity-rows';
+import { getCharacterId } from '../../utils/character-profile';
 import { regressionDateOnly } from '../../utils/regression-baseline';
 import { AccomplishmentsD1Service } from '../../services/accomplishments-d1.service';
 
@@ -606,10 +608,17 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
     typeCountsByAccount[acct.key] = {};
     instanceIdsByAccount[acct.key] = [];
     try {
-      const acts = dedupeByInstanceId(
-        (await c.activityDb?.getActivitiesForMembershipAndGame?.(acct.membershipId, acct.game)) || []
+      const player = (c.selectedPlayers || []).find(
+        (p: any) => String(p?.membershipId) === String(acct.membershipId) && (p?.game === 'D1' ? 'D1' : 'D2') === acct.game
       );
-      // Same counted set as Account Summary: membership+game rows after social exclusion, deduped by instanceId.
+      const charIds = ((player && c.characters?.[c.getPlayerKey(player)]) || [])
+        .map((ch: any) => getCharacterId(ch))
+        .filter((id: string | undefined): id is string => !!id);
+      const acts = countedActivityRows(
+        (await c.activityDb?.getActivitiesForMembershipAndGame?.(acct.membershipId, acct.game)) || [],
+        charIds.length ? charIds : undefined
+      );
+      // Same counted set as the account card: social and hollow D1 archive stubs excluded, current characters only, deduped by instanceId.
       instanceIdsByAccount[acct.key] = sortAccuracyInstanceIds(
         acts.map((act: any) => {
           const fromDetails = act?.activityDetails?.instanceId;
