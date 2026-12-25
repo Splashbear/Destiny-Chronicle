@@ -9,7 +9,7 @@ Order: host adapters first, then state files, then the rest from fewest to most 
 ## Host adapters
 
 - [x] `player-search-host-adapters.ts` — 113 type errors; typed with host return types; 0 `any` added
-- [ ] `player-search-host-adapters-mixin.ts` — 6 type errors
+- [x] `player-search-host-adapters-mixin.ts` — 6 type errors; typed with host return types; 0 `any` added
 - [ ] `player-search-activity-history-host.ts` — 0 type errors
 
 ## State files

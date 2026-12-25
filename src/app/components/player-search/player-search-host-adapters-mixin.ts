@@ -1,4 +1,3 @@
-// @ts-nocheck
 /** Thin host-adapter wrappers for PlayerSearchComponent (CODE_CLEANUP_SPEC). */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -32,6 +31,12 @@ import {
   build_updateLoadingProgress,
 } from './player-search-activity-history-host';
 import { PlayerSearchState } from './player-search-state';
+import type { PlayerAccountSyncHost } from '../../services/player-account-sync.service';
+import type { ProfileCharacterLoadHost } from '../../services/profile-character-loader.service';
+import type { ActivityHistoryLoadHost } from '../../services/activity-history-loader.service';
+import type { DateActivityGroupingHost } from '../../services/date-activity-grouping.service';
+import type { FilteredActivitiesBrowseHost } from '../../services/filtered-activities-browse.service';
+import type { AccountStatsCalculatorHost } from '../../services/account-stats-calculator.service';
 
 export abstract class PlayerSearchHostAdaptersMixin extends PlayerSearchState {
   protected asPlayerSearchInitHost() {
