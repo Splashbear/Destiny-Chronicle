@@ -90,3 +90,33 @@ export function sumStoredActivityTime(activities: readonly any[]): StoredActivit
     counted: playable.length,
   };
 }
+
+export interface StoredPlayTimeSplit {
+  /** Non-social activity durations. Social spaces are excluded. */
+  activitySeconds: number;
+  /** Tower / social durations. Not part of the activity count. */
+  socialSeconds: number;
+  /** Activity time plus social time. */
+  totalSeconds: number;
+  activityCount: number;
+}
+
+/**
+ * Split stored rows into activity time and social time.
+ * Callers must pass rows that still include social spaces. The activity-count
+ * read filter drops those rows, so this sum cannot run on that filtered list.
+ * Source: stored activity durations, not Bungie profile minutes.
+ */
+export function splitStoredPlayTime(activities: readonly any[]): StoredPlayTimeSplit {
+  const unique = dedupeByInstanceId(activities).filter((row) => !isHollowD1ArchiveStub(row));
+  const social = unique.filter((row) => isStoredSocialActivity(row));
+  const playable = unique.filter((row) => !isStoredSocialActivity(row));
+  const activitySeconds = sumActivityDurationSecondsDetailed(playable).seconds;
+  const socialSeconds = sumActivityDurationSecondsDetailed(social).seconds;
+  return {
+    activitySeconds,
+    socialSeconds,
+    totalSeconds: activitySeconds + socialSeconds,
+    activityCount: playable.length,
+  };
+}

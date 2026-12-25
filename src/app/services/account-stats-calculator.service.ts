@@ -17,6 +17,7 @@ import {
 } from '../utils/collect-guardian-firsts';
 import { ActivityFirstCompletion } from '../models/guardian-firsts.model';
 import { canonicalAccountKey } from '../utils/account-key';
+import { loadedCharacterIds } from '../utils/loaded-character-ids';
 import {
   filterStoredActivitiesByCharacterIds,
   sumStoredActivityTime,
@@ -124,6 +125,7 @@ export class AccountStatsCalculatorService {
   }
 
   private async writeAccountStats(host: AccountStatsCalculatorHost): Promise<void> {
+    let charactersPending = false;
     const token = host.beginStatsToken();
     host.setLoadingAccountStats(true);
     host.syncActivityStore();
@@ -152,17 +154,21 @@ export class AccountStatsCalculatorService {
         selectedAccountCount++;
         const game = pl.game as 'D1' | 'D2';
         const key = canonicalAccountKey(pl);
-        const charIds = (host.getCharactersByKey()[host.getPlayerKey(pl)] || [])
-          .map(getCharacterId)
-          .filter((id): id is string => !!id);
-        // Card count: same stored rows as time-in-activities, current characters only.
-        const count = await this.activityDb.countActivitiesForMembershipAndGame(
-          pl.membershipId,
-          game,
-          charIds
-        );
-        activityCountByKey.set(key, count);
-        totalActivities += count;
+        const charIds = loadedCharacterIds(host.getCharactersByKey()[host.getPlayerKey(pl)]);
+        // Characters not loaded: do not publish 0 or an all-character count.
+        if (!charIds) {
+          // Failed loads show a dash. Still-loading lists keep the card pending.
+          if (!host.isAccountActivitySyncFailed(pl)) charactersPending = true;
+        } else {
+          // Card count: same stored rows as time-in-activities, current characters only.
+          const count = await this.activityDb.countActivitiesForMembershipAndGame(
+            pl.membershipId,
+            game,
+            charIds
+          );
+          activityCountByKey.set(key, count);
+          totalActivities += count;
+        }
 
         // Await chunked write/tx completion before reading — never sum a mid-write cache.
         if (typeof this.activityDb.whenActivityWritesIdle === 'function') {
@@ -174,7 +180,7 @@ export class AccountStatsCalculatorService {
           pl.membershipId,
           game
         );
-        const forChars = filterStoredActivitiesByCharacterIds(acts, charIds);
+        const forChars = charIds ? filterStoredActivitiesByCharacterIds(acts, charIds) : [];
         // Loaded only after this account's sync finished writing to IDB (await write/tx,
         // not fetch). Mid-sync / mid-chunk / error must not flip timeInActivitiesLoaded.
         const syncComplete = host.isAccountActivitySyncComplete(pl);
@@ -271,14 +277,19 @@ export class AccountStatsCalculatorService {
         totalSeals,
         perType: { ...perType },
       });
-      host.setLoadingAccountStats(false);
+      // Stay in the loading state while any account's character list is still missing.
+      if (!charactersPending) {
+        host.setLoadingAccountStats(false);
+      }
       host.syncActivityStore();
       host.detectChanges();
     } catch (error) {
       console.error('[AccountSummary][ERROR] Error in publishAccountStats:', error);
     } finally {
       if (token === host.getCurrentStatsToken()) {
-        host.setLoadingAccountStats(false);
+        if (!charactersPending) {
+          host.setLoadingAccountStats(false);
+        }
         host.syncActivityStore();
       }
       host.detectChanges();

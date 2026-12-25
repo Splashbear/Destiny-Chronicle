@@ -9,6 +9,7 @@ export interface AccountCardPlatformStats {
   platform: string;
   totalTime: number;
   totalActivities: number;
+  activityCountLoaded?: boolean;
   totalSeals: number;
   game: 'D1' | 'D2';
   emblemBackground?: string;
@@ -109,7 +110,7 @@ export interface AccountCardPlatformStats {
                  title="Bungie character playtime, including orbit, Tower, and social spaces">
               <span class="text-[10px] uppercase tracking-wide text-yellow-200/80 mr-1">Bungie playtime</span>{{ displayPending ? '—' : formatDuration(plat.totalTime) }}
             </div>
-            <div class="text-xs text-slate-400">{{ displayPending ? '—' : plat.totalActivities }} activities<span *ngIf="plat.game === 'D2'"> · {{ (displayPending || sealsPending) ? '—' : plat.totalSeals }} seals</span></div>
+            <div class="text-xs text-slate-400">{{ displayPending || plat.activityCountLoaded === false ? '—' : plat.totalActivities }} activities<span *ngIf="plat.game === 'D2'"> · {{ (displayPending || sealsPending) ? '—' : plat.totalSeals }} seals</span></div>
           </div>
         </div>
       </div>

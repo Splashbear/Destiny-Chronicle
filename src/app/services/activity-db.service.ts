@@ -723,17 +723,34 @@ export class ActivityDbService extends Dexie {
     // Never serve / refill the cache while chunked writes are mid-transaction —
     // a concurrent loadAccountRows was overwriting rememberAccountRows with partial IDB.
     await this.whenActivityWritesIdle(membershipId, game);
+    return this.filterReadAccountRows(await this.readAccountRowsUnfiltered(membershipId, game), game);
+  }
+
+  /**
+   * Stored rows before the activity-count filter. Social durations stay here so
+   * total time can include Tower / social seconds after those rows are excluded
+   * from activity counts.
+   */
+  private async readAccountRowsUnfiltered(
+    membershipId: string,
+    game: 'D1' | 'D2'
+  ): Promise<StoredActivity[]> {
+    if (!membershipId) {
+      return [];
+    }
+    const key = this.accountGameKey(membershipId, game);
+    await this.whenActivityWritesIdle(membershipId, game);
     if (this.accountRows.has(key)) {
-      return this.filterReadAccountRows(this.accountRows.get(key) || [], game);
+      return this.accountRows.get(key) || [];
     }
     const pending = this.accountReadLocks.get(key);
     if (pending) {
-      return this.filterReadAccountRows(await pending, game);
+      return pending;
     }
     const loading = this.loadAccountRows(membershipId, game);
     this.accountReadLocks.set(key, loading);
     try {
-      return this.filterReadAccountRows(await loading, game);
+      return await loading;
     } finally {
       this.accountReadLocks.delete(key);
     }
@@ -3369,6 +3386,11 @@ export class ActivityDbService extends Dexie {
   ): Promise<number> {
     await this.initPromise;
     if (!membershipId) return 0;
+    // An empty character list means the characters have not loaded. Do not count
+    // zero, and do not count deleted characters by dropping the filter.
+    if (currentCharacterIds && currentCharacterIds.length === 0) {
+      throw new Error('Character list is not loaded');
+    }
     // Counted set: IndexedDB membership+game rows after social exclusion, hollow
     // D1 archive-stub exclusion, optional current-character filter, and instanceId dedupe.
     const rows = await this.readAccountRows(membershipId, game);
@@ -3673,8 +3695,8 @@ export class ActivityDbService extends Dexie {
 
   /**
    * Returns a lightweight account summary for the specified membershipId.
-   * - totalTime: sum of timePlayedSeconds across all stored activities
-   * - totalActivities: number of stored activities
+   * - totalTime: stored durations including Tower / social seconds
+   * - totalActivities: counted activities, social spaces and hollow D1 stubs excluded
    * - totalSeals: placeholder (0). Kept for compatibility with exporters
    * - totalFirsts: count of unique raid/dungeon families with at least one completion
    */
@@ -3689,12 +3711,16 @@ export class ActivityDbService extends Dexie {
     totalFirsts: number;
   }> {
     await this.initPromise;
-    const acts = dedupeByInstanceId(await this.readAccountRows(membershipId, game));
+    // Activity count uses the filtered read. Total time uses the unfiltered rows
+    // so Tower / social durations stay in the stored total, same for D1 and D2.
+    const raw = dedupeByInstanceId(await this.readAccountRowsUnfiltered(membershipId, game));
+    const acts = countedActivityRows(raw);
 
     const totalActivities = acts.length;
     let totalTime = 0;
     let totalTimeAtLeast = false;
-    for (const a of acts) {
+    for (const a of raw) {
+      if (isHollowD1ArchiveStub(a)) continue;
       const seconds = this.getActivityDurationSeconds(a);
       totalTime += seconds;
       if (isDurationCappedSeconds(seconds)) {

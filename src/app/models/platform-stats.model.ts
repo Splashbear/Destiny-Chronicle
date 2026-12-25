@@ -22,6 +22,11 @@ export interface PlatformStats {
    */
   timeInActivitiesIncomplete?: boolean;
   totalActivities: number;
+  /**
+   * False when the character list is not loaded, so totalActivities is not a
+   * real count. The card shows a dash instead of 0.
+   */
+  activityCountLoaded?: boolean;
   totalSeals: number;
   game: 'D1' | 'D2';
   emblemBackground?: string;
