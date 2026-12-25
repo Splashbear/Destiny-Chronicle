@@ -1,4 +1,3 @@
-// @ts-nocheck
 /** Session wipe for replace-mode primary select (CODE_CLEANUP_SPEC). */
 
 /** Wipe local activity caches after DB clear-all (CODE_CLEANUP_SPEC). */
