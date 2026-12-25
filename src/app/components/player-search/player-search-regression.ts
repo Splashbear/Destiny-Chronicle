@@ -18,7 +18,6 @@ import {
   type AccuracyTimings,
 } from '../../utils/accuracy-snapshot';
 import { canonicalAccountKey } from '../../utils/account-key';
-import { dedupeByInstanceId } from '../../utils/activity-history-filters';
 import { countedActivityRows } from '../../utils/counted-activity-rows';
 import { getCharacterId } from '../../utils/character-profile';
 import { regressionDateOnly } from '../../utils/regression-baseline';
@@ -609,7 +608,7 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
     instanceIdsByAccount[acct.key] = [];
     try {
       const player = (c.selectedPlayers || []).find(
-        (p: any) => String(p?.membershipId) === String(acct.membershipId) && (p?.game === 'D1' ? 'D1' : 'D2') === acct.game
+        (p: any) => canonicalAccountKey(p) === canonicalAccountKey(acct)
       );
       const charIds = ((player && c.characters?.[c.getPlayerKey(player)]) || [])
         .map((ch: any) => getCharacterId(ch))

@@ -41,7 +41,7 @@ function valuesAreEmpty(row: any): boolean {
 export function isHollowD1ArchiveStub(row: any): boolean {
   if (!row || row.game !== 'D1') return false;
   const mode = row?.activityDetails?.mode ?? row?.mode;
-  if (Number(mode) !== 0) return false;
+  if (mode === null || mode === undefined || mode === '' || Number(mode) !== 0) return false;
   if (activityDurationSeconds(row) > 0) return false;
   return valuesAreEmpty(row);
 }

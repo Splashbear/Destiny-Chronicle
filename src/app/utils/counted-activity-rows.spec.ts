@@ -58,6 +58,16 @@ describe('countedActivityRows', () => {
     expect(rows.map((r) => r.instanceId)).toEqual(['played']);
   });
 
+  it('does not treat a missing D1 mode as a hollow archive stub', () => {
+    const missing = d1Row({ instanceId: 'no-mode', mode: 0, seconds: null, kills: null });
+    missing.activityDetails.mode = null;
+    const blank = d1Row({ instanceId: 'blank-mode', mode: 0, seconds: null, kills: null });
+    blank.activityDetails.mode = '';
+    expect(isHollowD1ArchiveStub(missing)).toBe(false);
+    expect(isHollowD1ArchiveStub(blank)).toBe(false);
+    expect(countedActivityRows([missing, blank]).map((r) => r.instanceId)).toEqual(['no-mode', 'blank-mode']);
+  });
+
   it('counts a normal archive row with duration', () => {
     const archive = d1Row({
       instanceId: 'archive',
