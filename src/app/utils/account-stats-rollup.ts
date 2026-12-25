@@ -200,7 +200,9 @@ export function rollupPlatformStats(input: PlatformRollupInput): PlatformStats[]
       membershipType: pl.membershipType,
       membershipId: pl.membershipId,
     });
-    const acts = input.activityCountByKey.get(key) ?? 0;
+    const counted = input.activityCountByKey.get(key);
+    const activityCountLoaded = counted != null;
+    const acts = activityCountLoaded ? counted : 0;
 
     if (!platformStatsMap[key]) {
       const actTime = input.activityTimeByKey?.get(key);
@@ -216,13 +218,17 @@ export function rollupPlatformStats(input: PlatformRollupInput): PlatformStats[]
         timeInActivitiesLoaded: loaded,
         timeInActivitiesIncomplete: incomplete,
         totalActivities: 0,
+        activityCountLoaded: false,
         totalSeals: 0,
       };
     }
 
     const s = platformStatsMap[key];
     s.totalTime += time;
-    s.totalActivities += acts;
+    if (activityCountLoaded) {
+      s.totalActivities += acts;
+      s.activityCountLoaded = true;
+    }
     s.totalSeals += sealsForPlatform;
 
     if (!s.emblemBackground && chars && chars.length > 0) {
@@ -245,6 +251,7 @@ export function rollupPlatformStats(input: PlatformRollupInput): PlatformStats[]
     s =>
       (s.totalTime || 0) > 0 ||
       (s.totalActivities || 0) > 0 ||
+      s.activityCountLoaded === false ||
       !!s.timeInActivitiesIncomplete
   );
 }

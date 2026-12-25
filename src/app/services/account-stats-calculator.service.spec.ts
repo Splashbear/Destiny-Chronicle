@@ -129,6 +129,38 @@ describe('AccountStatsCalculatorService', () => {
     expect(loading[loading.length - 1]).toBe(false);
   });
 
+  it('does not publish 0 or an all-character count before characters load', async () => {
+    const platforms: any[] = [];
+    const loading: boolean[] = [];
+    let counted = false;
+    const activityDb = {
+      hasActivityWritesInFlight: () => false,
+      countActivitiesForMembershipAndGame: async () => {
+        counted = true;
+        return 9;
+      },
+      getActivitiesForMembershipAndGame: async () => [
+        act({ instanceId: 'live', characterId: 'char-a', seconds: 40 }),
+        act({ instanceId: 'gone', characterId: 'char-gone', seconds: 40 }),
+      ],
+      getFirstCompletions: async () => ({ firstCompletions: [] }),
+      getStoryMilestoneFirstCompletionsForMembership: async () => [],
+    } as any;
+    const svc = new AccountStatsCalculatorService(activityDb);
+    const host = makeHost({
+      getCharactersByKey: () => ({}),
+      setLoadingAccountStats: (v) => loading.push(v),
+      setPerPlatformStats: (rows) => platforms.push(...rows),
+    });
+
+    await svc.publishAccountStats(host);
+    expect(counted).toBe(false);
+    expect(platforms.length).toBe(1);
+    expect(platforms[0].activityCountLoaded).toBe(false);
+    expect(platforms[0].totalActivities).not.toBe(9);
+    expect(loading[loading.length - 1]).toBe(true);
+  });
+
   it('publishes activity totals before guardian firsts PGCR refresh finishes', async () => {
     let releaseFirsts: () => void = () => undefined;
     const firstsGate = new Promise<void>((resolve) => {

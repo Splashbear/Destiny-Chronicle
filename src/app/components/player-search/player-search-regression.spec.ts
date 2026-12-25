@@ -18,6 +18,9 @@ describe('prepareAccuracySnapshot', () => {
     const host: any = {
       activeTab: 'firsts',
       selectedPlayers,
+      characters: Object.fromEntries(
+        selectedPlayers.map((p) => [canonicalAccountKey(p), [{ characterId: `char-${p.game}` }]])
+      ),
       perPlatformStats,
       getPlayerKey: (p: any) => canonicalAccountKey(p),
       filteredActivitiesForDate: [],
@@ -90,5 +93,33 @@ describe('prepareAccuracySnapshot', () => {
     expect(res.tabsNonEmpty.breakdown).toBe(true);
     expect(isValidPhaseTiming(res.phaseTimings.breakdownTabLoad)).toBe(true);
     expect(res.phaseTimings.tabs.perTab?.['breakdown']).toEqual(res.phaseTimings.breakdownTabLoad);
+  }, 20_000);
+
+  it('waits for character lists, then fails with the pending account key', async () => {
+    const selectedPlayers = ACCURACY_FIXTURE_ACCOUNTS.map((a) => ({
+      game: a.game,
+      membershipId: a.membershipId,
+      membershipType: a.membershipType,
+      displayName: a.key,
+    }));
+    const host: any = {
+      selectedPlayers,
+      characters: {},
+      accuracyCharacterTimeoutMs: 40,
+      getPlayerKey: (p: any) => canonicalAccountKey(p),
+      perPlatformStats: [],
+      activityDb: {
+        async getActivitiesForMembershipAndGame() {
+          return [];
+        },
+      },
+    };
+    let message = '';
+    try {
+      await prepareAccuracySnapshot(host);
+    } catch (err) {
+      message = err instanceof Error ? err.message : String(err);
+    }
+    expect(message).toContain(ACCURACY_FIXTURE_ACCOUNTS[0].key);
   }, 20_000);
 });

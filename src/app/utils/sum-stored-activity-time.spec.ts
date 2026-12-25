@@ -2,8 +2,11 @@ import { ACTIVITY_DURATION_CAP_SECONDS } from './activity-duration-seconds';
 import { SOCIAL_ACTIVITY_MODE } from './activity-history-filters';
 import {
   filterStoredActivitiesByCharacterIds,
+  splitStoredPlayTime,
   sumStoredActivityTime,
 } from './sum-stored-activity-time';
+import { countedActivityRows } from './counted-activity-rows';
+import { buildDossierHeaderStats } from './dossier-header-stats';
 
 function row(opts: {
   instanceId?: string;
@@ -91,5 +94,61 @@ describe('sumStoredActivityTime', () => {
     const scoped = filterStoredActivitiesByCharacterIds(rows, ['char-a']);
     expect(scoped.map((r) => r.instanceId)).toEqual(['live']);
     expect(sumStoredActivityTime(scoped).seconds).toBe(100);
+  });
+});
+
+describe('social time stays in orbit and total time', () => {
+  const formatSeconds = (s: number) => `${s}s`;
+
+  function towerCase(game: 'D1' | 'D2', referenceId: string, mode: number) {
+    const activity = {
+      game,
+      characterId: 'char-a',
+      instanceId: 'played',
+      activityDetails: { instanceId: 'played', referenceId: '1', mode: 4 },
+      values: { timePlayedSeconds: { basic: { value: 100 } } },
+    };
+    const tower = {
+      game,
+      characterId: 'char-a',
+      instanceId: 'tower',
+      activityDetails: { instanceId: 'tower', referenceId, mode },
+      values: { timePlayedSeconds: { basic: { value: 40 } } },
+    };
+    const rows = [activity, tower];
+    const split = splitStoredPlayTime(rows);
+    expect(countedActivityRows(rows).map((r) => r.instanceId)).toEqual(['played']);
+    expect(split.activityCount).toBe(1);
+    expect(split.activitySeconds).toBe(100);
+    expect(split.socialSeconds).toBe(40);
+    expect(split.totalSeconds).toBe(140);
+
+    // Dossier Orbit & Social and total time played use Bungie character minutes,
+    // which already include Tower. Activity time stays the non-social sum.
+    const header = buildDossierHeaderStats({
+      platformStats: [
+        { accountKey: `${game}|1|acct`, totalTime: split.totalSeconds, totalActivities: split.activityCount, totalSeals: 0 },
+      ],
+      selectedAccountKeys: [],
+      activeSeconds: split.activitySeconds,
+      activeSettled: true,
+      activeDurationIncomplete: false,
+      historySyncInProgress: false,
+      accountStatsPending: false,
+      classSeconds: { Hunter: split.totalSeconds, Titan: 0, Warlock: 0 },
+      haveCharacters: true,
+      formatSeconds,
+    });
+    expect(header.playedSeconds).toBe(140);
+    expect(header.socialLabel).toBe('40s');
+    expect(header.activeLabel).toBe('100s');
+  }
+
+  it('excludes a stored D1 Tower row from the activity count and keeps its seconds in orbit and total time', () => {
+    towerCase('D1', '2244550959', 0);
+  });
+
+  it('excludes a stored D2 Tower row from the activity count and keeps its seconds in orbit and total time', () => {
+    towerCase('D2', '1', 40);
   });
 });

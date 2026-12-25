@@ -10,6 +10,8 @@ describe('ActivityDbService.countActivitiesForMembershipAndGame', () => {
     db.initPromise = Promise.resolve();
     db.readAccountRows = async (membershipId: string, game: 'D1' | 'D2') =>
       rowsByKey[`${membershipId}|${game}`] || [];
+    (db as unknown as { readAccountRowsUnfiltered: typeof db.readAccountRows }).readAccountRowsUnfiltered =
+      db.readAccountRows;
     return db as unknown as ActivityDbService;
   }
 

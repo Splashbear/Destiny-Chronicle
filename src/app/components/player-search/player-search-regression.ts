@@ -19,7 +19,7 @@ import {
 } from '../../utils/accuracy-snapshot';
 import { canonicalAccountKey } from '../../utils/account-key';
 import { countedActivityRows } from '../../utils/counted-activity-rows';
-import { getCharacterId } from '../../utils/character-profile';
+import { awaitLoadedCharacterLists } from '../../utils/loaded-character-ids';
 import { regressionDateOnly } from '../../utils/regression-baseline';
 import { AccomplishmentsD1Service } from '../../services/accomplishments-d1.service';
 
@@ -329,6 +329,20 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
 }> {
   const prepT0 = Date.now();
   const rel = () => Date.now() - prepT0;
+  // Characters must be loaded before any counted total. A timeout names the account.
+  const loadedIds = await awaitLoadedCharacterLists(
+    () =>
+      ACCURACY_FIXTURE_ACCOUNTS.map((fixture) => {
+        const fixturePlayer = (c.selectedPlayers || []).find(
+          (p: any) => canonicalAccountKey(p) === canonicalAccountKey(fixture)
+        );
+        return {
+          key: fixture.key,
+          characters: fixturePlayer ? c.characters?.[c.getPlayerKey(fixturePlayer)] : [],
+        };
+      }),
+    { timeoutMs: Number(c.accuracyCharacterTimeoutMs) || 180_000 }
+  );
   const perTab: Record<string, AccuracyPhaseTiming> = {};
   const tabsNonEmpty: Record<AccuracyTabKey, boolean> = {
     activities: false,
@@ -610,12 +624,10 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
       const player = (c.selectedPlayers || []).find(
         (p: any) => canonicalAccountKey(p) === canonicalAccountKey(acct)
       );
-      const charIds = ((player && c.characters?.[c.getPlayerKey(player)]) || [])
-        .map((ch: any) => getCharacterId(ch))
-        .filter((id: string | undefined): id is string => !!id);
+      const charIds = loadedIds[acct.key];
       const acts = countedActivityRows(
         (await c.activityDb?.getActivitiesForMembershipAndGame?.(acct.membershipId, acct.game)) || [],
-        charIds.length ? charIds : undefined
+        charIds
       );
       // Same counted set as the account card: social and hollow D1 archive stubs excluded, current characters only, deduped by instanceId.
       instanceIdsByAccount[acct.key] = sortAccuracyInstanceIds(

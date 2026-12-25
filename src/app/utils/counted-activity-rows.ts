@@ -34,3 +34,15 @@ export function countedActivityRows(
       : filterStoredActivitiesByCharacterIds(rows, currentCharacterIds);
   return dedupeByInstanceId(scoped.filter((row) => !isExcludedCountedActivity(row)));
 }
+
+/**
+ * Card / probe count. `null` means the character list is not loaded:
+ * return null instead of 0 or the all-character total.
+ */
+export function countedActivityCount(
+  rows: readonly any[],
+  currentCharacterIds: readonly string[] | null
+): number | null {
+  if (currentCharacterIds == null) return null;
+  return countedActivityRows(rows, currentCharacterIds).length;
+}
