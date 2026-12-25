@@ -719,10 +719,9 @@ export class ActivityDbService extends Dexie {
     if (!membershipId) {
       return [];
     }
-    const key = this.accountGameKey(membershipId, game);
     // Never serve / refill the cache while chunked writes are mid-transaction —
     // a concurrent loadAccountRows was overwriting rememberAccountRows with partial IDB.
-    await this.whenActivityWritesIdle(membershipId, game);
+    // readAccountRowsUnfiltered waits until those writes are idle.
     return this.filterReadAccountRows(await this.readAccountRowsUnfiltered(membershipId, game), game);
   }
 

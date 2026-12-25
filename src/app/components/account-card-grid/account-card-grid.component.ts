@@ -108,7 +108,7 @@ export interface AccountCardPlatformStats {
             </div>
             <div class="text-yellow-300 font-mono text-sm"
                  title="Bungie character playtime, including orbit, Tower, and social spaces">
-              <span class="text-[10px] uppercase tracking-wide text-yellow-200/80 mr-1">Bungie playtime</span>{{ displayPending ? '—' : formatDuration(plat.totalTime) }}
+              <span class="text-[10px] uppercase tracking-wide text-yellow-200/80 mr-1">Bungie playtime</span>{{ displayPending || plat.activityCountLoaded === false ? '—' : formatDuration(plat.totalTime) }}
             </div>
             <div class="text-xs text-slate-400">{{ displayPending || plat.activityCountLoaded === false ? '—' : plat.totalActivities }} activities<span *ngIf="plat.game === 'D2'"> · {{ (displayPending || sealsPending) ? '—' : plat.totalSeals }} seals</span></div>
           </div>
