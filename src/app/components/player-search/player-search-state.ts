@@ -1,8 +1,8 @@
-// @ts-nocheck
 /** Field state for PlayerSearchComponent (CODE_CLEANUP_SPEC). */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import { inject } from '@angular/core';
+import { inject, TrackByFunction } from '@angular/core';
+import { SafeHtml } from '@angular/platform-browser';
 import { BehaviorSubject, Subject } from 'rxjs';
 import { type ChartConfiguration, type ChartData, type ChartType } from 'chart.js';
 import { TextViewService } from '../../services/text-view.service';
@@ -14,7 +14,7 @@ import { ActivityHistory } from '../../models/activity-history.model';
 import { ActivityWithMembership } from '../../models/activity-with-membership.model';
 import { PlayerSearchDisplay } from '../../models/player-search-display.model';
 import { ActivityFirstCompletion } from '../../models/guardian-firsts.model';
-import { FavoriteAccount } from '../../services/activity-db.service';
+import { FavoriteAccount, StoredActivity } from '../../services/activity-db.service';
 import { LoadingProgress } from '../../models/loading-progress.model';
 import { AccountStats } from '../../services/stats.service';
 import { ActivityCountRow } from '../../services/activity-breakdown.service';
@@ -35,6 +35,9 @@ import {
   getFavoriteKey as getFavoriteKeyUtil,
 } from '../../utils/player-keys';
 import type { FlawlessRaidClear } from '../../utils/flawless-raid-clear';
+import type { PlatformStats } from '../../models/platform-stats.model';
+import type { DungeonSoloFirst } from '../../models/dungeon-solo-first.model';
+import type { GameGroup, TypeGroup, YearGroup } from './player-search.types';
 
 interface ActivityCache {
   activities: ActivityHistory[];
@@ -106,6 +109,8 @@ export abstract class PlayerSearchState {
   /** Page Visibility: we were loading when the tab went hidden (so we can show tip on return). */
   protected wasLoadingWhileTabHidden = false;
   protected visibilityChangeHandler = () => this.onVisibilityChange();
+  /** Implemented by the UI mixin; the visibility listener calls it on return. */
+  protected abstract onVisibilityChange(): void;
   /** Running total of activity reports fetched per account (accountKey -> count). Updated as API returns pages; "Done!" when account fetch completes. */
   protected activityCountByAccount = new Map<string, number>();
   protected readonly BATCH_SIZE = 50;
