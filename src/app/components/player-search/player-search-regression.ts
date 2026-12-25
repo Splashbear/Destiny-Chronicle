@@ -1,4 +1,3 @@
-// @ts-nocheck
 /** E2E regression probe helpers (CODE_CLEANUP_SPEC). */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { buildRegressionBaseline } from '../../utils/regression-baseline';
@@ -22,6 +21,7 @@ import { countedActivityRows } from '../../utils/counted-activity-rows';
 import { awaitLoadedCharacterLists } from '../../utils/loaded-character-ids';
 import { regressionDateOnly } from '../../utils/regression-baseline';
 import { AccomplishmentsD1Service } from '../../services/accomplishments-d1.service';
+import type { PlayerSearchDisplay } from '../../models/player-search-display.model';
 
 export function installRegressionProbe(c: any): void {
   if (typeof window === 'undefined') return;
@@ -31,7 +31,8 @@ export function installRegressionProbe(c: any): void {
     getSnapshot: () => c.getRegressionSnapshot(),
     ready: () => c.isRegressionSnapshotReady(),
     awaitTitles: () => c.ensureTitlesForRegression(),
-    getAccuracySnapshot: (meta) => c.getAccuracySnapshot(meta),
+    getAccuracySnapshot: (meta?: Parameters<typeof getAccuracySnapshot>[1]) =>
+      c.getAccuracySnapshot(meta),
     prepareAccuracySnapshot: () => c.prepareAccuracySnapshot(),
     /** True when every selected fixture account has IDB time-in-activities loaded. */
     timeInActivitiesAllLoaded: () => timeInActivitiesAllLoaded(c),
@@ -99,7 +100,8 @@ export function uninstallRegressionProbe(): void {
 }
 
 export async function ensureTitlesForRegression(c: any): Promise<void> {
-  const d2 = c.selectedPlayers.filter((p) => !c.isD1Player(p));
+  const selectedPlayers: PlayerSearchDisplay[] = c.selectedPlayers;
+  const d2 = selectedPlayers.filter((p) => !c.isD1Player(p));
   const loadOne = async (p: any) => {
     const key = c.getPlayerKey(p);
     if (c.playerTitles[key]?.length) return;
@@ -142,11 +144,12 @@ export function getRegressionSnapshot(c: any) {
     firsts.push(...list);
   }
   const probe = (window as any).__dcRegression;
+  const selectedPlayers: PlayerSearchDisplay[] = c.selectedPlayers;
 
   return buildRegressionBaseline({
     label: 'splashbear-psn-puddlecubs-d1',
     capturedAt: new Date().toISOString(),
-    accounts: c.selectedPlayers.map((p) => ({
+    accounts: selectedPlayers.map((p) => ({
       game: (p.game === 'D1' ? 'D1' : 'D2') as 'D1' | 'D2',
       membershipId: p.membershipId,
       membershipType: p.membershipType,
@@ -309,6 +312,7 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
   tabsNonEmpty: Record<AccuracyTabKey, boolean>;
   d1MedalByAccount: Record<string, number>;
   typeCountsByAccount: Record<string, Record<string, number>>;
+  instanceIdsByAccount: Record<string, string[]>;
   breakdownByAccount: Record<string, { rowCount: number; totalCount: number }>;
   playedWithByAccount: Record<
     string,
