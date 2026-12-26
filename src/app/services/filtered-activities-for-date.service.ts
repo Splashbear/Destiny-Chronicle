@@ -44,7 +44,7 @@ export interface FilteredActivitiesForDateHost {
   getTimeStoryGroupFilter?(): string | null;
   getTimeStoryYearFilter?(): number | null;
   getTimeStoryTimeZone?(): string | undefined;
-  getTimeStoryAllowedGames?(): Array<'D1' | 'D2'>;
+  getTimeStoryAllowedGames?(): Array<'D1' | 'D2'> | undefined;
   activityMatchesTimeStoryGroup?(activity: StoredActivity, group: string): boolean;
 }
 
