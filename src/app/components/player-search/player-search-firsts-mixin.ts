@@ -1,12 +1,12 @@
-// @ts-nocheck
 /** Thin firsts-tab wrappers for PlayerSearchComponent (CODE_CLEANUP_SPEC). */
-/* eslint-disable @typescript-eslint/no-explicit-any */
 
+import { SafeHtml } from '@angular/platform-browser';
 import {
   build_getFirstClearElapsed, build_getFirstClearFireteam, build_getGuardianFirstsForGame, build_getGuardianFirstRaidsForGame, build_getGuardianFirstDungeonsForGame, build_hasGuardianFirstsForGame, build_getFirstCompletionImage, build_isPerCharacterExpanded, build_togglePerCharacter, build_rebuildAggregateGuardianFirstsFromMap, build_getFirstsForPlayer, build_getPlayerRaids, build_getPlayerDungeons, build_getPlayerPantheonRaids, build_getPlayerRegularRaids, build_getGroupedLegacyPantheonRaids, build_getGroupedMotPantheonRaids, build_getGroupedPantheonRaids, build_getAggregateRaids, build_getAggregateDungeons, build_getAggregateStoryMilestones, build_getPlayerStoryMilestones, build_getGroupedRaids, build_getGroupedDungeons, build_groupActivitiesByBaseName, build_groupActivitiesByBaseNamePublic, build_groupRaidsByBaseName, build_getGroupedRegularRaids, build_getGroupedRegularRaidsMulti, build_getRegularRaidSingleCards, build_getGroupedD1RaidsMulti, build_getD1RaidSingleCards, build_getAllD2RaidVariants, build_getAllD2RaidVariantsForPlayer, build_getAllD2DungeonVariants, build_getAllD2DungeonVariantsForPlayer, build_getAllD1RaidVariants, build_getAllD1RaidVariantsForPlayer, build_sortRaids, build_sortDungeons, build_onClickPerCharacterFirst, build_getDungeonSoloFirstForPlayer, build_getPlatformIconForFirst, build_getPlatformNameForFirst, build_getPlatformShortName, build_getFirstEverForPlayer, build_firstCompletionToActivityHistory, build_deriveFirstEverFromLoadedFirsts, build_computeFirstEverActivityForPlayer, build_getAggregateFirstEver, build_get_firstsSectionFilterOptions, build_showFirstsSection, build_syncActiveFirstsGameWithPlayers, build_setActiveFirstsGame, build_getAggregateRaidsByPlatform, build_getAggregateDungeonsByPlatform, build_getAggregateFirstEverByPlatform, build_onFirstsAccountCardToggle, build_getFirstsFilteredPlayers, build_getFirstsWeightForPlayer, build_getFirstsPrimaryAndSecondary, build_getFirstsComparisonGroups, build_getActivityVersion, build_getD1RaidVariantName, build_getPlayerD2RaidVariants, build_getPlayerD2DungeonVariants, build_getPlayerD1RaidVariants, build_getPlayerPantheonVariants, build_getRiteOfTheNineDungeons, build_getPlayerRiteOfTheNineVariants
 } from './player-search-firsts-methods';
 import {
   groupRiteOfTheNineDungeonGroups,
+  type FirstsVariantGroup,
   type FirstsVariantRow,
 } from '../../utils/firsts-variant-grouping';
 import { getCharacterId } from '../../utils/character-profile';
@@ -16,6 +16,8 @@ import { PantheonEventId } from '../../config/pantheon.config';
 import { buildGroupedPantheonEventCards } from '../../utils/pantheon-firsts';
 import { resolveFirstCompletionImageForRaid } from '../../utils/first-completion-image';
 import { ActivityDbService } from '../../services/activity-db.service';
+import { GuardianFirstsLoadService } from '../../services/guardian-firsts-load.service';
+import { PGCRModalService } from '../../services/pgcr-modal.service';
 import { gameIconUrl, platformIconUrl } from '../../utils/platform-display';
 import { findDungeonSoloFirstForLabel } from '../../utils/dungeon-solo-lookup';
 import { anyFlawlessFamilyMatches } from '../../utils/flawless-family-match';
@@ -24,17 +26,30 @@ import {
   type FlawlessRaidClear,
 } from '../../utils/flawless-raid-clear';
 import type { PgcrLiteDialogData } from '../pgcr-lite/pgcr-lite.component';
+import { ActivityHistory } from '../../models/activity-history.model';
+import { DungeonSoloFirst } from '../../models/dungeon-solo-first.model';
+import { ActivityFirstCompletion } from '../../models/guardian-firsts.model';
+import { PlayerSearchDisplay } from '../../models/player-search-display.model';
+import type { FirstClearElapsedSource, FirstsBaseNameGroup, PantheonFirstsGroup } from './player-search.types';
 import { PlayerSearchHostAdaptersMixin } from './player-search-host-adapters-mixin';
+
+/** Solo-row payload already stored on a dungeon first; the banner reads its PGCR fields. */
+type DungeonSoloStoredClear = ActivityHistory & { period: string; membershipId?: string };
 
 /**
  * Mixin holding firsts display wrappers so the search component stays focused
  * on search/selection orchestration.
  */
 export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMixin {
-  getFirstClearElapsed(first: any, baseName?: string): string | null {
+  /** Provided by the component constructor. */
+  protected abstract readonly guardianFirstsLoad: GuardianFirstsLoadService;
+  protected abstract readonly activityDb: ActivityDbService;
+  protected abstract readonly pgcrModalService: PGCRModalService;
+
+  getFirstClearElapsed(first: FirstClearElapsedSource | null | undefined, baseName?: string): string | null {
     return build_getFirstClearElapsed(this, first, baseName);
   }
-  getFirstClearFireteam(first: any): string | null {
+  getFirstClearFireteam(first: { fireteamNames?: string[] } | null | undefined): string | null {
     return build_getFirstClearFireteam(this, first);
   }
   getGuardianFirstsForGame(game: 'D1' | 'D2'): ActivityFirstCompletion[] {
@@ -76,12 +91,14 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
   getPlayerRegularRaids(player: PlayerSearchDisplay, game: 'D1' | 'D2'): ActivityFirstCompletion[] {
     return build_getPlayerRegularRaids(this, player, game);
   }
-  getGroupedLegacyPantheonRaids(){ return build_getGroupedLegacyPantheonRaids(this);
+  getGroupedLegacyPantheonRaids(): PantheonFirstsGroup[] {
+    return build_getGroupedLegacyPantheonRaids(this);
   }
-  getGroupedMotPantheonRaids() {
+  getGroupedMotPantheonRaids(): PantheonFirstsGroup[] {
     return build_getGroupedMotPantheonRaids(this);
   }
-  getGroupedPantheonRaids(){ return build_getGroupedPantheonRaids(this);
+  getGroupedPantheonRaids(): FirstsBaseNameGroup[] {
+    return build_getGroupedPantheonRaids(this);
   }
   getAggregateRaids(game: 'D1' | 'D2'): ActivityFirstCompletion[] {
     return build_getAggregateRaids(this, game);
@@ -95,25 +112,25 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
   getPlayerStoryMilestones(player: PlayerSearchDisplay, game?: 'D1' | 'D2'): ActivityFirstCompletion[] {
     return build_getPlayerStoryMilestones(this, player, game);
   }
-  getGroupedRaids(game: 'D1' | 'D2') {
+  getGroupedRaids(game: 'D1' | 'D2'): FirstsBaseNameGroup[] {
     return build_getGroupedRaids(this, game);
   }
-  getGroupedDungeons(game: 'D1' | 'D2') {
+  getGroupedDungeons(game: 'D1' | 'D2'): FirstsBaseNameGroup[] {
     return build_getGroupedDungeons(this, game);
   }
-  groupActivitiesByBaseNamePublic(activities: ActivityFirstCompletion[]) {
+  groupActivitiesByBaseNamePublic(activities: ActivityFirstCompletion[]): FirstsBaseNameGroup[] {
     return build_groupActivitiesByBaseNamePublic(this, activities);
   }
-  getGroupedRegularRaids() {
+  getGroupedRegularRaids(): FirstsBaseNameGroup[] {
     return build_getGroupedRegularRaids(this);
   }
-  getGroupedRegularRaidsMulti() {
+  getGroupedRegularRaidsMulti(): FirstsBaseNameGroup[] {
     return build_getGroupedRegularRaidsMulti(this);
   }
   getRegularRaidSingleCards() {
     return build_getRegularRaidSingleCards(this);
   }
-  getGroupedD1RaidsMulti() {
+  getGroupedD1RaidsMulti(): FirstsBaseNameGroup[] {
     return build_getGroupedD1RaidsMulti(this);
   }
   getD1RaidSingleCards() {
@@ -197,10 +214,10 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
   getFirstsWeightForPlayer(player: PlayerSearchDisplay): number {
     return build_getFirstsWeightForPlayer(this, player);
   }
-  getFirstsPrimaryAndSecondary() {
+  getFirstsPrimaryAndSecondary(): { primary: PlayerSearchDisplay | null; secondary: PlayerSearchDisplay[] } {
     return build_getFirstsPrimaryAndSecondary(this);
   }
-  getFirstsComparisonGroups() {
+  getFirstsComparisonGroups(): Array<{ game: 'D1' | 'D2'; players: PlayerSearchDisplay[] }> {
     return build_getFirstsComparisonGroups(this);
   }
   getActivityVersion(activityName: string): string {
@@ -209,28 +226,28 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
   getD1RaidVariantName(referenceId: string, manifestName: string): string {
     return build_getD1RaidVariantName(this, referenceId, manifestName);
   }
-  getPlayerD2RaidVariants(player: any): FirstsVariantGroup[] {
+  getPlayerD2RaidVariants(player: PlayerSearchDisplay): FirstsVariantGroup[] {
     return build_getPlayerD2RaidVariants(this, player);
   }
-  getPlayerD2DungeonVariants(player: any): FirstsVariantGroup[] {
+  getPlayerD2DungeonVariants(player: PlayerSearchDisplay): FirstsVariantGroup[] {
     return build_getPlayerD2DungeonVariants(this, player);
   }
-  getPlayerD1RaidVariants(player: any): FirstsVariantGroup[] {
+  getPlayerD1RaidVariants(player: PlayerSearchDisplay): FirstsVariantGroup[] {
     return build_getPlayerD1RaidVariants(this, player);
   }
-  getPlayerPantheonVariants(player: any): FirstsVariantGroup[] {
+  getPlayerPantheonVariants(player: PlayerSearchDisplay): FirstsVariantGroup[] {
     return build_getPlayerPantheonVariants(this, player);
   }
   getRiteOfTheNineDungeons(): FirstsVariantGroup[] {
     return build_getRiteOfTheNineDungeons(this);
   }
-  getPlayerRiteOfTheNineVariants(player: any): FirstsVariantGroup[] {
+  getPlayerRiteOfTheNineVariants(player: PlayerSearchDisplay): FirstsVariantGroup[] {
     return build_getPlayerRiteOfTheNineVariants(this, player);
   }
 
   groupActivitiesByBaseName(
     activities: ActivityFirstCompletion[]
-  ): Array<{ baseName: string; versions: ActivityFirstCompletion[] }> {
+  ): FirstsBaseNameGroup[] {
     return build_groupActivitiesByBaseName(this, activities);
   }
   groupRaidsByBaseName(
@@ -245,7 +262,7 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
   ): ActivityHistory | undefined {
     return build_deriveFirstEverFromLoadedFirsts(this, player, loadedFirsts);
   }
-  get firstsSectionFilterOptions() {
+  get firstsSectionFilterOptions(): { value: string; label: string }[] {
     return build_get_firstsSectionFilterOptions(this);
   }
 
@@ -258,7 +275,7 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
       type,
       characterIds: charIds,
       getActivitiesForCharacter: (cid) =>
-        (this.activities[`${player.membershipId}|${cid}`] || []) as ActivityHistory[],
+        this.activities[`${player.membershipId}|${cid}`] || [],
       firstsForPlayer: this.getFirstsForPlayer(player),
       playerGame: player.game,
       playerMembershipType: player.membershipType,
@@ -302,11 +319,11 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
     await Promise.all([
       this.guardianFirstsLoad.loadDungeonSoloFirsts(
         {
-          setLoadingSolo: (membershipId, loading) => {
+          setLoadingSolo: (membershipId: string, loading: boolean) => {
             this.loadingDungeonSoloFirsts[membershipId] = loading;
           },
-          setDungeonSoloFirsts: (membershipId, data) => {
-            this.dungeonSoloFirsts[membershipId] = data as any;
+          setDungeonSoloFirsts: (membershipId: string, data: DungeonSoloFirst[]) => {
+            this.dungeonSoloFirsts[membershipId] = data;
           },
           detectChanges: () => this.cdr.detectChanges(),
         },
@@ -392,11 +409,11 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
     if (accountKey) {
       return this.familyClearCountsByMembership[accountKey]?.[key] ?? 0;
     }
-    const players = this.getFirstsFilteredPlayers().filter((p: any) =>
+    const players = this.getFirstsFilteredPlayers().filter((p) =>
       game === 'D1' ? this.isD1Player(p) : !this.isD1Player(p)
     );
     const keys = players.length
-      ? players.map((p: any) => this.getAccountKeyForPlayer(p))
+      ? players.map((p) => this.getAccountKeyForPlayer(p))
       : Object.keys(this.familyClearCountsByMembership);
     let total = 0;
     for (const k of keys) {
@@ -542,7 +559,7 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
       };
       let bestFireteam: StoredHit | null = null;
       let bestSoloFlawless: StoredHit | null = null;
-      const considerStored = (stored: any, solo: boolean) => {
+      const considerStored = (stored: DungeonSoloStoredClear | undefined, solo: boolean) => {
         const instanceId = stored?.activityDetails?.instanceId;
         if (!instanceId) return;
         const ms = stored.period ? Date.parse(String(stored.period)) : Number.POSITIVE_INFINITY;
@@ -614,11 +631,7 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
     );
   }
 
-  getGroupedPantheonEvent(eventId: PantheonEventId): Array<{
-    baseName: string;
-    versions: ActivityFirstCompletion[];
-    cardTitle: string;
-  }> {
+  getGroupedPantheonEvent(eventId: PantheonEventId): PantheonFirstsGroup[] {
     return buildGroupedPantheonEventCards(
       this.aggregateGuardianFirsts,
       eventId,
@@ -629,11 +642,7 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
   getGroupedPantheonRaidsForPlayer(
     player: PlayerSearchDisplay,
     eventId: PantheonEventId = 'legacy-pantheon'
-  ): Array<{
-    baseName: string;
-    versions: ActivityFirstCompletion[];
-    cardTitle: string;
-  }> {
+  ): PantheonFirstsGroup[] {
     return buildGroupedPantheonEventCards(
       this.getFirstsForPlayer(player),
       eventId,
@@ -644,18 +653,18 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
   getFirstCompletionImageForRaid(raid: {
     baseName: string;
     variants: Array<{ hasClear: boolean; first?: ActivityFirstCompletion }>;
-  }): any {
+  }): string | SafeHtml | null {
     return resolveFirstCompletionImageForRaid({
       raid,
       getFirstCompletionImage: (first) => this.getFirstCompletionImage(first),
-      activityFamilyMap: (ActivityDbService as any)['ACTIVITY_FAMILY_MAP'],
-      d1FamilyMap: (ActivityDbService as any)['D1_FAMILY_MAP'],
+      activityFamilyMap: ActivityDbService.ACTIVITY_FAMILY_MAP,
+      d1FamilyMap: ActivityDbService.D1_FAMILY_MAP,
       getPgcrImage: (refId, isD1) => this.manifest.getActivityPgcrImage(refId, isD1),
       resolveAssetUrl: (path) => this.assetUrl.resolve(path),
     });
   }
 
-  getSoloFirstForFirst(first: ActivityFirstCompletion): any {
+  getSoloFirstForFirst(first: ActivityFirstCompletion): DungeonSoloFirst | undefined {
     if (!first || !first.membershipId) return undefined;
     const player = this.selectedPlayers.find((p) => p.membershipId === first.membershipId);
     if (player) {
@@ -671,14 +680,14 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
     return groupRiteOfTheNineDungeonGroups(variants);
   }
 
-  async getFirstEverActivity(player: PlayerSearchDisplay, game: 'D1' | 'D2'): Promise<any> {
+  async getFirstEverActivity(player: PlayerSearchDisplay, game: 'D1' | 'D2'): Promise<ActivityHistory | undefined> {
     return this.firstActivityService.getFirstEverActivity({
       membershipId: player.membershipId,
       game,
     });
   }
 
-  async computeFirstEverActivityForSelectedPlayerFromDb(): Promise<any> {
+  async computeFirstEverActivityForSelectedPlayerFromDb(): Promise<ActivityHistory | undefined> {
     if (this.selectedPlayers.length === 0) return undefined;
     const player = this.selectedPlayers[0];
     return this.firstActivityService.getFirstEverActivity({

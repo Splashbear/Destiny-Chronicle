@@ -37,7 +37,7 @@ export abstract class PlayerSearchBreakdownMixin extends PlayerSearchFirstsMixin
   /** Provided by the component constructor. */
   abstract override readonly cdr: ChangeDetectorRef;
   protected abstract readonly activityBreakdownService: ActivityBreakdownService;
-  protected abstract readonly pgcrModalService: PGCRModalService;
+  protected abstract override readonly pgcrModalService: PGCRModalService;
   protected abstract readonly locale: LocaleService;
   /** Implemented by later mixins. */
   protected abstract publishTyraNotesContext(): void;

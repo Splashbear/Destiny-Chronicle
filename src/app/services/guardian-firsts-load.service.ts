@@ -4,6 +4,7 @@ import { ActivityHistory } from '../models/activity-history.model';
 import { ActivityFirstCompletion } from '../models/guardian-firsts.model';
 import { PlayerSearchDisplay } from '../models/player-search-display.model';
 import { ActivityDbService } from './activity-db.service';
+import { DungeonSoloFirst } from '../models/dungeon-solo-first.model';
 import {
   collectPlayerFirstCompletionsDetailed,
   selectGuardianFirstsForRefresh,
@@ -49,7 +50,7 @@ export class GuardianFirstsLoadService {
   async loadDungeonSoloFirsts(
     host: {
       setLoadingSolo(membershipId: string, loading: boolean): void;
-      setDungeonSoloFirsts(membershipId: string, data: unknown[]): void;
+      setDungeonSoloFirsts(membershipId: string, data: DungeonSoloFirst[]): void;
       detectChanges(): void;
     },
     membershipId: string

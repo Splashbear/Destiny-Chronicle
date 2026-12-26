@@ -1,6 +1,6 @@
 # Player-search `@ts-nocheck` refactor plan
 
-2 files under `src/app/components/player-search` currently start with `// @ts-nocheck`.
+1 file under `src/app/components/player-search` currently starts with `// @ts-nocheck`.
 
 Type-error counts were measured with `npx tsc -p tsconfig.app.json --noEmit` after removing `@ts-nocheck` from that file only. Every error landed in the file being measured.
 
@@ -27,4 +27,4 @@ Order: host adapters first, then state files, then the rest from fewest to most 
 - [x] `player-search-load-mixin.ts` — 61 type errors; declared the component services and UI-mixin methods the load helpers call; 0 `any` added
 - [x] `player-search-firsts-methods.ts` — 128 type errors; typed the firsts helper host and removed the existing `any` parameters; 0 `any` added
 - [ ] `player-search-ui-mixin.ts` — 95 type errors
-- [ ] `player-search-firsts-mixin.ts` — 98 type errors
+- [x] `player-search-firsts-mixin.ts` — 98 type errors; typed the firsts wrappers and removed the existing `any` parameters; 0 `any` added

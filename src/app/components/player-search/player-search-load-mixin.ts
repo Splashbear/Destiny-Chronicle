@@ -80,7 +80,7 @@ export abstract class PlayerSearchLoadMixin extends PlayerSearchActivitiesMixin 
   protected abstract readonly dateSelectFlow: DateSelectFlowService;
   protected abstract readonly playerSearchFlow: PlayerSearchFlowService;
   protected abstract readonly playerSelectionClear: PlayerSelectionClearService;
-  protected abstract readonly activityDb: ActivityDbService;
+  protected abstract override readonly activityDb: ActivityDbService;
   protected abstract readonly filteredActivitiesForDateSvc: FilteredActivitiesForDateService;
   /** Implemented by the UI mixin. */
   protected abstract loadFavorites(): Promise<void>;
