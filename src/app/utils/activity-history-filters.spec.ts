@@ -76,6 +76,54 @@ describe('activity-history-filters', () => {
       expect(isD2SocialSpace(0, { directActivityModeType: 6, activityModeTypes: [6] }, null, '1148989311')).toBeFalse();
     });
 
+    it('excludes remaining social hub hashes in any stored mode, and keeps a story mission', () => {
+      const d2Hubs = [
+        '2702476101', // Tower
+        '3828168919', // Tower
+        '2183066491', // The Farm
+        '2266954523', // The Farm
+        '3897198695', // The Farm
+        '3110454173', // unnamed social space
+        '279880503', // unnamed social space
+        '3826922396', // unnamed social space
+        '3864493198', // unnamed social space
+        '625845730', // The Lighthouse
+        '2631170088', // The Lighthouse
+        '719906507', // The Third Spire
+      ];
+      for (const hash of d2Hubs) {
+        expect(isD2SocialSpace(2, {
+          activityTypeHash: 1686739444,
+          directActivityModeType: 2,
+          activityModeTypes: [2, 7],
+        }, null, hash)).toBeTrue();
+      }
+      expect(isD2SocialSpace(2, {
+        activityTypeHash: 1686739444,
+        directActivityModeType: 2,
+        activityModeTypes: [2, 7],
+        activityName: 'Homecoming',
+      }, null, '877831883')).toBeFalse();
+      expect(isD2SocialSpace(2, null, null, '26292464')).toBeFalse();
+      expect(isD2SocialSpace(2, null, null, '51616726')).toBeFalse();
+
+      const d1Hubs = [
+        '2319702946', // Iron Temple
+        '2500396686',
+        '3509128672',
+        '3945328236',
+        '4203094490',
+        '860566204', // The Lighthouse
+        '1378194100',
+        '2316484115',
+        '3346215145',
+      ];
+      for (const hash of d1Hubs) {
+        expect(isSocialActivity(2, null, hash)).toBeTrue();
+      }
+      expect(isSocialActivity(2, null, '4239017990')).toBeFalse();
+    });
+
     it('keeps Forge Ignition', () => {
       expect(isD2SocialSpace(0, {
         activityTypeHash: 838603889,
