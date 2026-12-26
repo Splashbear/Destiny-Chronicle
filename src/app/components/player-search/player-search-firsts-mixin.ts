@@ -61,7 +61,7 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
   protected rebuildAggregateGuardianFirstsFromMap(): void {
     return build_rebuildAggregateGuardianFirstsFromMap(this);
   }
-  protected getFirstsForPlayer(player: PlayerSearchDisplay): ActivityFirstCompletion[] {
+  getFirstsForPlayer(player: PlayerSearchDisplay): ActivityFirstCompletion[] {
     return build_getFirstsForPlayer(this, player);
   }
   getPlayerRaids(player: PlayerSearchDisplay, game: 'D1' | 'D2'): ActivityFirstCompletion[] {
@@ -137,10 +137,10 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
   getAllD1RaidVariantsForPlayer(player: PlayerSearchDisplay): FirstsVariantGroup[] {
     return build_getAllD1RaidVariantsForPlayer(this, player);
   }
-  protected sortRaids(list: ActivityFirstCompletion[], game: 'D1' | 'D2'): ActivityFirstCompletion[] {
+  sortRaids(list: ActivityFirstCompletion[], game: 'D1' | 'D2'): ActivityFirstCompletion[] {
     return build_sortRaids(this, list, game);
   }
-  protected sortDungeons(list: ActivityFirstCompletion[]): ActivityFirstCompletion[] {
+  sortDungeons(list: ActivityFirstCompletion[]): ActivityFirstCompletion[] {
     return build_sortDungeons(this, list);
   }
   onClickPerCharacterFirst(first: ActivityHistory | ActivityFirstCompletion, player: PlayerSearchDisplay): void {
@@ -161,7 +161,7 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
   getFirstEverForPlayer(player: PlayerSearchDisplay): ActivityHistory | undefined {
     return build_getFirstEverForPlayer(this, player);
   }
-  protected firstCompletionToActivityHistory(f: ActivityFirstCompletion): ActivityHistory {
+  firstCompletionToActivityHistory(f: ActivityFirstCompletion): ActivityHistory {
     return build_firstCompletionToActivityHistory(this, f);
   }
   protected async computeFirstEverActivityForPlayer(player: PlayerSearchDisplay): Promise<ActivityHistory | undefined> {
@@ -206,7 +206,7 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
   getActivityVersion(activityName: string): string {
     return build_getActivityVersion(this, activityName);
   }
-  protected getD1RaidVariantName(referenceId: string, manifestName: string): string {
+  getD1RaidVariantName(referenceId: string, manifestName: string): string {
     return build_getD1RaidVariantName(this, referenceId, manifestName);
   }
   getPlayerD2RaidVariants(player: any): FirstsVariantGroup[] {
@@ -228,18 +228,18 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
     return build_getPlayerRiteOfTheNineVariants(this, player);
   }
 
-  protected groupActivitiesByBaseName(
+  groupActivitiesByBaseName(
     activities: ActivityFirstCompletion[]
   ): Array<{ baseName: string; versions: ActivityFirstCompletion[] }> {
     return build_groupActivitiesByBaseName(this, activities);
   }
-  protected groupRaidsByBaseName(
+  groupRaidsByBaseName(
     activities: ActivityFirstCompletion[],
     game: 'D1' | 'D2'
   ): FirstsVariantGroup[] {
     return build_groupRaidsByBaseName(this, activities, game);
   }
-  protected deriveFirstEverFromLoadedFirsts(
+  deriveFirstEverFromLoadedFirsts(
     player: PlayerSearchDisplay,
     loadedFirsts?: ActivityFirstCompletion[]
   ): ActivityHistory | undefined {
@@ -266,7 +266,7 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
     });
   }
 
-  protected getExpandKey(
+  getExpandKey(
     player: PlayerSearchDisplay,
     kind: 'first-ever' | 'raid' | 'dungeon'
   ): string {

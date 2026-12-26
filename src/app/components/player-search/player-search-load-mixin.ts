@@ -93,7 +93,7 @@ export abstract class PlayerSearchLoadMixin extends PlayerSearchActivitiesMixin 
     return formatDurationHm(totalSeconds, opts);
   }
 
-  protected updatePlatformTabs() {
+  updatePlatformTabs() {
     // Limit the platform list to those that belong to the selected game tab so that
     // Destiny 1 & Destiny 2 never mix within the same sub-view.
     this.platformTabs = this.getPlatforms(this.activeFirstsGame);
