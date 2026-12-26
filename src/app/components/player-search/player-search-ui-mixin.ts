@@ -305,7 +305,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
 
   toggleAddMode(): void {
     this.addMode = !this.addMode;
-    if (this.addMode && this.selectedPlayers.length > 0) {
+    if (this.addMode && this.selectedPlayers.length > 0 && !this.inlineDecryptSearchOpen) {
       this.searchPanelExpanded = true;
     }
     this.errorMessage = searchModeErrorMessage({
@@ -2177,6 +2177,110 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
 
   collapseSearchPanel(): void {
     this.searchPanelExpanded = false;
+    this.inlineDecryptSearchOpen = null;
+  }
+
+  /**
+   * Open add-account search from + Decrypt another.
+   * The dossier search bar is rendered after the account cards, so on a normal
+   * desktop viewport it can land just below the fold. If that bar is fully on
+   * screen, focus it. Otherwise replace the clicked button with the same field.
+   */
+  onMobileDecryptAnotherClick(): void {
+    if (this.searchPanelExpanded) {
+      this.collapseSearchPanel();
+      this.closeMobileAccountMenu();
+      return;
+    }
+    this.onDecryptAnotherClick('mobile');
+  }
+
+  onDecryptAnotherClick(source: 'desktop' | 'mobile'): void {
+    const scrollX = typeof window !== 'undefined' ? window.scrollX : 0;
+    const scrollY = typeof window !== 'undefined' ? window.scrollY : 0;
+
+    if (this.searchPanelExpanded && this.isDossierSearchFullyVisible()) {
+      this.revealExistingDecryptSearch(source, scrollX, scrollY);
+      return;
+    }
+
+    this.inlineDecryptSearchOpen = null;
+    this.searchPanelExpanded = true;
+    this.cdr.detectChanges();
+
+    if (this.isDossierSearchFullyVisible()) {
+      this.revealExistingDecryptSearch(source, scrollX, scrollY);
+      return;
+    }
+
+    this.searchPanelExpanded = false;
+    this.inlineDecryptSearchOpen = source;
+    if (source === 'mobile') {
+      this.mobileAccountMenuOpen = true;
+    }
+    this.cdr.detectChanges();
+    this.focusSearchInput('.dc-decrypt-another-inline input[aria-label="Destiny username"]');
+    this.restoreScroll(scrollX, scrollY);
+  }
+
+  closeInlineDecryptSearch(): void {
+    if (!this.inlineDecryptSearchOpen) return;
+    this.inlineDecryptSearchOpen = null;
+    this.cdr.detectChanges();
+  }
+
+  onInlineDecryptSearchFocusOut(event: FocusEvent): void {
+    const root = event.currentTarget;
+    if (!(root instanceof HTMLElement)) return;
+    const next = event.relatedTarget;
+    if (next instanceof Node && root.contains(next)) return;
+    if ((this.searchUsername || '').trim() || this.searchChips.length > 0) return;
+    if (this.loading['search']) return;
+    this.closeInlineDecryptSearch();
+  }
+
+  private revealExistingDecryptSearch(
+    source: 'desktop' | 'mobile',
+    scrollX: number,
+    scrollY: number
+  ): void {
+    this.inlineDecryptSearchOpen = null;
+    this.searchPanelExpanded = true;
+    if (source === 'mobile') {
+      this.closeMobileAccountMenu();
+    }
+    this.cdr.detectChanges();
+    this.focusSearchInput('.dc-dossier-hdr__search input[aria-label="Destiny username"]');
+    this.restoreScroll(scrollX, scrollY);
+  }
+
+  private isDossierSearchFullyVisible(): boolean {
+    if (typeof document === 'undefined') return false;
+    const panel = document.querySelector('.dc-dossier-hdr__search');
+    if (!(panel instanceof HTMLElement)) return false;
+    const rect = panel.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    return (
+      rect.top >= 0 &&
+      rect.left >= 0 &&
+      rect.bottom <= window.innerHeight &&
+      rect.right <= window.innerWidth
+    );
+  }
+
+  private focusSearchInput(selector: string): void {
+    if (typeof document === 'undefined') return;
+    const input = document.querySelector(selector);
+    if (input instanceof HTMLInputElement) {
+      input.focus();
+    }
+  }
+
+  private restoreScroll(scrollX: number, scrollY: number): void {
+    if (typeof window === 'undefined') return;
+    if (window.scrollX !== scrollX || window.scrollY !== scrollY) {
+      window.scrollTo(scrollX, scrollY);
+    }
   }
 
   isPlayerSelected(player: PlayerSearchDisplay): boolean {
@@ -2731,6 +2835,15 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
   }
 
   protected handleEscapeKey(): void {
+    if (
+      this.inlineDecryptSearchOpen &&
+      !this.showPlatformPicker &&
+      !this.showFavoritesModal &&
+      !this.showExportDialog
+    ) {
+      this.closeInlineDecryptSearch();
+      return;
+    }
     handleEscapeKeyFn(this);
   }
 

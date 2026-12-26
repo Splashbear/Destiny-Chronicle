@@ -131,11 +131,17 @@
               {{ dossierCareerCompactLine }}
             </button>
           </div>
-          <button type="button"
+          <button *ngIf="inlineDecryptSearchOpen !== 'desktop'"
+                  type="button"
                   class="dc-dossier-hdr__chip dc-dossier-hdr__chip-add dc-desktop-only-action"
-                  (click)="searchPanelExpanded ? collapseSearchPanel() : expandSearchPanel()">
+                  (click)="searchPanelExpanded ? collapseSearchPanel() : onDecryptAnotherClick('desktop')">
             {{ searchPanelExpanded ? 'Close search' : '+ Decrypt another' }}
           </button>
+          <div *ngIf="inlineDecryptSearchOpen === 'desktop'"
+               class="dc-decrypt-another-inline dc-desktop-only-action"
+               (focusout)="onInlineDecryptSearchFocusOut($event)">
+            <ng-container *ngTemplateOutlet="dossierSearchForm"></ng-container>
+          </div>
           <button type="button"
                   (click)="openFavoritesModal()"
                   class="chronicle-toolbar-btn chronicle-toolbar-btn--primary text-xs px-3 py-1.5 shrink-0 dc-desktop-only-action">
@@ -196,11 +202,17 @@
              role="dialog"
              aria-label="Account menu">
           <div class="dc-mobile-account-menu__actions">
-            <button type="button"
+            <button *ngIf="inlineDecryptSearchOpen !== 'mobile'"
+                    type="button"
                     class="dc-dossier-hdr__chip dc-dossier-hdr__chip-add"
-                    (click)="searchPanelExpanded ? collapseSearchPanel() : expandSearchPanel(); closeMobileAccountMenu()">
+                    (click)="onMobileDecryptAnotherClick()">
               {{ searchPanelExpanded ? 'Close search' : '+ Decrypt another' }}
             </button>
+            <div *ngIf="inlineDecryptSearchOpen === 'mobile'"
+                 class="dc-decrypt-another-inline"
+                 (focusout)="onInlineDecryptSearchFocusOut($event)">
+              <ng-container *ngTemplateOutlet="dossierSearchForm"></ng-container>
+            </div>
             <button type="button"
                     (click)="openFavoritesModal(); closeMobileAccountMenu()"
                     class="chronicle-toolbar-btn chronicle-toolbar-btn--primary text-xs px-3 py-1.5">
@@ -356,6 +368,10 @@
         </div>
 
         <div *ngIf="searchPanelExpanded" class="dc-dossier-hdr__search">
+          <ng-container *ngTemplateOutlet="dossierSearchForm"></ng-container>
+        </div>
+
+        <ng-template #dossierSearchForm>
           <div *ngIf="!apiAvailable && !d1ApiIssue && !d2ApiIssue" class="bg-red-900 text-red-200 p-2 rounded mb-3 text-sm">
             Bungie API is currently unavailable. Showing cached data where possible.
           </div>
@@ -407,7 +423,7 @@
             </span>
           </div>
           <div *ngIf="errorMessage" class="mt-2 text-sm text-red-400">{{ errorMessage }}</div>
-        </div>
+        </ng-template>
 
         <div class="dc-dossier-hdr__tabs dc-desktop-tab-nav" id="dc-tab-panel-top">
           <nav class="destiny-tab-nav md:gap-1 w-full" role="tablist" aria-label="Activity views"

@@ -664,6 +664,12 @@ body {
     margin-bottom: 0.65rem;
   }
 
+  .dc-mobile-account-menu .dc-decrypt-another-inline {
+    flex: 1 1 100%;
+    min-width: 0;
+    max-width: none;
+  }
+
   .dc-mobile-account-menu__close {
     min-height: 44px;
     padding: 0 12px;
