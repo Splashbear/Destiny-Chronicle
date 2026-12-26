@@ -1,10 +1,43 @@
-// @ts-nocheck
 import { buildDossierHeaderStats, scopedPlatformStats } from '../../utils/dossier-header-stats';
 import { countUniqueSealsForAccounts } from '../../utils/account-stats-rollup';
 /** Anniversary / loading / archive UI helpers (CODE_CLEANUP_SPEC). */
-/* eslint-disable @typescript-eslint/no-explicit-any */
 
+import { ActivatedRoute, Router } from '@angular/router';
+import { Location } from '@angular/common';
+import { BungieApiService, PlayerSearchResult } from '../../core/data/bungie-api.service';
+import { ActivityStore } from '../../core/state/activity.store';
+import { ProfileStore } from '../../core/state/profile.store';
+import { PgcrApiService, PlayerActivitiesCoverage } from '../../core/data/archive-api.service';
 import { SiteAnalyticsService } from '../../services/site-analytics.service';
+import { StatsService } from '../../services/stats.service';
+import { TitleService } from '../../services/title.service';
+import { TimeStoryService } from '../../services/time-story.service';
+import { PGCRCacheService } from '../../services/pgcr-cache.service';
+import { ArchiveExportFlowService } from '../../services/archive-export-flow.service';
+import { ArchiveService } from '../../services/archive.service';
+import { ArchiveRuntimeService } from '../../services/archive-runtime.service';
+import { ModalPlayerLoadService } from '../../services/modal-player-load.service';
+import { ExportShareFlowService } from '../../services/export-share-flow.service';
+import { PlayerSearchTabChangeService, type PlayerSearchTab } from '../../services/player-search-tab-change.service';
+import { TitlesTabLoadService } from '../../services/titles-tab-load.service';
+import { CachedActivityHydrateService } from '../../services/cached-activity-hydrate.service';
+import { FavoritesLoadService } from '../../services/favorites-load.service';
+import { ScrollDepthBeaconService } from '../../services/scroll-depth-beacon.service';
+import { TyraNarratorService } from '../../services/tyra-narrator.service';
+import { AccountLoadingStatus } from '../../models/account-loading-status.model';
+import { ActivityFirstCompletion } from '../../models/guardian-firsts.model';
+import { FavoriteAccount, StoredActivity } from '../../services/activity-db.service';
+import { ActivityWithMembership } from '../../models/activity-with-membership.model';
+import { ActivityHistory } from '../../models/activity-history.model';
+import type { PlayerSearchBundle } from '../../utils/player-search-results';
+import type { UrlPlayerPayload } from '../../services/favorites-load.service';
+import type { UnifiedBreakdownSource } from '../../utils/unified-breakdown-year';
+import type { PlayedWithInstanceRoster } from '../../core/data/archive-api.service';
+import type { FireteamPartnerRow } from '../../services/fireteam-stats.service';
+import type { AnniversaryFirst } from '../anniversary-celebration-banner/anniversary-celebration-banner.component';
+import type { HeatmapCharacterLookup } from '../../utils/heatmap-filters';
+import type { PlayedWithAccountChoice } from '../../utils/played-with-accounts';
+import type { TyraInsightTap } from '../../utils/tyra-insights';
 import {
   loadDismissedAnniversaryIds,
   saveDismissedAnniversaryIds,
@@ -63,10 +96,10 @@ import { mergeArchiveCoverage } from '../../utils/archive-coverage';
 import { getCharacterId, getCharacterMinutesPlayed } from '../../utils/character-profile';
 import { applyArchiveWatermark } from '../../utils/archive-watermark';
 import { buildAccountLookupPayload } from '../../utils/lookup-analytics-send';
-import { isSealRecordCompleted } from '../../services/title.service';
+import { isSealRecordCompleted, type TitleItem } from '../../services/title.service';
 import { formatStatusDisplay as formatStatusDisplayUtil } from '../../utils/format-status-display';
 import { effectiveGame, type EffectiveGame } from '../../utils/effective-game';
-import { TIME_STORY_GROUP_LABELS, type TimeStoryGroupId } from '../../utils/time-story-groups';
+import { isTimeStoryGroupId, TIME_STORY_GROUP_LABELS, type TimeStoryGroupId } from '../../utils/time-story-groups';
 import {
   clearTimeStoryDrilldownOnHost,
   localYearWindow,
@@ -131,10 +164,61 @@ import {
 import { build_asPlayerSearchTabChangeHost } from './player-search-host-adapters';
 import { PlayerSearchLoadMixin } from './player-search-load-mixin';
 
+/** IDB year rows include activityDetails; the drilldown host type only requires period and game. */
+function isStoredActivityRow(activity: object): activity is StoredActivity {
+  return 'activityDetails' in activity;
+}
+
+interface D2TitleRecord {
+  state?: number;
+}
+
+function readD2TitleRecords(): Record<string, D2TitleRecord> | null {
+  const host = window as Window & { d2TitleRecords?: Record<string, D2TitleRecord> };
+  return host.d2TitleRecords ?? null;
+}
+
+type FavoriteIdentity = Pick<PlayerSearchDisplay, 'membershipId' | 'game' | 'membershipType'>;
+
+interface ExportOptionsChoice {
+  allDates?: boolean;
+  includeActivities?: boolean;
+  includeFirsts?: boolean;
+  includeTitles?: boolean;
+  includeSummary?: boolean;
+  includeBreakdown?: boolean;
+  showIconsInline?: boolean;
+  from?: string | Date;
+}
+
 const ANNIVERSARY_BANNER_DISMISSED_KEY = 'destiny-chronicle-anniversary-dismissed';
 const HIDE_GET_STARTED_KEY = 'destiny-chronicle-hide-get-started';
 
 export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
+  /** Provided by the component constructor. */
+  protected abstract readonly statsService: StatsService;
+  protected abstract readonly router: Router;
+  protected abstract readonly route: ActivatedRoute;
+  protected abstract readonly pgcrApiService: PgcrApiService;
+  protected abstract readonly archiveRuntime: ArchiveRuntimeService;
+  protected abstract readonly activityStore: ActivityStore;
+  protected abstract readonly profileStore: ProfileStore;
+  protected abstract readonly scrollDepthBeacon: ScrollDepthBeaconService;
+  protected abstract readonly tyra: TyraNarratorService;
+  protected abstract readonly bungieService: BungieApiService;
+  protected abstract readonly pgcrCacheService: PGCRCacheService;
+  protected abstract readonly siteAnalytics: SiteAnalyticsService;
+  protected abstract readonly archiveExportFlow: ArchiveExportFlowService;
+  protected abstract readonly archiveService: ArchiveService;
+  protected abstract readonly modalPlayerLoad: ModalPlayerLoadService;
+  protected abstract readonly exportShareFlow: ExportShareFlowService;
+  protected abstract readonly titleService: TitleService;
+  protected abstract readonly timeStoryService: TimeStoryService;
+  protected abstract readonly playerSearchTabChange: PlayerSearchTabChangeService;
+  protected abstract readonly titlesTabLoad: TitlesTabLoadService;
+  protected abstract readonly location: Location;
+  protected abstract readonly cachedActivityHydrate: CachedActivityHydrateService;
+  protected abstract readonly favoritesLoad: FavoritesLoadService;
 
   onDatePickerChange(dateInfo: { month: number; day: number }) {
     const next = clampDatePickerMonthDay(dateInfo.month, dateInfo.day);
@@ -160,7 +244,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     );
   }
 
-  getActivityDisplayName(activity: any): string {
+  getActivityDisplayName(activity: { displayName?: string } | null | undefined): string {
     const name = activity?.displayName;
     return typeof name === 'string' && name.trim().length > 0 ? name : 'Unknown';
   }
@@ -169,11 +253,11 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     return this.playerSyncLimiter.run(task);
   }
 
-  get displayTitles(): any[] {
+  get displayTitles(): TitleItem[] {
     return buildDisplayTitles(this.aggregatedTitles, this.titleFilter, this.titleSort);
   }
 
-  protected getTitlesByLock(locked: boolean): any[] {
+  protected getTitlesByLock(locked: boolean): TitleItem[] {
     return buildTitlesByLock(
       this.aggregatedTitles,
       locked,
@@ -182,11 +266,11 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     );
   }
 
-  get unlockedTitlesDisplay(): any[] {
+  get unlockedTitlesDisplay(): TitleItem[] {
     return this.getTitlesByLock(false);
   }
 
-  get lockedTitlesDisplay(): any[] {
+  get lockedTitlesDisplay(): TitleItem[] {
     return this.getTitlesByLock(true);
   }
 
@@ -215,7 +299,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     resetSearchResultListsUtil(this);
   }
 
-  protected applySearchBundle(bundle: any, mode: 'replace' | 'append'): void {
+  protected applySearchBundle(bundle: PlayerSearchBundle, mode: 'replace' | 'append'): void {
     applySearchBundleUtil(this, bundle, mode);
   }
 
@@ -242,13 +326,13 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
   }
 
   getAllRecordHashes(): string[] {
-    const records = (window as any).d2TitleRecords;
+    const records = readD2TitleRecords();
     return records ? Object.keys(records) : [];
   }
 
-  getRecordByHash(hash: string): any {
-    const records = (window as any).d2TitleRecords;
-    return records ? records[hash] : null;
+  getRecordByHash(hash: string): D2TitleRecord | null {
+    const records = readD2TitleRecords();
+    return records ? records[hash] ?? null : null;
   }
 
   getFilteredRecordHashes(): string[] {
@@ -270,7 +354,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     }
   }
 
-  isRecordCompleted(record: any): boolean {
+  isRecordCompleted(record: D2TitleRecord | null | undefined): boolean {
     return !!record && isSealRecordCompleted(record.state);
   }
 
@@ -304,8 +388,8 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
    */
   protected ensureD1PlayedWithCapability(): void {
     const d1Ids = (this.selectedPlayers || [])
-      .filter((p: any) => p.game === 'D1' && p.membershipId)
-      .map((p: any) => String(p.membershipId));
+      .filter((p) => p.game === 'D1' && p.membershipId)
+      .map((p) => String(p.membershipId));
     if (!d1Ids.length) return;
     // Once per session: also skip while a probe is already in flight (errors reset probeKey to '').
     if (this.d1PlayedWithProbeKey === 'session') return;
@@ -510,16 +594,16 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
    */
   protected computeAnniversariesForSelectedDate(): AnniversaryFirst[] {
     if (!this.selectedDate) return [];
-    return computeAnniversariesForDate(buildComputeAnniversariesDeps(this as any));
+    return computeAnniversariesForDate(buildComputeAnniversariesDeps(this));
   }
 
   /** One clear per raid or dungeon version, the same records the aggregate Firsts cards render. */
-  protected displayedRaidDungeonFirsts(): ActivityFirstCompletion[] {
+  displayedRaidDungeonFirsts(): ActivityFirstCompletion[] {
     return collectDisplayedRaidDungeonFirsts(this.aggregateRaidDungeonVariantGroups());
   }
 
   /** Earliest first on each game+platform, used only for platform-scoped On This Day labels. */
-  protected platformAnniversaryScopes(): AnniversaryPlatformScope[] {
+  platformAnniversaryScopes(): AnniversaryPlatformScope[] {
     const scopes: AnniversaryPlatformScope[] = [];
     const groups = new Map<string, typeof this.selectedPlayers>();
     for (const player of this.selectedPlayers || []) {
@@ -699,7 +783,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       return;
     }
     this.archiveWatermarkRequested = true;
-    void this.pgcrApiService.fetchWatermark().then((mark) => {
+    void this.pgcrApiService.fetchWatermark().then((mark: { max_instance_id: string; as_of: string } | null) => {
       if (!mark || !this.archiveCoverage) {
         return;
       }
@@ -733,7 +817,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
   get tyraClassSeconds(): { Hunter: number; Titan: number; Warlock: number } | null {
     const scopedPlayers = this.timeStorySelectedPlayers || [];
     const haveCharacters = scopedPlayers.some(
-      (pl: any) => (this.characters[this.getPlayerKey(pl)] || []).length > 0
+      (pl) => (this.characters[this.getPlayerKey(pl)] || []).length > 0
     );
     if (!haveCharacters) return null;
     const classSeconds = { Hunter: 0, Titan: 0, Warlock: 0 };
@@ -770,12 +854,12 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
   }> {
     try {
       const d2Ids = (this.selectedPlayers || [])
-        .filter((p: any) => (p.game || 'D2') !== 'D1' && p.membershipId)
-        .map((p: any) => String(p.membershipId));
-      const rows =
+        .filter((p) => (p.game || 'D2') !== 'D1' && p.membershipId)
+        .map((p) => String(p.membershipId));
+      const rows: FireteamPartnerRow[] =
         this.fireteamStats?.getStoryPartners?.(this.tyraPartnerLookupKey, d2Ids) || [];
       return rows
-        .map((p: any) => ({
+        .map((p) => ({
           displayName: String(p?.displayName || '').trim(),
           activitiesTogether: Number(p?.activitiesTogether) || 0,
           firstPlayedTogether: p?.firstPlayedTogether
@@ -785,7 +869,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
           firstActivityName: null as string | null,
           timeTogetherSeconds: Number(p?.timeTogetherSeconds) || 0,
         }))
-        .filter((p: any) => !!p.displayName && p.activitiesTogether > 0);
+        .filter((p) => !!p.displayName && p.activitiesTogether > 0);
     } catch {
       return [];
     }
@@ -811,7 +895,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       date: string;
       fireteamNames?: string[];
     }> = [];
-    const pushFirst = (first: any, kind: 'raid' | 'dungeon', game: 'D1' | 'D2') => {
+    const pushFirst = (first: ActivityFirstCompletion | null | undefined, kind: 'raid' | 'dungeon', game: 'D1' | 'D2') => {
       if (!first) return;
       const date = String(first.completionDate || first.period || '').slice(0, 10);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
@@ -851,7 +935,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       // Stay silent until this lookup's titles finish — never feed a prior dossier's rows.
       if (this.loadingTitlesOverall) return [];
       return (this.aggregatedTitles || [])
-        .map((t: any) => ({
+        .map((t: TitleItem) => ({
           name: String(t?.name || '').trim(),
           completed: !!t?.completed,
           progressPercent:
@@ -860,7 +944,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
               : null,
           unobtainable: !!t?.unobtainable,
         }))
-        .filter((t: any) => !!t.name);
+        .filter((t) => !!t.name);
     } catch {
       return [];
     }
@@ -916,7 +1000,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
   /** Push dossier snapshot for Tyra’s Notes panel / inline lines (T1). */
   publishTyraNotesContext(): void {
     if (!this.tyra) return;
-    this.tyra.setInsightTapHandler?.((tap: any) => this.handleTyraInsightTap(tap));
+    this.tyra.setInsightTapHandler?.((tap: TyraInsightTap) => this.handleTyraInsightTap(tap));
     this.tyra.setPanelDataHandler?.(
       () => this.onTyraPanelOpen(),
       () => this.onTyraPanelClose()
@@ -949,8 +1033,8 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
   protected async ensureTyraStoryPartnersPeek(): Promise<void> {
     const lookupKey = this.tyraPartnerLookupKey;
     const d2Ids = (this.selectedPlayers || [])
-      .filter((p: any) => (p.game || 'D2') !== 'D1' && p.membershipId)
-      .map((p: any) => String(p.membershipId));
+      .filter((p) => (p.game || 'D2') !== 'D1' && p.membershipId)
+      .map((p) => String(p.membershipId));
     if (!lookupKey || d2Ids.length < 1) return;
     if (this.fireteamStats?.hasPeekAttempted?.(lookupKey)) return;
     if (this.tyraPeekInflight) return;
@@ -969,7 +1053,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
         if (!resp || resp.complete !== true || !resp.partners?.length) return;
         this.fireteamStats?.applyPeekPartners?.(
           lookupKey,
-          resp.partners.map((p: any) => ({
+          resp.partners.map((p) => ({
             membershipId: p.membershipId,
             displayName: p.displayName,
             activitiesTogether: p.activitiesTogether,
@@ -1019,12 +1103,12 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
 
     const maxIid = this.archiveCoverage?.instanceId || null;
     const d2Ids = (this.selectedPlayers || [])
-      .filter((p: any) => (p.game || 'D2') !== 'D1' && p.membershipId)
-      .map((p: any) => String(p.membershipId));
+      .filter((p) => (p.game || 'D2') !== 'D1' && p.membershipId)
+      .map((p) => String(p.membershipId));
     const own = new Set(d2Ids);
     const activities = tyraStoryActivitiesFromRecords(this.tyraStoryRecords || []);
     // tyraStoryRostersFromApi already drops unknown — presence means known solo/with.
-    const known = new Set((this.tyraStoryRosters || []).map((r: any) => String(r.instanceId)));
+    const known = new Set((this.tyraStoryRosters || []).map((r) => String(r.instanceId)));
     const periodByIid = new Map(
       activities.filter(a => a.game === 'D2').map(a => [a.instanceId, a.period])
     );
@@ -1039,11 +1123,11 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     if (!unknownPost.length) return;
 
     const run = (async () => {
-      const merged: Record<string, any> = {};
+      const merged: Record<string, PlayedWithInstanceRoster> = {};
       for (const r of this.tyraStoryRosters || []) {
         const state =
-          (r as any).state === 'solo' || (r as any).state === 'with'
-            ? (r as any).state
+          r.state === 'solo' || r.state === 'with'
+            ? r.state
             : r.partnerNames?.length
               ? 'with'
               : 'solo';
@@ -1079,7 +1163,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
           }
           if (!pgcr || stale()) return;
           const classified = classifyRaidRosterFromPgcr(
-            pgcr as any,
+            pgcr,
             own,
             periodByIid.get(id) || null
           );
@@ -1140,7 +1224,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     });
     if (!payload) return;
     this.lookupAnalyticsSent = true;
-    this.siteAnalytics.trackAccountLookup(payload.track as any);
+    this.siteAnalytics.trackAccountLookup(payload.track);
     if (payload.errorCount > 0) {
       this.siteAnalytics.trackLookupError('account_load_failed');
     }
@@ -1330,7 +1414,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
   /** Dossier strip label when hard-light is on. */
   get dossierStripLabel(): string {
     const names = (this.selectedPlayers || [])
-      .map((p: any) => p?.displayName)
+      .map((p) => p?.displayName)
       .filter(Boolean);
     if (!names.length) return 'DOSSIER · AWAITING GUARDIAN';
     const who = names.length === 1 ? names[0] : `${names[0]} +${names.length - 1}`;
@@ -1385,7 +1469,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       platformStats: this.perPlatformStats || [],
       selectedAccountKeys: this.siteAccountFilterKeys,
       // Career Active is the settled IndexedDB activity-time sum, scoped to the card filter.
-      activeSeconds: careerSettled ? career.seconds : 0,
+      activeSeconds: career.seconds == null ? 0 : career.seconds,
       activeSettled: careerSettled,
       activeDurationIncomplete: careerSettled && career.atLeast,
       historySyncInProgress: this.timeStorySyncInProgress,
@@ -1633,12 +1717,12 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     return mobileMoreAriaSelected(!!this.mobileMoreOpen, this.activeTab);
   }
 
-  onMobileBottomTab(tab: string): void {
+  onMobileBottomTab(tab: PlayerSearchTab): void {
     this.mobileMoreOpen = false;
     this.onTabChange(tab);
   }
 
-  onMobileMoreTab(tab: string): void {
+  onMobileMoreTab(tab: PlayerSearchTab): void {
     this.mobileMoreOpen = false;
     this.onTabChange(tab);
   }
@@ -1729,8 +1813,8 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     return cards.sort((a, b) => Number(b.year) - Number(a.year));
   }
 
-  headerChipMeta(player: { displayName?: string; platform?: string; membershipId?: string; game?: string }): string {
-    const key = this.getPlayerKey(player as any);
+  headerChipMeta(player: { displayName?: string; platform?: string; membershipId: string; membershipType: number; game?: 'D1' | 'D2' }): string {
+    const key = this.getPlayerKey(player);
     const plat = (this.perPlatformStats || []).find((p) => p.accountKey === key);
     const count = plat?.totalActivities;
     const short = this.shortPlatformLabel(player.platform || plat?.platform || '');
@@ -1996,7 +2080,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     });
   }
 
-  protected collectAllModalPlayers(): any[] {
+  protected collectAllModalPlayers(): PlayerSearchDisplay[] {
     return collectModalSearchPlayers({
       crossSavePlayer: this.crossSavePlayer,
       d2SearchResults: this.d2SearchResults,
@@ -2095,11 +2179,11 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     this.searchPanelExpanded = false;
   }
 
-  isPlayerSelected(player: any): boolean {
+  isPlayerSelected(player: PlayerSearchDisplay): boolean {
     return this.modalSelectedPlayers.has(this.getPlayerKey(player));
   }
 
-  togglePlayerSelection(player: any, event?: Event) {
+  togglePlayerSelection(player: PlayerSearchDisplay, event?: Event) {
     event?.stopPropagation();
     event?.preventDefault();
     this.modalSelectedPlayers = toggleInSet(
@@ -2114,7 +2198,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     return this.modalSelectedPlayers.size;
   }
 
-  get d2ModalAccounts(): any[] {
+  get d2ModalAccounts(): PlayerSearchDisplay[] {
     return this.d2SearchResults.filter((p) => !p.isCrossSavePrimary);
   }
 
@@ -2143,7 +2227,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     this.exportShareFlow.openExportOptionsDialog(this.asExportShareFlowHost());
   }
 
-  async handleExportOptions(options: any) {
+  async handleExportOptions(options: ExportOptionsChoice) {
     await this.exportShareFlow.handleExportOptions(this.asExportShareFlowHost(), options);
   }
 
@@ -2176,7 +2260,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
   syncCareerActiveFromAccountStats(): void {
     const career = this.careerActiveScope();
     const settled = career.seconds != null;
-    this.breakdownActiveTimeSeconds = settled ? career.seconds : 0;
+    this.breakdownActiveTimeSeconds = career.seconds == null ? 0 : career.seconds;
     this.breakdownActiveDurationIncomplete = settled && career.atLeast;
   }
 
@@ -2253,7 +2337,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
    * as a fallback scan — only reads the browser PGCR cache for already-known reports.
    * One in-flight fetch per lookup; stale responses are dropped.
    */
-  protected ensureTyraStoryPlayedWith(records: any[]): void {
+  protected ensureTyraStoryPlayedWith(records: UnifiedBreakdownSource[]): void {
     const lookupKey = FireteamStatsService.lookupKey(this.selectedPlayers || []);
     if (!lookupKey) return;
     if (this.tyraStoryFetchKey === lookupKey && this.tyraStoryRosters) {
@@ -2271,12 +2355,12 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
 
   private async runTyraStoryRosterFetch(
     lookupKey: string,
-    records: any[]
+    records: UnifiedBreakdownSource[]
   ): Promise<void> {
     try {
       const d2Ids = (this.selectedPlayers || [])
-        .filter((p: any) => (p.game || 'D2') !== 'D1' && p.membershipId)
-        .map((p: any) => String(p.membershipId));
+        .filter((p) => (p.game || 'D2') !== 'D1' && p.membershipId)
+        .map((p) => String(p.membershipId));
       if (!d2Ids.length) return;
 
       const activities = tyraStoryActivitiesFromRecords(records || []);
@@ -2287,7 +2371,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       }
 
       const chunkSize = 120;
-      const merged: Record<string, any> = {};
+      const merged: Record<string, PlayedWithInstanceRoster> = {};
       for (let i = 0; i < raidIds.length; i += chunkSize) {
         if (this.tyraStoryFetchKey !== lookupKey) return; // stale
         const chunk = raidIds.slice(i, i + chunkSize);
@@ -2326,7 +2410,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
             const pgcr = batch.get(id);
             if (!pgcr) continue;
             const classified = classifyRaidRosterFromPgcr(
-              pgcr as any,
+              pgcr,
               own,
               periodByIid.get(id) || null
             );
@@ -2380,7 +2464,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
   }
 
 
-  get timeStorySelectedPlayers(): any[] {
+  get timeStorySelectedPlayers(): PlayerSearchDisplay[] {
     const keys = this.siteAccountFilterKeys;
     let players = this.selectedPlayers || [];
     if (keys.length) {
@@ -2393,7 +2477,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
   get timeStoryScopes(): BreakdownMembershipScope[] {
     const game = this.timeStoryEffectiveGame;
     const seen = new Set();
-    const scopes = [];
+    const scopes: BreakdownMembershipScope[] = [];
     for (const player of this.timeStorySelectedPlayers) {
       const playerGame = player.game === 'D1' ? 'D1' : 'D2';
       if (game !== 'Both' && playerGame !== game) continue;
@@ -2418,7 +2502,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
 
   get timeStoryFilterLabel(): string {
     const group = this.timeStoryGroupFilter;
-    const groupLabel = group && TIME_STORY_GROUP_LABELS[group] ? TIME_STORY_GROUP_LABELS[group] : '';
+    const groupLabel = group && isTimeStoryGroupId(group) ? TIME_STORY_GROUP_LABELS[group] : '';
     if (this.timeStoryYearFilter && groupLabel) {
       return `${this.timeStoryYearFilter} · ${groupLabel}`;
     }
@@ -2486,7 +2570,10 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
         }
         return rows;
       },
-      classify: activity => c.activityBreakdownService.timeStoryGroupForActivity(activity),
+      classify: activity => {
+        if (!isStoredActivityRow(activity)) return null;
+        return c.activityBreakdownService.timeStoryGroupForActivity(activity);
+      },
       allowedGames: () => [...new Set((c.timeStoryScopes || []).map(scope => scope.game))],
       timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
       detectChanges: () => c.cdr.detectChanges(),
@@ -2524,11 +2611,11 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     await this.titlesTabLoad.ensureTitlesLoadedForTab(this.asTitlesTabLoadHost());
   }
 
-  async loadTitlesForPlayer(player: any): Promise<void> {
+  async loadTitlesForPlayer(player: PlayerSearchDisplay): Promise<void> {
     await this.titlesTabLoad.loadTitlesForPlayer(this.asTitlesTabLoadHost(), player);
   }
 
-  get d2Players(): any[] {
+  get d2Players(): PlayerSearchDisplay[] {
     return this.selectedPlayers.filter((p) => p.game === 'D2');
   }
 
@@ -2574,7 +2661,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     this.filteredActivitiesCache.clear();
   }
 
-  openExternalPGCR(activity: any, isD1: boolean, event?: MouseEvent): void {
+  openExternalPGCR(activity: ActivityHistory, isD1: boolean, event?: MouseEvent): void {
     openExternalPgcrUtil(activity, isD1, event, {
       selectedPlayers: this.selectedPlayers,
       activeTab: this.activeTab,
@@ -2612,7 +2699,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     this.onDateSelect(this.selectedMonth.toString(), this.selectedDay.toString());
   }
 
-  openExternalPGCRFromStored(activity: any, _event?: MouseEvent) {
+  openExternalPGCRFromStored(activity: ActivityHistory | null | undefined, _event?: MouseEvent) {
     if (!activity) return;
     const instanceId = activity.activityDetails?.instanceId;
     if (!instanceId) return;
@@ -2620,7 +2707,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       this.pgcrModalService.openPgcrLiteFromStored(activity, false);
       return;
     }
-    this.openExternalPGCR(activity as any, false);
+    this.openExternalPGCR(activity, false);
   }
 
   protected onVisibilityChange(): void {
@@ -2733,24 +2820,24 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     this.cdr.detectChanges();
   }
 
-  async showCachedDataInstantly(player: any, playerKey: string): Promise<boolean> {
+  async showCachedDataInstantly(player: PlayerSearchDisplay, playerKey: string): Promise<boolean> {
     return this.cachedActivityHydrate.showCachedDataInstantly(
       {
-        setPlayerActivities: (key, activities) => {
+        setPlayerActivities: (key: string, activities: ActivityWithMembership[]) => {
           this.activities[key] = activities;
         },
-        loadAllFilteredActivities: (force) => this.loadAllFilteredActivities(force),
+        loadAllFilteredActivities: (force: boolean) => this.loadAllFilteredActivities(force),
       },
       player,
       playerKey
     );
   }
 
-  async loadMultipleFavorites(favorites: any[]) {
+  async loadMultipleFavorites(favorites: FavoriteAccount[]) {
     await this.favoritesLoad.loadMultipleFavorites(this.asFavoritesLoadHost(), favorites);
   }
 
-  isFavorite(player: any): boolean {
+  isFavorite(player: FavoriteIdentity): boolean {
     return isFavoriteAccount(this.favoriteAccounts, player);
   }
 
@@ -2774,7 +2861,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     this.selectedDate = parsed.date;
   }
 
-  async loadPlayersFromUrlData(playerData: any[]) {
+  async loadPlayersFromUrlData(playerData: UrlPlayerPayload[]) {
     this.urlRestoreInFlight = true;
     try {
       await this.favoritesLoad.loadPlayersFromUrlData(this.asFavoritesLoadHost(), playerData);
@@ -2783,7 +2870,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     }
   }
 
-  async toggleFavorite(player: any) {
+  async toggleFavorite(player: PlayerSearchDisplay) {
     if (this.isFavorite(player)) {
       await this.removeFavorite(player.membershipId, player.game);
     } else {
@@ -2791,7 +2878,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     }
   }
 
-  async addFavorite(player: any) {
+  async addFavorite(player: PlayerSearchDisplay) {
     const favorite = buildFavoriteAccountFromPlayer(player, (a) => this.getFavoriteKey(a));
     await this.activityDb.addFavorite(favorite);
     await this.loadFavorites();

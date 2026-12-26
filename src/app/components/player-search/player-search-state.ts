@@ -307,6 +307,7 @@ export abstract class PlayerSearchState {
     durationSeconds: number;
     period: string;
     partnerNames: string[];
+    state?: 'solo' | 'with' | 'unknown';
   }> | null = null;
   /** Lookup key the story roster/partner prefetch belongs to. */
   tyraStoryFetchKey = '';
