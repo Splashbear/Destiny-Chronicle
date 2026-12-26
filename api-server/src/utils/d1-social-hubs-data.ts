@@ -4,7 +4,7 @@
  */
 export const D1_SOCIAL_EXACT_NAMES: readonly string[] = ['Tower', 'Vestian Outpost'];
 
-/** All known D1 Tower / Vestian Outpost (and Tower-like) activity hashes. */
+/** All known D1 Tower / Vestian Outpost / Iron Temple / Lighthouse activity hashes. */
 export const D1_SOCIAL_ACTIVITY_HASHES_LIST: readonly number[] = [
   504512661,
   892266083,
@@ -18,4 +18,15 @@ export const D1_SOCIAL_ACTIVITY_HASHES_LIST: readonly number[] = [
   3492173922,
   3743955707,
   4060895971,
+  // Iron Temple.
+  2319702946,
+  2500396686,
+  3509128672,
+  3945328236,
+  4203094490,
+  // The Lighthouse.
+  860566204,
+  1378194100,
+  2316484115,
+  3346215145,
 ];

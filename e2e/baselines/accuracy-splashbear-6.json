@@ -547,9 +547,9 @@
       "game": "D2",
       "membershipId": "4611686018465122437",
       "membershipType": 2,
-      "totalActivities": 17523,
+      "totalActivities": 17501,
       "cardTotalTimeSeconds": 25175880,
-      "timeInActivitiesSeconds": 18150886,
+      "timeInActivitiesSeconds": 18150034,
       "timeInActivitiesAtLeast": true,
       "timeInActivitiesLoaded": true,
       "totalSeals": 74,
@@ -567,7 +567,7 @@
         "seasonal arena": 327,
         "seasonal-event": 181,
         "sparrow-racing-league": 31,
-        "story": 2098,
+        "story": 2076,
         "strike": 2168
       },
       "firstsCount": 72,
@@ -634,13 +634,13 @@
         }
       ],
       "breakdownRowCount": 1355,
-      "breakdownTotalCount": 17523,
+      "breakdownTotalCount": 17501,
       "d1MedalCount": 0,
       "journalCounts": {
         "2015-09-15": 0,
         "2017-07-24": 32,
-        "2017-09-06": 54,
-        "2018-09-14": 59,
+        "2017-09-06": 53,
+        "2018-09-14": 57,
         "2020-11-10": 37,
         "2024-04-23": 43
       },
@@ -687,16 +687,16 @@
           "activitiesTogether": 561
         }
       ],
-      "instanceIdHash": "8b23d82d1926786bdce82a780a4ca51b309e947a879b14938387d5d279860315"
+      "instanceIdHash": "19d2b585a6137142b7d148add05e0be6696d25db80c5bac10b577d1de138914b"
     },
     {
       "key": "d2-steam-splashbear",
       "game": "D2",
       "membershipId": "4611686018467188288",
       "membershipType": 3,
-      "totalActivities": 1097,
+      "totalActivities": 1088,
       "cardTotalTimeSeconds": 1358220,
-      "timeInActivitiesSeconds": 1003340,
+      "timeInActivitiesSeconds": 1003199,
       "timeInActivitiesAtLeast": false,
       "timeInActivitiesLoaded": true,
       "totalSeals": 0,
@@ -707,7 +707,7 @@
         "nightfall": 4,
         "patrol": 506,
         "raid": 42,
-        "story": 277,
+        "story": 268,
         "strike": 118
       },
       "firstsCount": 8,
@@ -762,7 +762,7 @@
         }
       ],
       "breakdownRowCount": 201,
-      "breakdownTotalCount": 1097,
+      "breakdownTotalCount": 1088,
       "d1MedalCount": 0,
       "journalCounts": {
         "2015-09-15": 0,
@@ -815,16 +815,16 @@
           "activitiesTogether": 12
         }
       ],
-      "instanceIdHash": "c90fdbcbb9a3a178d1935994ef9ff4a95153afe7fa29b9f0adcce045bac6a0b1"
+      "instanceIdHash": "7cdcca10efbbbf95107cf3acd952c075864df304582e3ce4def3626d61af6a6e"
     },
     {
       "key": "d2-xbox-splashbear",
       "game": "D2",
       "membershipId": "4611686018429785995",
       "membershipType": 1,
-      "totalActivities": 1749,
+      "totalActivities": 1736,
       "cardTotalTimeSeconds": 2372880,
-      "timeInActivitiesSeconds": 1745898,
+      "timeInActivitiesSeconds": 1745543,
       "timeInActivitiesAtLeast": false,
       "timeInActivitiesLoaded": true,
       "totalSeals": 0,
@@ -836,7 +836,7 @@
         "other": 2,
         "patrol": 763,
         "raid": 49,
-        "story": 344,
+        "story": 331,
         "strike": 258
       },
       "firstsCount": 8,
@@ -891,12 +891,12 @@
         }
       ],
       "breakdownRowCount": 263,
-      "breakdownTotalCount": 1749,
+      "breakdownTotalCount": 1736,
       "d1MedalCount": 0,
       "journalCounts": {
         "2015-09-15": 0,
         "2017-07-24": 0,
-        "2017-09-06": 6,
+        "2017-09-06": 5,
         "2018-09-14": 0,
         "2020-11-10": 7,
         "2024-04-23": 0
@@ -944,12 +944,12 @@
           "activitiesTogether": 16
         }
       ],
-      "instanceIdHash": "94ca140627226e3e9c1774d34a4b9eb069ae981a569ae3912d32fde599317ce2"
+      "instanceIdHash": "c3975847b51e51ef9a65d34b1f5090b897b8d34662672ef0f0d6c67554b75810"
     }
   ],
   "aggregate": {
-    "totalActivities": 28713,
-    "timeInActivitiesSeconds": 30441670,
+    "totalActivities": 28669,
+    "timeInActivitiesSeconds": 30440322,
     "timeInActivitiesAtLeast": true,
     "bungiePlayedSeconds": 41846280,
     "sealCount": 74,
@@ -968,7 +968,7 @@
       "seasonal arena": 327,
       "seasonal-event": 181,
       "sparrow-racing-league": 31,
-      "story": 4026,
+      "story": 3982,
       "strike": 3570
     }
   },

@@ -38,6 +38,23 @@ export const D2_SOCIAL_ACTIVITY_HASHES: ReadonlySet<number> = new Set([
   ...D2_SOCIAL_ACTIVITY_HASHES_LIST,
   // Manifest mode is Patrol / type Explore, but this hub must never count.
   2565561509, // Xûr's Treasure Hoard
+  // Tower. Retired and story-tagged hashes are stored as mode 2.
+  2702476101,
+  3828168919,
+  // The Farm. Retired hashes are stored as mode 2.
+  2183066491,
+  2266954523,
+  3897198695,
+  // Unnamed social spaces whose definitions used mode 40; history stores mode 2.
+  3110454173,
+  279880503,
+  3826922396,
+  3864493198,
+  // The Lighthouse reward space. Not Lighthouse Simulation.
+  625845730,
+  2631170088,
+  // The Third Spire.
+  719906507,
 ]);
 
 /**
