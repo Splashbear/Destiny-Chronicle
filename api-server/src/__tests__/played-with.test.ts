@@ -5,6 +5,7 @@ import { Database } from 'duckdb-async';
 import express from 'express';
 import { AddressInfo } from 'net';
 import { createPlayedWithRouter } from '../routes/played-with.routes';
+import { ArchiveService } from '../services/archive.service';
 import { defaultTempDir, KNOWN_BOT_IDS, loadPlayedWithConfig, planBands, PlayedWithService, sourceStemForBand } from '../services/played-with.service';
 
 describe('Played With band planning', () => {
@@ -217,6 +218,37 @@ describe('Played With route (background job + polling)', () => {
     expect(j.partners[0].membershipId).toBe('2');
     srv.close();
     delete process.env.PLAYED_WITH_WAIT_MS;
+  });
+  test('stats with no game drops a D1 social row and keeps a normal D2 row', async () => {
+    let seen: string[] = [];
+    const archive = {
+      getPlayerActivitiesMultiTier: async () => ({
+        activities: [
+          { instance_id: '100001', duration_seconds: 10, mode: 2, activity_hash: 2330516073, game: 'D1' },
+          { instance_id: '5000000001', duration_seconds: 10, mode: 4, activity_hash: 2693136602, game: 'D2' },
+        ],
+        tier: {},
+      }),
+    };
+    const pw = {
+      getPartners: async (_ids: string[], instances: Array<{ instanceId: string }>) => {
+        seen = instances.map((i) => i.instanceId);
+        return { partners: [], coverage: { complete: true } };
+      },
+    };
+    const app = express(); app.use(express.json()); app.use('/played-with', createPlayedWithRouter(archive as unknown as ArchiveService, pw as unknown as PlayedWithService));
+    const srv = app.listen(0); const port = (srv.address() as AddressInfo).port;
+    try {
+      const r = await fetch(`http://127.0.0.1:${port}/played-with/stats`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ membershipIds: ['1'] }),
+      });
+      expect(r.status).toBe(200);
+      expect(seen).toEqual(['5000000001']);
+    } finally {
+      srv.close();
+    }
   });
   test('rejects bad input', async () => {
     const app = express(); app.use(express.json()); app.use('/played-with', createPlayedWithRouter({} as any, {} as any));

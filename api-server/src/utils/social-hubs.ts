@@ -112,6 +112,10 @@ export function isLegacySocialHubActivity(row: SocialHubLike): boolean {
  * Pass game so a D1 row is never judged with the D2 list, and a D2 row is never judged with the D1 list.
  * When game is omitted, row.game is used when present. Callers with no game keep the previous
  * combined check so activity-list rows that lack a game tag stay filtered.
+ *
+ * TODO: remove the merged D1+D2 fallback once these callers pass a game:
+ * - filterSocialHubs in this file
+ * - socialRuleChanged in played-with-social-rebuild.ts
  */
 export function isSocialHubActivity(row: SocialHubLike, game?: SocialGame): boolean {
   const resolved = game ?? (row.game === 'D1' || row.game === 'D2' ? row.game : undefined);
