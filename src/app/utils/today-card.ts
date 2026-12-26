@@ -12,9 +12,27 @@ export interface TodayCardYearChip {
  * objects on every access; without a key, ngFor destroys and recreates every chip
  * <button> on each change detection. iOS Safari then never fires `click` if the
  * node under the finger is replaced between touchstart and touchend.
+ * Chips are deduped by year, so the key is the year alone.
  */
 export function todayYearChipTrackKey(card: { game?: string; year?: number | string }): string {
-  return `${card.game === 'D1' ? 'D1' : 'D2'}-${String(card.year ?? '')}`;
+  return String(card.year ?? '');
+}
+
+/**
+ * Today-card chips show the year only. D1 and D2 can both have activities in the
+ * same year, which otherwise renders that year twice. Keep the first card for
+ * each year (header order) and leave the D1/D2 journal sections separate.
+ */
+export function dedupeTodayYearChips<T extends { year: number | string }>(cards: readonly T[]): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const card of cards || []) {
+    const year = String(card.year ?? '');
+    if (!year || seen.has(year)) continue;
+    seen.add(year);
+    out.push(card);
+  }
+  return out;
 }
 
 /** Stable ngFor key for mobile account chips (same reason as year chips). */

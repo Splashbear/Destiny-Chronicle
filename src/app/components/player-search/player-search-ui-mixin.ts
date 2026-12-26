@@ -56,6 +56,7 @@ import { formatSelectedDateLabel as formatDateLabel } from '../../utils/format-s
 import { sumTotalTimeForSelectedDate } from '../../utils/total-time-for-date';
 import {
   buildCareerCompactLine,
+  dedupeTodayYearChips,
   pickTodayFeaturedMoment,
   summarizeTodayCard,
   type TodayFeaturedMoment,
@@ -1737,6 +1738,16 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     return !!first && first.game === game && String(first.year) === y;
   }
 
+  /** Deduped year chip stays selected when either game's section for that year is focused. */
+  isTodayYearChipSelected(year: number | string): boolean {
+    const y = String(year);
+    if (this.mobileFocusedActivityYear) {
+      return this.mobileFocusedActivityYear.year === y;
+    }
+    const first = (this.todayYearChips || [])[0];
+    return !!first && String(first.year) === y;
+  }
+
   /** Today-card summary for the selected On This Day date (not career time). */
   get todayCardSummary(): { activityCount: number; yearCount: number; durationLabel: string } {
     const loading = !!this.loadingActivities?.[this.selectedDate] || !!this.profileLoadInProgress;
@@ -1811,6 +1822,19 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
       }
     }
     return cards.sort((a, b) => Number(b.year) - Number(a.year));
+  }
+
+  /**
+   * Today-card year chips. One chip per year; the journal still lists D1 and D2
+   * as separate year sections.
+   */
+  get todayYearChips(): Array<{
+    year: number | string;
+    season: string | null;
+    game: 'D1' | 'D2';
+    line: string;
+  }> {
+    return dedupeTodayYearChips(this.headerOnThisDayYears);
   }
 
   headerChipMeta(player: { displayName?: string; platform?: string; membershipId: string; membershipType: number; game?: 'D1' | 'D2' }): string {
