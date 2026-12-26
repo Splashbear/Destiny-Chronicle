@@ -186,7 +186,7 @@ export class PlayerSearchComponent extends PlayerSearchUiMixin implements OnInit
     protected playerSearchFlow: PlayerSearchFlowService,
     protected filteredActivitiesBrowse: FilteredActivitiesBrowseService,
     protected filteredActivitiesForDateSvc: FilteredActivitiesForDateService,
-    private guardianFirstsLoad: GuardianFirstsLoadService,
+    protected guardianFirstsLoad: GuardianFirstsLoadService,
     private archiveExportFlow: ArchiveExportFlowService,
     private activityBreakdownLoad: ActivityBreakdownLoadService,
     private titlesTabLoad: TitlesTabLoadService,

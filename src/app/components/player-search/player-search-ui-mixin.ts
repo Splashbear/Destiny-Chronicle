@@ -2585,7 +2585,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
     });
   }
 
-  protected openFullPgcrInNewTab(instanceId: string | number, isD1: boolean): void {
+  protected override openFullPgcrInNewTab(instanceId: string | number, isD1: boolean): void {
     openFullPgcrInNewTabUtil(instanceId, isD1);
   }
 

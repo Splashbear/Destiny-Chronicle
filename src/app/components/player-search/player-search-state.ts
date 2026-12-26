@@ -531,4 +531,6 @@ export abstract class PlayerSearchState {
     membershipType?: number;
   }): string;
   abstract onSiteAccountCardToggle(accountKey: string): void;
+  /** Implemented by the UI mixin. Firsts opens the full PGCR tab from a first. */
+  protected abstract openFullPgcrInNewTab(instanceId: string | number, isD1: boolean): void;
 }

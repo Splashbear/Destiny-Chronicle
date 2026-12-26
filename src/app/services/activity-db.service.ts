@@ -163,7 +163,7 @@ export class ActivityDbService extends Dexie {
   private pgcrPrefetchRunCount = 0;
 
   // Canonical mapping for all D2 and D1 raids/dungeons (2024, expand as needed)
-  private static readonly ACTIVITY_FAMILY_MAP: Record<string, string> = {
+  static readonly ACTIVITY_FAMILY_MAP: Record<string, string> = {
     // --- Destiny 2 Raids ---
     // Leviathan - Multiple versions
     '89727599': 'Leviathan: Normal',
@@ -487,7 +487,7 @@ export class ActivityDbService extends Dexie {
   }
 
   // Add D1 family map
-  private static readonly D1_FAMILY_MAP: Record<string, string> = {
+  static readonly D1_FAMILY_MAP: Record<string, string> = {
     // Vault of Glass (all variants map to base name)
     '3801607287': 'Vault of Glass',
     '708693006': 'Vault of Glass',
