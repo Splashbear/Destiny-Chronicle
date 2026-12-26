@@ -1,10 +1,31 @@
-// @ts-nocheck
 /** Load / date / format orchestration for PlayerSearchComponent (CODE_CLEANUP_SPEC). */
-/* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { Observable } from 'rxjs';
+import { PlayerSearchResult } from '../../core/data/bungie-api.service';
+import { DestinyManifestService } from '../../core/data/manifest.service';
 import { PlatformAccount } from '../../models/platform-account.model';
+import { PlayerSearchDisplay } from '../../models/player-search-display.model';
+import { ActivityHistory } from '../../models/activity-history.model';
+import { ActivityWithMembership } from '../../models/activity-with-membership.model';
 import { ActivityMode, ACTIVITY_MODE_MAP } from '../../models/activity-types';
+import { StoredActivity, ActivityDbService } from '../../services/activity-db.service';
+import { ActivityHistoryLoadAccountCtx, ActivityHistoryLoaderService } from '../../services/activity-history-loader.service';
+import { PlayerSelectLoadService } from '../../services/player-select-load.service';
+import { AccountLoadingStatusService } from '../../services/account-loading-status.service';
+import { ProfileCharacterLoaderService } from '../../services/profile-character-loader.service';
+import { ActivityPgcrBatchService } from '../../services/activity-pgcr-batch.service';
+import { DateActivityGroupingService } from '../../services/date-activity-grouping.service';
+import { FilteredActivitiesBrowseService } from '../../services/filtered-activities-browse.service';
+import { PgcrCharacterClassEnrichService } from '../../services/pgcr-character-class-enrich.service';
+import { TimezoneService } from '../../services/timezone.service';
+import { AccountStatsCalculatorService } from '../../services/account-stats-calculator.service';
+import { DateSelectFlowService } from '../../services/date-select-flow.service';
+import { PlayerSearchFlowService } from '../../services/player-search-flow.service';
+import { PlayerSelectionClearService } from '../../services/player-selection-clear.service';
+import { FilteredActivitiesForDateService } from '../../services/filtered-activities-for-date.service';
+import { SelectedAccountsService } from '../../services/selected-accounts.service';
+import { CharacterWithGame } from './player-search.types';
+import { build_asPlayerSelectionRemoveHost } from './player-search-host-adapters';
 import { formatSecondsToHoursMinutes as formatDurationHm } from '../../utils/format-duration';
 import { formatDurationParts } from '../../utils/format-duration-parts';
 import {
@@ -44,6 +65,27 @@ import {
 import { PlayerSearchActivitiesMixin } from './player-search-activities-mixin';
 
 export abstract class PlayerSearchLoadMixin extends PlayerSearchActivitiesMixin {
+  /** Provided by the component constructor. */
+  protected abstract readonly playerSelectLoad: PlayerSelectLoadService;
+  protected abstract readonly accountLoadingStatusSvc: AccountLoadingStatusService;
+  protected abstract readonly selectedAccounts: SelectedAccountsService;
+  protected abstract readonly profileCharacterLoader: ProfileCharacterLoaderService;
+  protected abstract readonly activityPgcrBatch: ActivityPgcrBatchService;
+  protected abstract readonly activityHistoryLoader: ActivityHistoryLoaderService;
+  protected abstract readonly dateActivityGrouping: DateActivityGroupingService;
+  protected abstract readonly filteredActivitiesBrowse: FilteredActivitiesBrowseService;
+  protected abstract readonly pgcrCharacterClassEnrich: PgcrCharacterClassEnrichService;
+  protected abstract readonly timezoneService: TimezoneService;
+  protected abstract readonly accountStatsCalculator: AccountStatsCalculatorService;
+  protected abstract readonly dateSelectFlow: DateSelectFlowService;
+  protected abstract readonly playerSearchFlow: PlayerSearchFlowService;
+  protected abstract readonly playerSelectionClear: PlayerSelectionClearService;
+  protected abstract readonly activityDb: ActivityDbService;
+  protected abstract readonly filteredActivitiesForDateSvc: FilteredActivitiesForDateService;
+  /** Implemented by the UI mixin. */
+  protected abstract loadFavorites(): Promise<void>;
+  protected abstract clearFilteredActivitiesCache(): void;
+
   formatSecondsToHoursMinutes(
     totalSeconds: number | undefined | null,
     opts?: { atLeast?: boolean }
@@ -61,9 +103,14 @@ export abstract class PlayerSearchLoadMixin extends PlayerSearchActivitiesMixin 
   }
 
   // On API error, set apiAvailable = false and show cached favorites
-  async handleApiError(error: any) {
+  async handleApiError(error: unknown) {
     this.noteBungieApiIssue('both', error);
-    if (error?.status === 503 || error?.status === 0) {
+    // Same read as error?.status: missing or non-object errors stay undefined.
+    const status =
+      error !== null && typeof error === 'object' && 'status' in error
+        ? error.status
+        : undefined;
+    if (status === 503 || status === 0) {
       this.apiAvailable = false;
       await this.loadFavorites();
     }
@@ -244,7 +291,7 @@ export abstract class PlayerSearchLoadMixin extends PlayerSearchActivitiesMixin 
       character,
       startIdx,
       this.PGCR_BATCH_SIZE,
-      (mt) => this.getPlatformName(mt)
+      (mt: number) => this.getPlatformName(mt)
     );
   }
 
@@ -337,7 +384,10 @@ export abstract class PlayerSearchLoadMixin extends PlayerSearchActivitiesMixin 
   /**
    * Start background processing for activities
    */
-  protected startBackgroundProcessing(activities: any[], manifest: any) {
+  protected startBackgroundProcessing(
+    activities: ActivityWithMembership[],
+    manifest: DestinyManifestService
+  ) {
     if (activities.length === 0) return;
 
     // Only start background processing for large datasets
@@ -387,7 +437,7 @@ export abstract class PlayerSearchLoadMixin extends PlayerSearchActivitiesMixin 
   }
 
   isD1Player(player: PlayerSearchResult | PlayerSearchDisplay | undefined): boolean {
-    return isD1PlayerUtil(player as any);
+    return isD1PlayerUtil(player);
   }
 
   getClassName(classType: number): string {
@@ -399,9 +449,11 @@ export abstract class PlayerSearchLoadMixin extends PlayerSearchActivitiesMixin 
   }
 
   /** Formats a date that may come from an ActivityHistory (period) or ActivityFirstCompletion (completionDate). */
-  formatActivityOrCompletionDate(first: any): string {
+  formatActivityOrCompletionDate(
+    first: { period?: string; completionDate?: string } | null | undefined
+  ): string {
     if (!first) return '';
-    const raw: string = (first.period || first.completionDate || '') as string;
+    const raw: string = first.period || first.completionDate || '';
     return this.timezoneService.formatDateTime(raw);
   }
 
@@ -425,7 +477,7 @@ export abstract class PlayerSearchLoadMixin extends PlayerSearchActivitiesMixin 
     });
   }
 
-  getObjectKeys(obj: any): string[] {
+  getObjectKeys(obj: object): string[] {
     return Object.keys(obj);
   }
 
@@ -508,7 +560,7 @@ export abstract class PlayerSearchLoadMixin extends PlayerSearchActivitiesMixin 
   /**
    * Format filtered activities for display in the UI
    */
-  protected formatActivitiesForDisplay(filteredActivities: { [playerKey: string]: ActivityWithMembership[] }): any[] {
+  protected formatActivitiesForDisplay(filteredActivities: { [playerKey: string]: ActivityWithMembership[] }): ActivityWithMembership[] {
     return flattenAndSortActivitiesByPeriod(filteredActivities);
   }
 
@@ -557,11 +609,11 @@ export abstract class PlayerSearchLoadMixin extends PlayerSearchActivitiesMixin 
     }
   }
 
-  getSortedYears(yearGroups: { [year: string]: any }): string[] {
+  getSortedYears(yearGroups: Record<string, unknown>): string[] {
     return getSortedYearsUtil(yearGroups);
   }
 
-  getSortedTypes(typeGroups: { [type: string]: any }): string[] {
+  getSortedTypes(typeGroups: Record<string, { length?: number } | unknown[]>): string[] {
     return getSortedTypesUtil(typeGroups);
   }
 

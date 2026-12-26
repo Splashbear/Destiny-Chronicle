@@ -32,10 +32,11 @@ export function buildFilteredActivitiesForDateHost(c: any) {
     getTimeStoryYearFilter: () => c.timeStoryYearFilter ?? null,
     getTimeStoryTimeZone: () =>
       typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined,
-    getTimeStoryAllowedGames: () => {
+    getTimeStoryAllowedGames: (): Array<'D1' | 'D2'> | undefined => {
       if (c.timeStoryYearFilter == null && !c.timeStoryGroupFilter) return undefined;
-      const scopes = typeof c.timeStoryScopes !== 'undefined' ? c.timeStoryScopes : [];
-      const games = [...new Set(scopes.map((scope: { game: 'D1' | 'D2' }) => scope.game))];
+      const scopes: Array<{ game: 'D1' | 'D2' }> =
+        typeof c.timeStoryScopes !== 'undefined' ? c.timeStoryScopes : [];
+      const games = [...new Set(scopes.map((scope) => scope.game))];
       return games.length ? games : undefined;
     },
     activityMatchesTimeStoryGroup: (activity: any, group: string) =>
