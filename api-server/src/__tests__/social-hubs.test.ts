@@ -1,9 +1,9 @@
 import {
   D2_SOCIAL_ACTIVITY_HASHES,
   filterSocialHubs,
+  D1_SOCIAL_ACTIVITY_HASHES,
   isLegacySocialHubActivity,
   isSocialHubActivity,
-  SOCIAL_HUB_ACTIVITY_HASHES,
 } from '../utils/social-hubs';
 
 describe('W6 social hub filter', () => {
@@ -56,9 +56,12 @@ describe('W6 social hub filter', () => {
       3053411168, 1477356389, 4140517944, 3965088759, 3124175325, 2128524205,
       2535003759,
     ]) {
-      expect(SOCIAL_HUB_ACTIVITY_HASHES.has(h)).toBe(true);
       expect(D2_SOCIAL_ACTIVITY_HASHES.has(h)).toBe(true);
     }
+    expect(D1_SOCIAL_ACTIVITY_HASHES.has(2330516073)).toBe(true);
+    expect(isSocialHubActivity({ mode: 2, activity_hash: 2330516073 }, 'D2')).toBe(false);
+    expect(isSocialHubActivity({ mode: 2, activity_hash: 3826922396 }, 'D1')).toBe(false);
+    expect(isSocialHubActivity({ mode: 2, activity_hash: 3826922396 }, 'D2')).toBe(true);
     // Xûr's Treasure Hoard is a social space and never counts, including mode 0.
     expect(D2_SOCIAL_ACTIVITY_HASHES.has(2565561509)).toBe(true);
     expect(isSocialHubActivity({ mode: 0, activity_hash: 2565561509 })).toBe(true);

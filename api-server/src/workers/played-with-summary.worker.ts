@@ -16,6 +16,7 @@ import { loadPlayedWithConfig, PartnerRow, PlayedWithConfig, PlayedWithService, 
 import { pickNext, SummaryStore, QueueItem, BuildProgress } from '../services/played-with-summary.store';
 import { AccountSummary, AccountSummaryBuilder, readAccountSummary, writeAccountSummary } from '../services/played-with-account';
 import { accountInfo, BungieLite, fetchMissing, historyAbove, PostArchiveStore, rosterAllowed } from '../services/post-archive';
+import { isSocialHubActivity } from '../utils/social-hubs';
 
 const env = process.env;
 /** Archive API base. Read at call time so a rebuild script can set PLAYED_WITH_SUMMARY_API after this module loads. */
@@ -53,6 +54,9 @@ export async function loadAccountGames(id: string, apiBase?: string): Promise<{ 
   for (const a of rows) {
     const k = String(a.instanceId ?? a.instance_id); if (!/^\d+$/.test(k) || seen.has(k)) continue;
     seen.add(k); if (BigInt(k) > maxIid) maxIid = BigInt(k);
+    // Same D2 social rule as activity counts. Compact rows with hash 0 stay; the band scan drops hub rows.
+    const hash = Number(a.activityHash ?? a.activity_hash);
+    if (Number.isFinite(hash) && hash > 0 && isSocialHubActivity({ mode: a.mode, activity_hash: hash }, 'D2')) continue;
     instances.push({ instanceId: k, durationSeconds: Number(a.durationSeconds ?? a.duration_seconds) || 0, period: a.period });
   }
   const d1 = await get('D1');
@@ -124,7 +128,7 @@ export async function buildAccount(
     const loaded = await loadAccountGames(id, opts?.apiBase);
     base.accountsLoaded = 1; base.games = loaded.instances.length;
     progress({ stage: 'loading_games', ...base }, true);
-    const scan = await svc.scanRosters([id], loaded.instances, (p) => progress({ ...base, ...p }, p.stage === 'ranking'));
+    const scan = await svc.scanRosters([id], loaded.instances, (p) => progress({ ...base, ...p }, p.stage === 'ranking'), 'D2');
     b = new AccountSummaryBuilder(id);
     for (const i of loaded.instances) b.addGame(i.instanceId, i.durationSeconds, i.period ? new Date(i.period).toISOString().replace(/\.\d{3}Z$/, 'Z') : '');
     for (const [iid, mid, nm, per] of scan.rows) b.addRow(iid, mid, nm, per);

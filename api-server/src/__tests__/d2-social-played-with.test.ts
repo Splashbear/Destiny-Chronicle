@@ -21,7 +21,10 @@ describe('Played With SQL drops D2 Social type hashes in any mode', () => {
       (5000000102, '8', 'HubPal', '2020-02-01T00:00:00Z', 1, 6, 1477356389),
       -- mode-0 Tharsis variant
       (5000000103, '1', 'Me', '2020-03-01T00:00:00Z', 1, 0, 4140517944),
-      (5000000103, '9', 'HubPal2', '2020-03-01T00:00:00Z', 1, 0, 4140517944)
+      (5000000103, '9', 'HubPal2', '2020-03-01T00:00:00Z', 1, 0, 4140517944),
+      -- unnamed social hub stored as story mode 2
+      (5000000104, '1', 'Me', '2020-03-12T00:00:00Z', 1, 2, 3826922396),
+      (5000000104, '7', 'HubPal3', '2020-03-12T00:00:00Z', 1, 2, 3826922396)
     ) t(instance_id, membership_id, display_name, period, team, mode, activity_hash)) TO '${q(path.join(L, 'instances.parquet'))}' (FORMAT parquet)`);
     await db.close();
   });
@@ -44,12 +47,14 @@ describe('Played With SQL drops D2 Social type hashes in any mode', () => {
       { instanceId: '5000000101', durationSeconds: 100 },
       { instanceId: '5000000102', durationSeconds: 50 },
       { instanceId: '5000000103', durationSeconds: 50 },
-    ]);
+      { instanceId: '5000000104', durationSeconds: 50 },
+    ], 500, undefined, 'D2');
     await svc.close();
     const ids = r.partners.map((p) => p.membershipId);
     expect(ids).toContain('2');
     expect(ids).not.toContain('8');
     expect(ids).not.toContain('9');
+    expect(ids).not.toContain('7');
     expect(r.partners.find((p) => p.membershipId === '2')?.activitiesTogether).toBe(1);
   });
 });

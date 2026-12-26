@@ -56,7 +56,7 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
           for (const a of r.activities) {
             // Skip social hubs before planning band reads (rows with real mode/hash). Compact-only rows
             // come back as mode 0 / hash 0 and are kept here; the band scan drops their hub rows (HUB_CLAUSE).
-            if (isSocialHubActivity(a)) continue;
+            if (isSocialHubActivity(a, a.game === 'D1' || a.game === 'D2' ? a.game : (game === 'D1' ? 'D1' : 'D2'))) continue;
             instances.push({
               instanceId: String(a.instance_id),
               durationSeconds: Number(a.duration_seconds) || 0,
@@ -251,7 +251,7 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
     const unique: PlayerInstance[] = [];
     let membershipType: number | null = null;
     for (const a of r.activities) {
-      if (isSocialHubActivity(a)) continue;
+      if (isSocialHubActivity(a, 'D1')) continue;
       const iid = String(a.instance_id || '');
       if (!iid || iid === '0') continue;
       const k = `D1|${iid}`;

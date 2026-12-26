@@ -20,7 +20,7 @@ const iso = (p: string) => new Date(p).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
 /** Same rules as the archive scan: bots, social hubs, raid 18 / dungeon 9 roster rows (36 / 18 in the glitch window). */
 export function rosterAllowed(g: SlimPgcr, botIds: ReadonlySet<string>): boolean {
-  if (isSocialHubActivity({ mode: g.m, activity_hash: g.h })) return false;
+  if (isSocialHubActivity({ mode: g.m, activity_hash: g.h }, 'D2')) return false;
   if (g.r.some(([mid]) => botIds.has(mid))) return false;
   const day = g.p.slice(0, 10);
   const glitch = day >= GLITCH_FROM && day < GLITCH_TO_EXCL;
@@ -125,7 +125,7 @@ export async function historyAbove(b: BungieLite, info: AccountInfo, membershipI
         if (!/^\d+$/.test(iid)) continue;
         if (BigInt(iid) <= floorIid) { below = true; continue; }
         const g: HistoryGame = { instanceId: iid, period: iso(a.period), mode: Number(a.activityDetails?.mode) || 0, hash: Number(a.activityDetails?.directorActivityHash ?? a.activityDetails?.referenceId) || 0, durationSeconds: Number(a.values?.activityDurationSeconds?.basic?.value) || 0 };
-        if (isSocialHubActivity({ mode: g.mode, activity_hash: g.hash })) continue;
+        if (isSocialHubActivity({ mode: g.mode, activity_hash: g.hash }, 'D2')) continue;
         const cur = out.get(iid);
         if (!cur || g.durationSeconds > cur.durationSeconds) out.set(iid, g);
       }

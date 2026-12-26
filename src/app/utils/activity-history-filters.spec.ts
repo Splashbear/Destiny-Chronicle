@@ -1,5 +1,7 @@
 import {
   D1_HISTORY_MODES,
+  D1_SOCIAL_ACTIVITY_HASHES,
+  D2_SOCIAL_ACTIVITY_HASHES,
   dedupeByInstanceId,
   D2_SOCIAL_ACTIVITY_TYPE_HASH,
   isD2ManifestSocialModeZero,
@@ -143,6 +145,19 @@ describe('activity-history-filters', () => {
       expect(isD2ManifestSocialModeZero('D1', 0, { directActivityModeType: 40 })).toBeFalse();
       expect(isD2ManifestSocialModeZero('D1', 0, { activityTypeHash: D2_SOCIAL_ACTIVITY_TYPE_HASH })).toBeFalse();
     });
+  });
+
+  it('excludes a mode-2 social hub from activity counts and from the Played With hash list', () => {
+    const hub = { instanceId: 'hub', mode: 2, referenceId: '3826922396' };
+    const story = { instanceId: 'story', mode: 2, referenceId: '26292464' };
+    const counted = [hub, story].filter(
+      (row) => !isD2SocialSpace(row.mode, null, null, row.referenceId)
+    );
+    expect(counted.map((row) => row.instanceId)).toEqual(['story']);
+    expect(isD2SocialSpace(2, null, null, '3826922396')).toBeTrue();
+    expect(D2_SOCIAL_ACTIVITY_HASHES.has('3826922396')).toBeTrue();
+    expect(isSocialActivity(2, null, '2330516073')).toBeTrue();
+    expect(D1_SOCIAL_ACTIVITY_HASHES.has('2330516073')).toBeTrue();
   });
 
   it('Tower social time is excluded from activity count but can be summed separately', () => {
