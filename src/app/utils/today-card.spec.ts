@@ -5,6 +5,7 @@ import {
   pickTodayFeaturedMoment,
   summarizeActivityYearHeading,
   summarizeTodayCard,
+  dedupeTodayYearChips,
   todayYearChipTrackKey,
 } from './today-card';
 import { anniversaryPlatformKindLabel } from './anniversary-first-label';
@@ -295,7 +296,17 @@ describe('today-card helpers', () => {
     const b = { year: 2025, game: 'D2' as const, season: null, line: 'x' };
     expect(a).not.toBe(b);
     expect(todayYearChipTrackKey(a)).toBe(todayYearChipTrackKey(b));
-    expect(todayYearChipTrackKey({ year: 2025, game: 'D1' })).not.toBe(todayYearChipTrackKey(a));
+    expect(todayYearChipTrackKey({ year: 2025, game: 'D1' })).toBe(todayYearChipTrackKey(a));
+  });
+
+  it('dedupes Today-card chips by year without dropping the first game card', () => {
+    const chips = dedupeTodayYearChips([
+      { year: 2025, game: 'D2' as const },
+      { year: 2018, game: 'D2' as const },
+      { year: 2018, game: 'D1' as const },
+      { year: 2015, game: 'D1' as const },
+    ]);
+    expect(chips.map((c) => `${c.game}-${c.year}`)).toEqual(['D2-2025', 'D2-2018', 'D1-2015']);
   });
 
   it('mobileAccountChipTrackKey prefers accountKey and falls back to index', () => {

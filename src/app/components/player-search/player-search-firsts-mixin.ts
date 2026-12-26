@@ -386,7 +386,9 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
           clears.map(c => c.baseName)
         );
       } else {
-        console.warn('[Firsts] No flawless raid families found for', accountKey);
+        // Empty is a normal scan result, not a load failure. Stats refresh can
+        // re-run this scan for the same account while Firsts side work settles.
+        console.debug('[Firsts] No flawless raid families found for', accountKey);
       }
       this.cdr.markForCheck();
       this.cdr.detectChanges();
