@@ -242,8 +242,20 @@ export abstract class PlayerSearchState {
   /**
    * When profiles are loaded, the search card collapses to a compact chip strip.
    * Tap "Edit search" to expand again.
+   * Closing the panel also dismisses an in-place Decrypt another field.
    */
-  searchPanelExpanded = false;
+  private _searchPanelExpanded = false;
+  get searchPanelExpanded(): boolean {
+    return this._searchPanelExpanded;
+  }
+  set searchPanelExpanded(expanded: boolean) {
+    this._searchPanelExpanded = expanded;
+    if (!expanded) {
+      this.inlineDecryptSearchOpen = null;
+    }
+  }
+  /** Which Decrypt another control has been replaced by the shared search field. */
+  inlineDecryptSearchOpen: 'desktop' | 'mobile' | null = null;
   /** Bumps when header account cards change so Accomplishments can refresh. */
   accountFilterEpoch = 0;
   /** On This Day panel open/closed (session). Default collapsed per MOBILE_SPEC. */

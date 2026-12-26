@@ -1103,6 +1103,12 @@ img[src*="class-"] {
   &:hover { background: rgba(201, 138, 75, 0.1); }
 }
 
+.dc-decrypt-another-inline {
+  flex: 1 1 18rem;
+  min-width: min(100%, 18rem);
+  max-width: 40rem;
+}
+
 .dc-dossier-hdr__status {
   font-size: 0.75rem;
   color: var(--dc-hdr-mut);
