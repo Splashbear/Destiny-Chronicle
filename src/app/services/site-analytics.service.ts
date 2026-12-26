@@ -29,7 +29,7 @@ export type AccountLookupParams = {
   platform: string;
   account_count: number;
   source: AnalyticsSource;
-  load_ms_bucket: string;
+  load_ms_bucket: string | number;
 };
 
 /** Params that may never be sent to GA (exact key match, case-insensitive). */

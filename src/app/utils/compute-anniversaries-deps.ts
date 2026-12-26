@@ -21,8 +21,8 @@ export function buildComputeAnniversariesDeps(host: {
   getFirstCompletionImage(first: ActivityFirstCompletion): string | unknown;
   getFirstClearFireteam(first: ActivityFirstCompletion): string | null;
   manifest: {
-    getActivityIcon(referenceId: string | number, isD1: boolean): string | null;
-    getActivityPgcrImage(referenceId: string | number, isD1: boolean): string | null;
+    getActivityIcon(referenceId: string | number, isD1: boolean): string | null | undefined;
+    getActivityPgcrImage(referenceId: string | number, isD1: boolean): string | null | undefined;
   };
   assetUrl: { resolve(path: string): string };
 }): ComputeAnniversariesDeps {

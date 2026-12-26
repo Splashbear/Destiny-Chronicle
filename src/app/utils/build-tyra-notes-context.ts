@@ -33,7 +33,7 @@ export interface TyraNotesContextHost {
     yearCount?: number;
     durationLabel?: string;
   };
-  todayFeaturedMoment?: { name?: string; kind?: string; year?: number } | null;
+  todayFeaturedMoment?: { name?: string; kind?: string; year?: number | string } | null;
   groupedActivitiesByAccount?: any[];
   getAggregateFirstEver?: (game: 'D1' | 'D2') => any;
   getActivityName?: (row: any, isD1: boolean) => string;

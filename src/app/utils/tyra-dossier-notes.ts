@@ -58,7 +58,7 @@ export interface TyraDossierNotesContext {
     featured: string | null;
     emptyDay: boolean;
     firstActivity: string | null;
-    firstYear: number | null;
+    firstYear: number | string | null;
     raidName: string | null;
     raidYear: number | null;
     /** Per-year slices for this-date insights (idea 3). */
