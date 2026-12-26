@@ -222,17 +222,24 @@ const PERIOD_LEGACY = `strftime(CAST(replace(replace(CAST(period AS VARCHAR), 'T
 const PERIOD_COMPACT = `strftime(CAST(period AS TIMESTAMP), '%Y-%m-%dT%H:%M:%SZ')`;
 
 /**
- * Social hubs (Tower, Farm, Tharsis Outpost, ...) are excluded from Played With, same rule as
- * the activity list and the site after PR #220: mode 40, D1 social hash, or a D2 social-definition
- * hash whatever the stored mode. Never mode 0 alone. Both band formats carry mode + activity_hash
- * per row, so this also covers accounts found only in 10-16B (no mode in their activity list) —
- * those bands are still read, the hub rows are dropped in the scan.
+ * Social hubs are excluded from Played With with the same lists activity counts use.
+ * D2: D2_SOCIAL_ACTIVITY_HASHES in any stored mode, or mode 40.
+ * D1: D1_SOCIAL_ACTIVITY_HASHES in any stored mode, or mode 40.
+ * Never mode 0 alone. D1 band reads use only the D1 list; D2 band reads use only the D2 list.
+ * Both band formats carry mode + activity_hash per row, so this also covers accounts found
+ * only in 10-16B (no mode in their activity list) — those bands are still read, the hub rows
+ * are dropped in the scan.
  */
-export const HUB_CLAUSE = ` AND NOT (
+export function hubClauseFor(game: 'D1' | 'D2'): string {
+  const hashes = game === 'D1' ? D1_SOCIAL_ACTIVITY_HASHES : D2_SOCIAL_ACTIVITY_HASHES;
+  return ` AND NOT (
   COALESCE(mode, -1) = 40
-  OR activity_hash IN (${[...D1_SOCIAL_ACTIVITY_HASHES].join(',')})
-  OR activity_hash IN (${[...D2_SOCIAL_ACTIVITY_HASHES].join(',')})
+  OR activity_hash IN (${[...hashes].join(',')})
 )`;
+}
+
+/** D2 Played With scan. D1 scans use hubClauseFor('D1'). */
+export const HUB_CLAUSE = hubClauseFor('D2');
 
 /**
  * Oversized games (checkpoint-bot lobbies, Bungie mega-PGCRs) are dropped from Played With only.
@@ -478,7 +485,7 @@ export class PlayedWithService {
           SELECT CAST(instance_id AS BIGINT) AS iid, CAST(membership_id AS VARCHAR) AS mid, ${name} AS nm, ${per} AS per,
                  mode AS md, count(*) OVER (PARTITION BY instance_id) AS nrows,
                  bool_or(CAST(membership_id AS VARCHAR) IN (${bots})) OVER (PARTITION BY instance_id) AS hasbot
-          FROM ${src} WHERE instance_id IN (${inList})${HUB_CLAUSE}
+          FROM ${src} WHERE instance_id IN (${inList})${r.kind === 'd1' ? hubClauseFor('D1') : HUB_CLAUSE}
         ) WHERE mid NOT IN (${self}) AND mid <> '0' AND mid <> '' AND NOT hasbot AND ${ROSTER_OK}`;
     };
     // Small batches on parallel connections: one big UNION ALL plans every read_parquet serially.
