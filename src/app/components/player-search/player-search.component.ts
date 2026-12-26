@@ -174,7 +174,7 @@ export class PlayerSearchComponent extends PlayerSearchUiMixin implements OnInit
   constructor(
     private bungieService: BungieApiService,
     public manifest: DestinyManifestService,
-    protected cdr: ChangeDetectorRef,
+    public cdr: ChangeDetectorRef,
     private activityStore: ActivityStore,
     private profileStore: ProfileStore,
     protected activityPgcrBatch: ActivityPgcrBatchService,
@@ -208,7 +208,7 @@ export class PlayerSearchComponent extends PlayerSearchUiMixin implements OnInit
     private statsService: StatsService,
     private titleService: TitleService,
     protected selectedAccounts: SelectedAccountsService,
-    private firstActivityService: FirstActivityService,
+    public firstActivityService: FirstActivityService,
     protected activityBreakdownService: ActivityBreakdownService,
     private timeStoryService: TimeStoryService,
     protected seasonService: SeasonService,
@@ -220,7 +220,7 @@ export class PlayerSearchComponent extends PlayerSearchUiMixin implements OnInit
     private location: Location,
     private archiveService: ArchiveService,
     public archiveRuntime: ArchiveRuntimeService,
-    protected assetUrl: AssetUrlService,
+    public assetUrl: AssetUrlService,
     private pgcrApiService: PgcrApiService,
     private siteAnalytics: SiteAnalyticsService,
     /** Phase 7 — public so ui-mixin / regression probe can arm on dossier ready. */

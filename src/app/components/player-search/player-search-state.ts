@@ -1,8 +1,12 @@
 /** Field state for PlayerSearchComponent (CODE_CLEANUP_SPEC). */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import { inject, TrackByFunction } from '@angular/core';
+import { ChangeDetectorRef, inject, TrackByFunction } from '@angular/core';
 import { SafeHtml } from '@angular/platform-browser';
+import { PlayerSearchResult } from '../../core/data/bungie-api.service';
+import { DestinyManifestService } from '../../core/data/manifest.service';
+import { AssetUrlService } from '../../services/asset-url.service';
+import { FirstActivityService } from '../../services/first-activity.service';
 import { BehaviorSubject, Subject } from 'rxjs';
 import { type ChartConfiguration, type ChartData, type ChartType } from 'chart.js';
 import { TextViewService } from '../../services/text-view.service';
@@ -404,7 +408,7 @@ export abstract class PlayerSearchState {
   /** Pending player data from URL parameters to load after favorites */
   protected pendingPlayerData: any[] | null = null;
   /** First-ever activity cache keyed by playerKey so D1 and D2 don't collide. */
-  protected firstEverActivities: { [playerKey: string]: ActivityHistory | undefined } = {};
+  firstEverActivities: { [playerKey: string]: ActivityHistory | undefined } = {};
   /** Running count of how many activities have been processed in the current load session */
   protected overallActivitiesProcessed: number = 0;
   /** Indicates whether the UI has already rendered at least one slice of activities for the selected date. */
@@ -495,7 +499,7 @@ export abstract class PlayerSearchState {
   protected lookupAnalyticsSent = false;
   protected chronoRowsCache = new WeakMap<object, { sort: string; rows: any[] }>();
   protected versionGroupsCache = new WeakMap<object, Array<{ version: string; activities: any[] }>>();
-  protected perCharacterExpanded: { [key: string]: boolean } = {};
+  perCharacterExpanded: { [key: string]: boolean } = {};
 
   /** Unique key for a player independent of case. */
   getPlayerKey(p: { membershipId: string; membershipType: number; game?: 'D1' | 'D2' }): string {
@@ -509,4 +513,22 @@ export abstract class PlayerSearchState {
   }): string {
     return getFavoriteKeyUtil(account);
   }
+
+  /** Provided by the component constructor; firsts helpers read these through the host. */
+  abstract readonly cdr: ChangeDetectorRef;
+  abstract readonly manifest: DestinyManifestService;
+  abstract readonly assetUrl: AssetUrlService;
+  abstract readonly firstActivityService: FirstActivityService;
+  /** Implemented by later mixins. Firsts helpers call these on the host. */
+  abstract getActivityName(activity: ActivityHistory, isD1: boolean): string;
+  abstract isD1Player(player: PlayerSearchResult | PlayerSearchDisplay | undefined): boolean;
+  abstract getPlatformName(membershipType: number | undefined): string;
+  abstract updatePlatformTabs(): void;
+  abstract openExternalPGCR(activity: ActivityHistory, isD1: boolean, event?: MouseEvent): void;
+  abstract getAccountKeyForPlayer(player: {
+    game?: string;
+    membershipId?: string;
+    membershipType?: number;
+  }): string;
+  abstract onSiteAccountCardToggle(accountKey: string): void;
 }

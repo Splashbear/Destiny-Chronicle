@@ -35,20 +35,20 @@ import { PlayerSearchFirstsMixin } from './player-search-firsts-mixin';
 
 export abstract class PlayerSearchBreakdownMixin extends PlayerSearchFirstsMixin {
   /** Provided by the component constructor. */
-  protected abstract readonly cdr: ChangeDetectorRef;
+  abstract override readonly cdr: ChangeDetectorRef;
   protected abstract readonly activityBreakdownService: ActivityBreakdownService;
   protected abstract readonly pgcrModalService: PGCRModalService;
   protected abstract readonly locale: LocaleService;
   /** Implemented by later mixins. */
   protected abstract publishTyraNotesContext(): void;
   protected abstract formatDateTime(dateString: string): string;
-  protected abstract getPlatformName(membershipType: number | undefined): string;
-  protected abstract getAccountKeyForPlayer(pl: {
+  abstract override getPlatformName(membershipType: number | undefined): string;
+  abstract override getAccountKeyForPlayer(pl: {
     game?: string;
     membershipId?: string;
     membershipType?: number;
   }): string;
-  protected abstract onSiteAccountCardToggle(accountKey: string): void;
+  abstract override onSiteAccountCardToggle(accountKey: string): void;
   protected abstract loadActivityBreakdown(options?: { preserveView?: boolean }): Promise<void>;
 
 
