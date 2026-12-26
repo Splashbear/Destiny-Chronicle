@@ -345,6 +345,48 @@ describe('AccountStatsCalculatorService', () => {
     expect(platforms[0]?.timeInActivitiesLoaded).toBe(false);
   });
 
+  it('does not warn that activity time is 0s while the IndexedDB sum is still unloaded', async () => {
+    const warnSpy = spyOn(console, 'warn');
+    const activityDb = {
+      hasActivityWritesInFlight: () => false,
+      countActivitiesForMembershipAndGame: async () => 12,
+      getActivitiesForMembershipAndGame: async () => [
+        act({ instanceId: 'a', characterId: 'char-a', seconds: 40 }),
+      ],
+      getFirstCompletions: async () => ({ firstCompletions: [] }),
+      getStoryMilestoneFirstCompletionsForMembership: async () => [],
+    } as any;
+    const svc = new AccountStatsCalculatorService(activityDb);
+    await svc.publishAccountStats(
+      makeHost({
+        isAccountActivitySyncComplete: () => false,
+      })
+    );
+    const zeroTimeWarns = warnSpy.calls.allArgs().filter((args) =>
+      args.some((arg) => String(arg).includes('Time in activities is 0s'))
+    );
+    expect(zeroTimeWarns.length).toBe(0);
+  });
+
+  it('warns when loaded IndexedDB time is still 0s but the activity count is positive', async () => {
+    const warnSpy = spyOn(console, 'warn');
+    const activityDb = {
+      hasActivityWritesInFlight: () => false,
+      countActivitiesForMembershipAndGame: async () => 3,
+      getActivitiesForMembershipAndGame: async () => [
+        act({ instanceId: 'a', characterId: 'char-a', seconds: 0 }),
+      ],
+      getFirstCompletions: async () => ({ firstCompletions: [] }),
+      getStoryMilestoneFirstCompletionsForMembership: async () => [],
+    } as any;
+    const svc = new AccountStatsCalculatorService(activityDb);
+    await svc.publishAccountStats(makeHost());
+    const zeroTimeWarns = warnSpy.calls.allArgs().filter((args) =>
+      args.some((arg) => String(arg).includes('Time in activities is 0s'))
+    );
+    expect(zeroTimeWarns.length).toBeGreaterThan(0);
+  });
+
   it('error status → timeInActivitiesLoaded false and incomplete shown', async () => {
     const written: any[] = [];
     const platforms: any[] = [];

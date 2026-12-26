@@ -217,11 +217,15 @@ export class AccountStatsCalculatorService {
 
       const displayActivityTime = allActivityTimeLoaded ? totalActivityTime : 0;
 
-      const issue = accountSummaryTimeIssue({
-        activityCount: totalActivities,
-        timeInActivitiesSeconds: displayActivityTime,
-        timeInGameSeconds: bungieTotalTime,
-      });
+      // Count can already be non-zero while seconds stay 0 until every account's
+      // IndexedDB sum is loaded. That mid-load gap is not a time regression.
+      const issue = allActivityTimeLoaded
+        ? accountSummaryTimeIssue({
+            activityCount: totalActivities,
+            timeInActivitiesSeconds: displayActivityTime,
+            timeInGameSeconds: bungieTotalTime,
+          })
+        : null;
       if (issue) {
         console.warn('[AccountSummary]', issue);
       }
@@ -249,7 +253,8 @@ export class AccountStatsCalculatorService {
           timeInActivitiesSeconds: actSecs,
           timeInGameSeconds: bungieSecs,
         });
-        if (platIssue) {
+        // Per-account time is published as 0 until timeInActivitiesLoaded.
+        if (plat.timeInActivitiesLoaded === true && platIssue) {
           console.warn('[AccountSummary]', plat.accountKey, platIssue);
         }
         // Soft check only — hard gate lives in accuracy e2e / unit tests.
