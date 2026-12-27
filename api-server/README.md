@@ -353,6 +353,17 @@ interface LeanActivity {
 | `BUNGIE_API_ROOT` | No | `https://www.bungie.net/Platform` | Bungie API root URL |
 | `PGCR_ENABLE_CORS` | No | `false` | Enable CORS headers |
 | `PGCR_LOG_LEVEL` | No | `info` | Logging level: `debug`, `info`, `warn`, `error` |
+| `PGCR_INSTANCE_LOOKUP_TIMEOUT_MS` | No | `1800` | Single-game archive lookup deadline in milliseconds. Minimum 500. A timeout is a miss for that request and is not cached. |
+
+## Instance lookup diagnosis
+
+After `npm run build`, with the API environment loaded:
+
+```
+npm run diag:instance-lookup -- <instanceId> D2
+```
+
+The command runs one archive lookup with no request timeout and prints the step breakdown. `rows` is the number of rows returned by that step. Set `PGCR_LOG_LEVEL=debug` on the API to write the same breakdown to the log. A timed-out lookup includes the step that was still running, with the milliseconds elapsed so far. The debug line includes the instance id and no membership ids.
 
 ## Troubleshooting
 
