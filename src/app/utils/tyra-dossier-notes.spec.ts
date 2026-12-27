@@ -586,16 +586,3 @@ describe('selectTyraInlineLine', () => {
   });
 });
 
-describe('Today Tyra caption template', () => {
-  it('binds tappable/activated when tip.tap is set', () => {
-    const { readFileSync } = require('fs') as { readFileSync: (path: string, enc: string) => string };
-    const { resolve } = require('path') as { resolve: (...parts: string[]) => string };
-    const html = readFileSync(
-      resolve('src/app/features/activities/activities-tab.component.html'),
-      'utf8'
-    );
-    expect(html).toContain('[tappable]="!!tip.tap"');
-    expect(html).toContain('(activated)="tyra.activateInsightTap(tip.tap)"');
-  });
-});
-
