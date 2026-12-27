@@ -11,7 +11,6 @@
 
 These failed on the first full Karma run after the missing testing package was restored. They are recorded here and are not fixed in that restore.
 
-- Accuracy priority: `src/app/components/player-search/breakdown-late-rows.spec.ts` — after the tab opens, the late-row total stays 0 instead of 3600, and the summary card label is missing.
 - `src/app/services/bungie-api-player-records.spec.ts` — concurrent `getPlayerRecords` callers issued two records requests, and the session cache did not reuse the flushed body.
 - `src/app/services/tyra-narrator-panel.spec.ts` — reopening a finished panel build leaves `storiesBuilding` true.
 - `src/app/app.component.spec.ts` — should create the app fails because TestBed has no `HttpClient` provider.
