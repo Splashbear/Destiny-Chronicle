@@ -4,6 +4,7 @@
   "source": "local-prod-archive",
   "baseUrl": "http://localhost:4200",
   "capturedAt": "2026-12-23T22:28:07.839Z",
+  "activityCutoffUtc": "2026-12-27T03:23:02.000Z",
   "timezoneId": "America/New_York",
   "loadTimeMs": 502509,
   "loadTimeInformational": true,
@@ -652,7 +653,7 @@
         },
         {
           "displayName": "TheYevinn",
-          "activitiesTogether": 1668
+          "activitiesTogether": 1666
         },
         {
           "displayName": "KaiserHughes",
@@ -668,11 +669,11 @@
         },
         {
           "displayName": "hollz333",
-          "activitiesTogether": 745
+          "activitiesTogether": 744
         },
         {
           "displayName": "prancngsissy_",
-          "activitiesTogether": 617
+          "activitiesTogether": 616
         },
         {
           "displayName": "Rocaveda",
@@ -680,7 +681,7 @@
         },
         {
           "displayName": "hugie18",
-          "activitiesTogether": 581
+          "activitiesTogether": 578
         },
         {
           "displayName": "Lunaef8752",
@@ -776,7 +777,7 @@
       "playedWithTop10": [
         {
           "displayName": "Spidey",
-          "activitiesTogether": 48
+          "activitiesTogether": 47
         },
         {
           "displayName": "Storminwerfer",
@@ -905,7 +906,7 @@
       "playedWithTop10": [
         {
           "displayName": "Physco Squire",
-          "activitiesTogether": 175
+          "activitiesTogether": 171
         },
         {
           "displayName": "Do Work Son 3",

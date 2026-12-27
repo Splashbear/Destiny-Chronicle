@@ -241,6 +241,18 @@ describe('accuracy-snapshot', () => {
     expect(diffAccuracySnapshots(a, b).map((d) => d.path)).toContain('accounts[0].instanceIdHash');
   });
 
+  it('ignores Bungie profile minutes once both snapshots share an activity cutoff', () => {
+    const a = sample({ activityCutoffUtc: '2026-12-27T03:23:02.000Z' });
+    const b = sample({
+      activityCutoffUtc: '2026-12-27T03:23:02.000Z',
+      accounts: [{ ...a.accounts[0], cardTotalTimeSeconds: 9999 }],
+      aggregate: { ...a.aggregate, bungiePlayedSeconds: 9999 },
+    });
+    expect(diffAccuracySnapshots(a, b)).toEqual([]);
+    const moved = sample({ activityCutoffUtc: '2026-12-28T00:00:00.000Z' });
+    expect(diffAccuracySnapshots(a, moved).map((d) => d.path)).toContain('activityCutoffUtc');
+  });
+
   it('diffs snapshots with and without browseReadyMs/timings identically', () => {
     const legacy = sample();
     const withTimings = sample({

@@ -30,3 +30,5 @@ npm run accuracy:diff -- e2e/baselines/accuracy-splashbear-6.json path/to/other.
 ```
 
 Accounts are keyed by `game` + `membershipId` (+ `membershipType`), never by display name.
+
+`activityCutoffUtc` in `accuracy-splashbear-6.json` is the UTC instant before which activities, activity time, and Played With are counted; move that timestamp forward on purpose, then recapture with `npm run e2e:accuracy:update`.

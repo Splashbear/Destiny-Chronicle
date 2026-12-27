@@ -18,6 +18,14 @@ import {
 } from '../../utils/accuracy-snapshot';
 import { canonicalAccountKey } from '../../utils/account-key';
 import { countedActivityRows } from '../../utils/counted-activity-rows';
+import {
+  filterActivitiesStartedBefore,
+  partnersBeforeCutoff,
+} from '../../utils/accuracy-activity-cutoff';
+import {
+  filterStoredActivitiesByCharacterIds,
+  sumStoredActivityTime,
+} from '../../utils/sum-stored-activity-time';
 import { awaitLoadedCharacterLists } from '../../utils/loaded-character-ids';
 import { regressionDateOnly } from '../../utils/regression-baseline';
 import { AccomplishmentsD1Service } from '../../services/accomplishments-d1.service';
@@ -33,7 +41,8 @@ export function installRegressionProbe(c: any): void {
     awaitTitles: () => c.ensureTitlesForRegression(),
     getAccuracySnapshot: (meta?: Parameters<typeof getAccuracySnapshot>[1]) =>
       c.getAccuracySnapshot(meta),
-    prepareAccuracySnapshot: () => c.prepareAccuracySnapshot(),
+    prepareAccuracySnapshot: (opts?: { activityCutoffUtc?: string }) =>
+      c.prepareAccuracySnapshot(opts),
     /** True when every selected fixture account has IDB time-in-activities loaded. */
     timeInActivitiesAllLoaded: () => timeInActivitiesAllLoaded(c),
     awaitTimeInActivitiesLoaded: (timeoutMs?: number) =>
@@ -307,7 +316,10 @@ function countJournalForAccount(list: any[], acct: (typeof ACCURACY_FIXTURE_ACCO
  * Warm tabs, per-account breakdown, journal dates, IDB type counts, and D1 medals.
  * No product behavior change — read/navigate only.
  */
-export async function prepareAccuracySnapshot(c: any): Promise<{
+export async function prepareAccuracySnapshot(
+  c: any,
+  opts?: { activityCutoffUtc?: string }
+): Promise<{
   journalByAccount: Record<string, Record<string, number>>;
   tabsNonEmpty: Record<AccuracyTabKey, boolean>;
   d1MedalByAccount: Record<string, number>;
@@ -319,6 +331,11 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
     { partnerCount: number; top10: Array<{ displayName: string; activitiesTogether: number }> }
   >;
   playedWithProbe: AccuracyPlayedWithProbe;
+  accountTotalsByAccount?: Record<
+    string,
+    { totalActivities: number; timeInActivitiesSeconds: number; timeInActivitiesAtLeast: boolean }
+  >;
+  activityCutoffUtc?: string;
   /** Passive phase timings with startMs/endMs relative to prepareAccuracySnapshot entry. */
   phaseTimings: {
     tabs: AccuracyPhaseTiming;
@@ -333,6 +350,7 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
 }> {
   const prepT0 = Date.now();
   const rel = () => Date.now() - prepT0;
+  const activityCutoffUtc = String(opts?.activityCutoffUtc || '').trim() || undefined;
   // Characters must be loaded before any counted total. A timeout names the account.
   const loadedIds = await awaitLoadedCharacterLists(
     () =>
@@ -485,7 +503,7 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
     let anyPartners = 0;
     const fetchStats = async (
       membershipId: string
-    ): Promise<Array<{ displayName?: string; activitiesTogether?: number }>> => {
+    ): Promise<Array<{ membershipId?: string; displayName?: string; activitiesTogether?: number; lastPlayedTogether?: string }>> => {
       const start = Date.now();
       while (Date.now() - start < 180_000) {
         try {
@@ -502,9 +520,44 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
       }
       return [];
     };
+    const postCutoffIdsByAccount: Record<string, string[]> = {};
+    if (activityCutoffUtc) {
+      for (const acct of d2Accounts) {
+        const charIds = loadedIds[acct.key];
+        const rows = countedActivityRows(
+          (await c.activityDb?.getActivitiesForMembershipAndGame?.(acct.membershipId, acct.game)) || [],
+          charIds
+        );
+        postCutoffIdsByAccount[acct.key] = [
+          ...new Set(
+            rows
+              .filter((row: any) => !filterActivitiesStartedBefore([row], activityCutoffUtc).length)
+              .map((row: any) => String(row?.activityDetails?.instanceId || row?.instanceId || ''))
+              .filter((id: string) => id && id !== '0')
+          ),
+        ];
+      }
+    }
     for (const acct of d2Accounts) {
       const acctStart = rel();
-      const partners = await fetchStats(acct.membershipId);
+      let partners = await fetchStats(acct.membershipId);
+      if (activityCutoffUtc) {
+        const rosters: Array<{ period: string; membershipIds: string[] }> = [];
+        for (const instanceId of postCutoffIdsByAccount[acct.key] || []) {
+          const pgcr: any = await c.pgcrApiService?.fetchPgcr?.(instanceId, 'D2');
+          const entries = Array.isArray(pgcr?.entries) ? pgcr.entries : [];
+          if (!entries.length) {
+            throw new Error(`[accuracy] Played With cutoff missing PGCR ${instanceId}`);
+          }
+          rosters.push({
+            period: String(pgcr?.activityDetails?.period || pgcr?.period || ''),
+            membershipIds: entries
+              .map((entry: any) => String(entry?.player?.destinyUserInfo?.membershipId || ''))
+              .filter((id: string) => id && id !== acct.membershipId),
+          });
+        }
+        partners = partnersBeforeCutoff(partners, rosters);
+      }
       const top10 = [...partners]
         .map((p: any) => ({
           displayName: String(p.displayName || p.name || ''),
@@ -599,9 +652,11 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
     if (svc?.getActivityCountsForScopes) {
       for (const acct of ACCURACY_FIXTURE_ACCOUNTS) {
         const acctStart = rel();
-        const rows = await svc.getActivityCountsForScopes([
-          { membershipId: acct.membershipId, game: acct.game },
-        ]);
+        const rows = await svc.getActivityCountsForScopes(
+          [{ membershipId: acct.membershipId, game: acct.game }],
+          undefined,
+          activityCutoffUtc
+        );
         const list = Array.isArray(rows) ? rows : [];
         breakdownByAccount[acct.key] = {
           rowCount: list.length,
@@ -620,6 +675,10 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
   const typeCountsPerAccount: Record<string, AccuracyPhaseTiming> = {};
   const typeCountsByAccount: Record<string, Record<string, number>> = {};
   const instanceIdsByAccount: Record<string, string[]> = {};
+  const accountTotalsByAccount: Record<
+    string,
+    { totalActivities: number; timeInActivitiesSeconds: number; timeInActivitiesAtLeast: boolean }
+  > = {};
   for (const acct of ACCURACY_FIXTURE_ACCOUNTS) {
     const acctStart = rel();
     typeCountsByAccount[acct.key] = {};
@@ -629,10 +688,21 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
         (p: any) => canonicalAccountKey(p) === canonicalAccountKey(acct)
       );
       const charIds = loadedIds[acct.key];
-      const acts = countedActivityRows(
-        (await c.activityDb?.getActivitiesForMembershipAndGame?.(acct.membershipId, acct.game)) || [],
-        charIds
-      );
+      const stored =
+        (await c.activityDb?.getActivitiesForMembershipAndGame?.(acct.membershipId, acct.game)) || [];
+      const acts = filterActivitiesStartedBefore(countedActivityRows(stored, charIds), activityCutoffUtc);
+      if (activityCutoffUtc) {
+        // Same stored durations as Account Summary time-in-activities, current characters only.
+        const forChars = charIds
+          ? filterStoredActivitiesByCharacterIds(stored, charIds)
+          : [];
+        const sum = sumStoredActivityTime(filterActivitiesStartedBefore(forChars, activityCutoffUtc));
+        accountTotalsByAccount[acct.key] = {
+          totalActivities: acts.length,
+          timeInActivitiesSeconds: sum.seconds,
+          timeInActivitiesAtLeast: sum.atLeast,
+        };
+      }
       // Same counted set as the account card: social and hollow D1 archive stubs excluded, current characters only, deduped by instanceId.
       instanceIdsByAccount[acct.key] = sortAccuracyInstanceIds(
         acts.map((act: any) => {
@@ -708,6 +778,7 @@ export async function prepareAccuracySnapshot(c: any): Promise<{
     breakdownByAccount,
     playedWithByAccount,
     playedWithProbe,
+    ...(activityCutoffUtc ? { accountTotalsByAccount, activityCutoffUtc } : {}),
     phaseTimings: {
       tabs,
       breakdownTabLoad,
@@ -744,6 +815,11 @@ export function getAccuracySnapshot(
       { partnerCount: number; top10: Array<{ displayName: string; activitiesTogether: number }> }
     >;
     playedWithProbe?: AccuracyPlayedWithProbe;
+    accountTotalsByAccount?: Record<
+      string,
+      { totalActivities: number; timeInActivitiesSeconds: number; timeInActivitiesAtLeast: boolean }
+    >;
+    activityCutoffUtc?: string;
   } = {}
 ): AccuracySnapshot {
   const platByKey = new Map<string, any>();
@@ -769,16 +845,21 @@ export function getAccuracySnapshot(
     }
     const bd = meta.breakdownByAccount?.[key] || { rowCount: 0, totalCount: 0 };
     const pw = meta.playedWithByAccount?.[key] || { partnerCount: 0, top10: [] };
+    const cutoffTotals = meta.accountTotalsByAccount?.[key];
 
     accounts.push({
       key,
       game: player.game === 'D1' ? 'D1' : 'D2',
       membershipId: String(player.membershipId),
       membershipType: Number(player.membershipType) || 0,
-      totalActivities: Number(plat?.totalActivities) || 0,
+      totalActivities: cutoffTotals ? cutoffTotals.totalActivities : Number(plat?.totalActivities) || 0,
       cardTotalTimeSeconds: Math.round(Number(plat?.totalTime) || 0),
-      timeInActivitiesSeconds: Math.round(Number(plat?.timeInActivitiesSeconds) || 0),
-      timeInActivitiesAtLeast: !!plat?.timeInActivitiesAtLeast,
+      timeInActivitiesSeconds: cutoffTotals
+        ? cutoffTotals.timeInActivitiesSeconds
+        : Math.round(Number(plat?.timeInActivitiesSeconds) || 0),
+      timeInActivitiesAtLeast: cutoffTotals
+        ? cutoffTotals.timeInActivitiesAtLeast
+        : !!plat?.timeInActivitiesAtLeast,
       timeInActivitiesLoaded: plat?.timeInActivitiesLoaded === true,
       totalSeals: Number(plat?.totalSeals) || 0,
       activityTypeCounts: { ...(meta.typeCountsByAccount?.[key] || {}) },
@@ -866,6 +947,7 @@ export function getAccuracySnapshot(
     baseUrl: meta.baseUrl || '',
     capturedAt: new Date().toISOString(),
     timezoneId: String(meta.timezoneId || '') || ACCURACY_TIMEZONE_ID,
+    ...(meta.activityCutoffUtc ? { activityCutoffUtc: String(meta.activityCutoffUtc) } : {}),
     loadTimeMs: Math.round(Number(meta.loadTimeMs) || 0),
     loadTimeInformational: meta.loadTimeInformational !== false,
     ...(meta.browseReadyMs != null ? { browseReadyMs: Math.round(Number(meta.browseReadyMs) || 0) } : {}),
@@ -875,11 +957,15 @@ export function getAccuracySnapshot(
     playedWithProbe,
     accounts: accounts.sort((a, b) => a.key.localeCompare(b.key)),
     aggregate: {
-      totalActivities: Number(c.accountStats?.totalActivityCount) || 0,
-      timeInActivitiesSeconds: Math.round(
-        Number(c.accountStats?.totalActivityTime) || 0
-      ),
-      timeInActivitiesAtLeast: !!c.accountStats?.totalActivityTimeAtLeast,
+      totalActivities: meta.accountTotalsByAccount
+        ? accounts.reduce((sum, a) => sum + (Number(a.totalActivities) || 0), 0)
+        : Number(c.accountStats?.totalActivityCount) || 0,
+      timeInActivitiesSeconds: meta.accountTotalsByAccount
+        ? accounts.reduce((sum, a) => sum + (Number(a.timeInActivitiesSeconds) || 0), 0)
+        : Math.round(Number(c.accountStats?.totalActivityTime) || 0),
+      timeInActivitiesAtLeast: meta.accountTotalsByAccount
+        ? accounts.some((a) => a.timeInActivitiesAtLeast)
+        : !!c.accountStats?.totalActivityTimeAtLeast,
       bungiePlayedSeconds: Math.round(
         Number(c.accountStats?.bungieTotalTime) || 0
       ),

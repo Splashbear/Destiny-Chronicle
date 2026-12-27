@@ -9,6 +9,8 @@
  * Compare against committed baseline:
  *   npm run e2e:accuracy
  *
+ * Move activityCutoffUtc forward on purpose, then recapture with npm run e2e:accuracy:update.
+ *
  * Diff two JSON files:
  *   npm run accuracy:diff -- e2e/baselines/accuracy-splashbear-6.json path/to/other.json
  */
@@ -93,7 +95,7 @@ function shareUrl(): string {
 
 type DcProbe = {
   ready: () => boolean;
-  prepareAccuracySnapshot: () => Promise<{
+  prepareAccuracySnapshot: (opts?: { activityCutoffUtc?: string }) => Promise<{
     journalByAccount: Record<string, Record<string, number>>;
     tabsNonEmpty: AccuracySnapshot['tabsNonEmpty'];
     d1MedalByAccount: Record<string, number>;
@@ -105,6 +107,11 @@ type DcProbe = {
       { partnerCount: number; top10: Array<{ displayName: string; activitiesTogether: number }> }
     >;
     playedWithProbe: AccuracySnapshot['playedWithProbe'];
+    accountTotalsByAccount?: Record<
+      string,
+      { totalActivities: number; timeInActivitiesSeconds: number; timeInActivitiesAtLeast: boolean }
+    >;
+    activityCutoffUtc?: string;
     phaseTimings?: {
       tabs: AccuracyPhaseTiming;
       breakdownTabLoad: AccuracyPhaseTiming;
@@ -176,11 +183,18 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
     });
     const tTitlesEnd = Date.now();
 
+    const baselineForCutoff = fs.existsSync(BASELINE_PATH)
+      ? (JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8')) as AccuracySnapshot)
+      : null;
+    const activityCutoffUtc = String(
+      process.env['ACCURACY_ACTIVITY_CUTOFF'] || baselineForCutoff?.activityCutoffUtc || ''
+    ).trim();
+
     const tPrepStart = Date.now();
-    const prepared = await page.evaluate(async () => {
+    const prepared = await page.evaluate(async (cutoff) => {
       const w = window as unknown as { __dcRegression?: DcProbe };
-      return w.__dcRegression!.prepareAccuracySnapshot();
-    });
+      return w.__dcRegression!.prepareAccuracySnapshot(cutoff ? { activityCutoffUtc: cutoff } : undefined);
+    }, activityCutoffUtc);
     const tPrepEnd = Date.now();
     const prepOffset = tPrepStart - t0;
 
@@ -281,6 +295,8 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
           breakdownByAccount: prepared.breakdownByAccount,
           playedWithByAccount: prepared.playedWithByAccount,
           playedWithProbe: prepared.playedWithProbe,
+          accountTotalsByAccount: prepared.accountTotalsByAccount,
+          activityCutoffUtc: prepared.activityCutoffUtc || activityCutoffUtc || undefined,
         },
       }
     );
@@ -423,7 +439,7 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
       console.error('[accuracy] diffs:\n' + diffs.map((d) => `  ${d.path}: ${JSON.stringify(d.expected)} → ${JSON.stringify(d.actual)}`).join('\n'));
     }
     printInstanceIdDiffs(expected.accounts, snap.accounts, instanceIdsByAccount);
-    const careerSeconds = await page.evaluate(async (targetSeconds: number) => {
+    const careerSeconds = await page.evaluate(async (targetSeconds: number | null) => {
       const w = window as unknown as {
         __dcRegression?: DcProbe & {
           host?: () => { onTabChange?: (tab: string) => Promise<void> | void };
@@ -491,7 +507,7 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
         if (defaultYear) tab?.resetYearFilter?.();
         breakdown = read('.time-story__total[data-career-active-seconds]');
         if (
-          breakdown === targetSeconds &&
+          (targetSeconds == null ? breakdown != null && breakdown > 0 : breakdown === targetSeconds) &&
           defaultYear &&
           defaultYear.yearFilter !== 'all' &&
           defaultYear.headlineSeconds === defaultYear.yearSeconds &&
@@ -504,11 +520,11 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
       let anniversary: number | null = null;
       while (Date.now() < anniversaryDeadline) {
         anniversary = read('app-guardian-anniversary-card [data-career-active-seconds]');
-        if (anniversary === targetSeconds) break;
+        if (targetSeconds == null ? anniversary != null && anniversary > 0 : anniversary === targetSeconds) break;
         await new Promise((r) => setTimeout(r, 250));
       }
       return { header, breakdown, anniversary, defaultYear };
-    }, expected.aggregate.timeInActivitiesSeconds);
+    }, activityCutoffUtc ? null : expected.aggregate.timeInActivitiesSeconds);
     // Default Breakdown lands on a year. Assert that view before the all-years career check.
     expect(careerSeconds.defaultYear?.yearFilter).not.toBe('all');
     expect(careerSeconds.defaultYear?.headlineSeconds).toBe(careerSeconds.defaultYear?.yearSeconds);
@@ -518,9 +534,16 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
 
     expect(snap.aggregate.totalActivities).toBe(expected.aggregate.totalActivities);
     expect(snap.aggregate.timeInActivitiesSeconds).toBe(expected.aggregate.timeInActivitiesSeconds);
-    expect(careerSeconds.header).toBe(expected.aggregate.timeInActivitiesSeconds);
-    expect(careerSeconds.breakdown).toBe(expected.aggregate.timeInActivitiesSeconds);
-    expect(careerSeconds.anniversary).toBe(expected.aggregate.timeInActivitiesSeconds);
+    // Live dossier time includes games after the cutoff. Those surfaces must still agree with each other.
+    if (activityCutoffUtc) {
+      expect(careerSeconds.header).toBeGreaterThan(0);
+      expect(careerSeconds.breakdown).toBe(careerSeconds.header);
+      expect(careerSeconds.anniversary).toBe(careerSeconds.header);
+    } else {
+      expect(careerSeconds.header).toBe(expected.aggregate.timeInActivitiesSeconds);
+      expect(careerSeconds.breakdown).toBe(expected.aggregate.timeInActivitiesSeconds);
+      expect(careerSeconds.anniversary).toBe(expected.aggregate.timeInActivitiesSeconds);
+    }
   });
 });
 

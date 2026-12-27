@@ -18,6 +18,7 @@ import { timeStorySourceSeconds, type TimeStorySourceRow } from '../utils/time-s
 import { GAMBIT_MODES } from '../utils/gambit-modes';
 import { isD2SocialSpace } from '../utils/activity-history-filters';
 import { isDurationCappedSeconds } from '../utils/activity-duration-seconds';
+import { activityStartedBefore } from '../utils/accuracy-activity-cutoff';
 
 /** One membership + game scope for Breakdown (avoids D1/D2 bleed on shared mids). */
 export interface BreakdownMembershipScope {
@@ -487,21 +488,25 @@ export class ActivityBreakdownService {
    */
   async getActivityCountsForScopes(
     scopes: BreakdownMembershipScope[],
-    identityByMembership?: Record<string, string>
+    identityByMembership?: Record<string, string>,
+    startedBeforeUtc?: string
   ): Promise<ActivityCountRow[]> {
     if (scopes.length === 0) return [];
 
     const cacheKey = `${this.scopeCacheKey(scopes)}|id:${Object.entries(identityByMembership || {})
       .map(([id, ident]) => `${id}:${ident}`)
       .sort()
-      .join(',')}`;
+      .join(',')}${startedBeforeUtc ? `|before:${startedBeforeUtc}` : ''}`;
     const cached = this.activityCountsCache.get(cacheKey);
     if (cached) {
       return cached;
     }
 
     const allActivities = await this.loadScopedActivities(scopes);
-    return this.aggregateActivityCounts(allActivities, cacheKey, identityByMembership);
+    const scoped = startedBeforeUtc
+      ? allActivities.filter((row) => activityStartedBefore(row, startedBeforeUtc))
+      : allActivities;
+    return this.aggregateActivityCounts(scoped, cacheKey, identityByMembership);
   }
 
   /**
