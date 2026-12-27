@@ -1,7 +1,15 @@
 import '@angular/compiler';
 import { SimpleChange } from '@angular/core';
-import { TimeStoryTabComponent } from './time-story-tab.component';
+import { TimeStoryTabComponent, type UnifiedYearViewEvent } from './time-story-tab.component';
 import type { TimeStoryByYearResult } from '../../utils/time-story-by-year';
+import { ActivityBreakdownService } from '../../services/activity-breakdown.service';
+import { ActivityDbService } from '../../services/activity-db.service';
+import { ActivityHistoryLoaderService } from '../../services/activity-history-loader.service';
+import { DestinyManifestService } from '../../core/data/manifest.service';
+import { PGCRCacheService } from '../../services/pgcr-cache.service';
+import { PgcrApiService } from '../../core/data/archive-api.service';
+import { TimeStoryService } from '../../services/time-story.service';
+import { leanFromArchiveLight, type TimeStorySourceRow } from '../../utils/time-story-source';
 
 
 function stubTimeStoryService(getYearBars: jasmine.Spy, getYearGroupResults?: jasmine.Spy) {
@@ -405,5 +413,93 @@ describe('TimeStoryTabComponent details panel selection', () => {
     expect(comp.careerHeadline).toBe(comp.formatTime(12000));
     expect(comp.headlineSeconds).toBe(12000);
     expect(comp.headlineGames).toBe(officialBars.totalGames);
+  });
+});
+
+describe('TimeStoryTabComponent late stored rows', () => {
+  function storedPage(instanceId: string, seconds: number): TimeStorySourceRow {
+    const row = leanFromArchiveLight({
+      instanceId,
+      period: '2020-06-01T12:00:00Z',
+      membershipId: 'mid',
+      characterId: 'c1',
+      game: 'D2',
+      mode: 4,
+      activityHash: 111,
+      durationSeconds: seconds,
+      completed: 1,
+    });
+    if (!row) throw new Error('stored page');
+    return row;
+  }
+
+  it('publishes pages stored while sync is in progress once sync finishes', async () => {
+    const stored: TimeStorySourceRow[] = [];
+    const loader = {
+      getTimeStorySources: () => stored.slice(),
+    };
+    const archiveApi = {
+      fetchPlayerActivities: async () => {
+        throw new Error('remembered sources should be used');
+      },
+    };
+    const manifest = {
+      getActivityName: () => 'Vault of Glass',
+      getActivityFamilyName: () => 'Vault of Glass',
+      getActivityDefinitionRaw: () => null,
+    };
+    const pgcrCache = {
+      getBatch: async () => new Map(),
+      getD1PGCR: async () => undefined,
+    };
+    const breakdown = new ActivityBreakdownService(
+      {} as unknown as ActivityDbService,
+      manifest as unknown as DestinyManifestService,
+      pgcrCache as unknown as PGCRCacheService
+    );
+    const timeStory = new TimeStoryService(
+      breakdown,
+      loader as unknown as ActivityHistoryLoaderService,
+      archiveApi as unknown as PgcrApiService,
+      manifest as unknown as DestinyManifestService,
+      pgcrCache as unknown as PGCRCacheService
+    );
+    const comp = new TimeStoryTabComponent(
+      timeStory,
+      { open() {} } as unknown as ConstructorParameters<typeof TimeStoryTabComponent>[1],
+      { markForCheck() {} } as unknown as ConstructorParameters<typeof TimeStoryTabComponent>[2]
+    );
+    comp.hasSelectedPlayers = true;
+    comp.scopes = [{ membershipId: 'mid', game: 'D2' }];
+    comp.identityByMembership = {};
+    comp.effectiveGame = 'D2';
+
+    const published: UnifiedYearViewEvent[] = [];
+    comp.yearView.subscribe(view => published.push(view));
+
+    comp.syncInProgress = true;
+    await comp.ngOnChanges({
+      scopes: new SimpleChange(undefined, comp.scopes, true),
+      hasSelectedPlayers: new SimpleChange(false, true, true),
+      syncInProgress: new SimpleChange(false, true, true),
+    });
+
+    stored.push(storedPage('1', 3600));
+    stored.push(storedPage('2', 7200));
+    expect(published.length).toBe(0);
+    expect(comp.records).toEqual([]);
+
+    comp.syncInProgress = false;
+    await comp.ngOnChanges({
+      syncInProgress: new SimpleChange(true, false, false),
+    });
+
+    const view = published[published.length - 1];
+    expect(view).toBeDefined();
+    expect(view.rows.length).toBe(1);
+    expect(view.rows[0].runs).toBe(2);
+    expect(view.rows[0].timeSeconds).toBe(10800);
+    expect(view.seconds).toBe(10800);
+    expect(comp.records.map(row => row.instanceId).sort()).toEqual(['1', '2']);
   });
 });

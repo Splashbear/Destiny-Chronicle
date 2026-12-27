@@ -1,57 +1,51 @@
-﻿import { fakeAsync, flushMicrotasks, tick } from '@angular/core/testing';
-import { ActivityBreakdownService } from '../../services/activity-breakdown.service';
-import { StoredActivity } from '../../services/activity-db.service';
+﻿import { ActivityBreakdownService } from '../../services/activity-breakdown.service';
+import { ActivityDbService } from '../../services/activity-db.service';
+import { DestinyManifestService } from '../../core/data/manifest.service';
+import { PGCRCacheService } from '../../services/pgcr-cache.service';
 import { BreakdownView } from '../../utils/breakdown-view';
+import {
+  aggregateUnifiedCountRows,
+  type UnifiedBreakdownSource,
+} from '../../utils/unified-breakdown-year';
 import { PlayerSearchComponent } from './player-search.component';
 
 /**
- * Breakdown is opened before history has finished writing. A later stored row
- * must increase the total without clearing the card the user selected.
+ * Breakdown cards come from the time-story year view, not from
+ * loadActivityBreakdown. This spec builds each year view by hand.
+ * The mid-sync store path is covered by the time-story tab spec.
+ * Until the first onUnifiedYearView, the Breakdown header must show "—".
  */
 describe('Activity Breakdown late rows', () => {
-  function stored(instanceId: string, seconds: number): StoredActivity {
+  function source(instanceId: string, seconds: number): UnifiedBreakdownSource {
     return {
-      membershipId: 'm1',
-      characterId: 'c1',
-      game: 'D2',
+      instanceId,
       period: '2020-01-01T00:00:00Z',
-      activityDetails: { instanceId, referenceId: '111', mode: 4 },
-      values: {
-        timePlayedSeconds: { basic: { value: seconds } },
-        completed: { basic: { value: 1 } },
-      },
-    } as StoredActivity;
+      membershipId: 'm1',
+      game: 'D2',
+      sectionKey: 'raid',
+      sectionLabel: 'Raid',
+      referenceId: '111',
+      baseName: 'Vault of Glass',
+      variantName: '',
+      mode: 4,
+      seconds,
+      completed: true,
+    };
   }
 
-  it('raises the total when a row is stored after the tab is open', fakeAsync(() => {
-    const db = {
-      rows: [stored('1', 3600)],
-      getAllActivitiesForMembershipOptimized(membershipId: string, game: 'D1' | 'D2') {
-        return Promise.resolve(
-          this.rows.filter(row => row.membershipId === membershipId && (row.game || 'D2') === game)
-        );
-      },
-      getActivitiesForMembershipAndGame(membershipId: string, game: 'D1' | 'D2') {
-        return this.getAllActivitiesForMembershipOptimized(membershipId, game);
-      },
-    };
+  function breakdownService(): ActivityBreakdownService {
     const manifest = {
       getActivityName: () => 'Vault of Glass',
       getActivityFamilyName: () => 'Vault of Glass',
     };
-    const breakdown = new ActivityBreakdownService(db as any, manifest as any, { getBatch: async () => new Map() } as any);
-    let reads = 0;
-    let loadingOnSecondRead = true;
-    const realCounts = breakdown.getActivityCounts.bind(breakdown);
-    breakdown.getActivityCounts = async (ids: string[]) => {
-      reads += 1;
-      if (reads === 2) {
-        loadingOnSecondRead = ps.loadingActivityBreakdown;
-      }
-      return realCounts(ids);
-    };
+    return new ActivityBreakdownService(
+      {} as unknown as ActivityDbService,
+      manifest as unknown as DestinyManifestService,
+      { getBatch: async () => new Map() } as unknown as PGCRCacheService
+    );
+  }
 
-    const unused = {} as any;
+  function host(breakdown: ActivityBreakdownService): PlayerSearchComponent {
     const ps = Object.create(PlayerSearchComponent.prototype) as PlayerSearchComponent;
     Object.assign(ps, {
       selectedPlayers: [{ membershipId: 'm1', displayName: 'Guardian', membershipType: 2, game: 'D2' }],
@@ -63,40 +57,56 @@ describe('Activity Breakdown late rows', () => {
       loadingActivityBreakdown: false,
       breakdownView: new BreakdownView(),
       breakdownRetainExpansion: false,
-      breakdownLoadGen: 0,
-      breakdownLoadInFlight: false,
-      breakdownDirty: false,
-      breakdownRefreshTimer: null,
-      BATCH_UPDATE_DELAY: 500,
-      activityBreakdownService: breakdown,
-      cdr: { markForCheck() {}, detectChanges() {} },
       breakdownChartCategory: 'all',
       breakdownChartGame: 'all',
+      breakdownChartType: 'bar',
       breakdownLastPlayedSort: null,
-      perPlatformStats: [],
       accountStats: { totalTime: 0, totalActivityTime: 0, bungieTotalTime: 0 },
+      activityBreakdownService: breakdown,
+      cdr: { markForCheck() {}, detectChanges() {} },
+      publishTyraNotesContext() {},
     });
+    return ps;
+  }
 
-    let opened = false;
-    ps.loadActivityBreakdown().then(() => { opened = true; });
-    flushMicrotasks();
-    expect(opened).toBe(true);
-    expect(ps.activityBreakdownTotalTimeSeconds).toBe(3600);
+  it('raises the total when a later year view arrives and keeps the selected card', async () => {
+    const ps = host(breakdownService());
+    const stored: UnifiedBreakdownSource[] = [source('1', 3600)];
+
+    await ps.loadActivityBreakdown();
     expect(ps.loadingActivityBreakdown).toBe(false);
+    // Cards are still empty, so the numeric total is 0. The header must keep
+    // showing "—" until the first onUnifiedYearView, not "0h 0m".
+    expect(ps.activityBreakdownTotalTimeSeconds).toBe(0);
+
+    ps.onUnifiedYearView({
+      year: 'all',
+      rows: aggregateUnifiedCountRows(stored),
+      seconds: 3600,
+      games: 1,
+      allYearsSeconds: 3600,
+      allYearsGames: 1,
+    });
+    expect(ps.loadingActivityBreakdown).toBe(false);
+    expect(ps.activityBreakdownTotalTimeSeconds).toBe(3600);
 
     const label = ps.activityBreakdownSummaryCards[0].label;
     ps.selectedBreakdownCardLabels = new Set([label]);
 
-    db.rows.push(stored('2', 7200));
-    (ps as any).noteActivitiesStored();
-    tick(500);
-    flushMicrotasks();
+    stored.push(source('2', 7200));
+    const laterRows = aggregateUnifiedCountRows(stored);
+    ps.onUnifiedYearView({
+      year: 'all',
+      rows: laterRows,
+      seconds: 10800,
+      games: 2,
+      allYearsSeconds: 10800,
+      allYearsGames: 2,
+    });
 
-    expect(reads).toBe(2);
-    expect(loadingOnSecondRead).toBe(false);
     expect(ps.loadingActivityBreakdown).toBe(false);
     expect(ps.activityBreakdownTotalTimeSeconds).toBe(10800);
     expect(ps.selectedBreakdownCardLabels.has(label)).toBe(true);
     expect(ps.activityBreakdownGroups[0].rows[0].runs).toBe(2);
-  }));
+  });
 });
