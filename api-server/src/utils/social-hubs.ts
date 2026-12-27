@@ -68,7 +68,7 @@ export interface SocialHubLike {
    * Do not use a generic `name` field — archive rows may carry unrelated names.
    */
   activityName?: string | null;
-  /** When set, only that game's social rule applies. D1 and D2 lists are never merged. */
+  /** Archive rows carry the game. Callers still pass game as a required argument. */
   game?: SocialGame | null;
 }
 
@@ -82,7 +82,7 @@ export function isD1SocialExactName(name: string | null | undefined): boolean {
  * Old API rule (pre-#220 parity): mode 40, D1 social hash/name, or mode 0 with a
  * short known hub hash list. Used only to detect summaries the new rule changes.
  */
-const LEGACY_MODE0_HUB_HASHES: ReadonlySet<number> = new Set([
+const LEGACY_D2_MODE0_HUB_HASHES: ReadonlySet<number> = new Set([
   3737830648, // Tower
   2728138991, // Tower (variant)
   1771176108, // The Last City
@@ -92,61 +92,52 @@ const LEGACY_MODE0_HUB_HASHES: ReadonlySet<number> = new Set([
   330545737, // The Farm
   3053411168, // Last City: Eliksni Quarter
   1202765834, // blank social-mode def
-  ...D1_SOCIAL_ACTIVITY_HASHES_LIST,
 ]);
 
-export function isLegacySocialHubActivity(row: SocialHubLike): boolean {
+export function isLegacySocialHubActivity(row: SocialHubLike, game: SocialGame): boolean {
   const hash = Number(row.activity_hash ?? row.activityHash ?? NaN);
-  if (Number.isFinite(hash) && D1_SOCIAL_ACTIVITY_HASHES.has(hash)) return true;
   const mode = Number(row.mode ?? NaN);
+  if (game === 'D1') {
+    if (Number.isFinite(hash) && D1_SOCIAL_ACTIVITY_HASHES.has(hash)) return true;
+    if (mode === 40) return true;
+    if (row.activityName != null && isD1SocialExactName(row.activityName)) return true;
+    if (mode !== 0) return false;
+    return Number.isFinite(hash) && D1_SOCIAL_ACTIVITY_HASHES.has(hash);
+  }
   if (mode === 40) return true;
-  if (row.activityName != null && isD1SocialExactName(row.activityName)) return true;
   if (mode !== 0) return false;
-  return Number.isFinite(hash) && LEGACY_MODE0_HUB_HASHES.has(hash);
+  return Number.isFinite(hash) && LEGACY_D2_MODE0_HUB_HASHES.has(hash);
 }
 
 /**
  * True if this row is a social hub visit.
  * D2: isD2SocialSpace hash list (D2_SOCIAL_ACTIVITY_HASHES) in any stored mode, or mode 40.
  * D1: D1_SOCIAL_ACTIVITY_HASHES in any stored mode, mode 40, or exact D1 social name.
- * Pass game so a D1 row is never judged with the D2 list, and a D2 row is never judged with the D1 list.
- * When game is omitted, row.game is used when present. Callers with no game keep the previous
- * combined check so activity-list rows that lack a game tag stay filtered.
- *
- * TODO: remove the merged D1+D2 fallback once these callers pass a game:
- * - filterSocialHubs in this file
- * - socialRuleChanged in played-with-social-rebuild.ts
+ * Game is required. A D1 row is never judged with the D2 list, and a D2 row is never judged with the D1 list.
  */
-export function isSocialHubActivity(row: SocialHubLike, game?: SocialGame): boolean {
-  const resolved = game ?? (row.game === 'D1' || row.game === 'D2' ? row.game : undefined);
+export function isSocialHubActivity(row: SocialHubLike, game: SocialGame): boolean {
   const hash = Number(row.activity_hash ?? row.activityHash ?? NaN);
   const mode = Number(row.mode ?? NaN);
-  if (resolved === 'D1') {
+  if (game === 'D1') {
     if (Number.isFinite(hash) && D1_SOCIAL_ACTIVITY_HASHES.has(hash)) return true;
     if (mode === 40) return true;
     if (row.activityName != null && isD1SocialExactName(row.activityName)) return true;
     return false;
   }
-  if (resolved === 'D2') {
-    if (Number.isFinite(hash) && D2_SOCIAL_ACTIVITY_HASHES.has(hash)) return true;
-    if (mode === 40) return true;
-    return false;
-  }
-  if (Number.isFinite(hash) && D1_SOCIAL_ACTIVITY_HASHES.has(hash)) return true;
   if (Number.isFinite(hash) && D2_SOCIAL_ACTIVITY_HASHES.has(hash)) return true;
   if (mode === 40) return true;
-  if (row.activityName != null && isD1SocialExactName(row.activityName)) return true;
   return false;
 }
 
-/** Drop hub rows; returns kept + how many were excluded. Uses each row's game when present. */
+/** Drop hub rows for one game; returns kept + how many were excluded. */
 export function filterSocialHubs<T extends SocialHubLike>(
-  rows: T[]
+  rows: T[],
+  game: SocialGame
 ): { kept: T[]; excluded: number } {
   const kept: T[] = [];
   let excluded = 0;
   for (const row of rows) {
-    if (isSocialHubActivity(row)) excluded++;
+    if (isSocialHubActivity(row, game)) excluded++;
     else kept.push(row);
   }
   return { kept, excluded };

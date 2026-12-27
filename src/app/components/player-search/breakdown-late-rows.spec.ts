@@ -78,6 +78,7 @@ describe('Activity Breakdown late rows', () => {
     // Cards are still empty, so the numeric total is 0. The header must keep
     // showing "—" until the first onUnifiedYearView, not "0h 0m".
     expect(ps.activityBreakdownTotalTimeSeconds).toBe(0);
+    expect(ps.activityBreakdownRows).toBeNull();
 
     ps.onUnifiedYearView({
       year: 'all',
@@ -88,6 +89,7 @@ describe('Activity Breakdown late rows', () => {
       allYearsGames: 1,
     });
     expect(ps.loadingActivityBreakdown).toBe(false);
+    expect(ps.activityBreakdownRows).not.toBeNull();
     expect(ps.activityBreakdownTotalTimeSeconds).toBe(3600);
 
     const label = ps.activityBreakdownSummaryCards[0].label;

@@ -43,7 +43,7 @@ function d1LookupUniqueActiveGames(activities: Row[], currentChars: Set<string>)
   const seen = new Set<string>();
   const out: Row[] = [];
   for (const a of kept as Row[]) {
-    if (isSocialHubActivity(a)) continue;
+    if (isSocialHubActivity(a, 'D1')) continue;
     const k = `D1|${a.instance_id}`;
     if (seen.has(k)) continue;
     seen.add(k);
@@ -112,7 +112,7 @@ describe('D1 Tower exclusion via lookup filter path', () => {
     let socialSeconds = 0;
     let activityCount = 0;
     for (const a of all) {
-      if (isSocialHubActivity(a)) socialSeconds += a.duration_seconds;
+      if (isSocialHubActivity(a, 'D1')) socialSeconds += a.duration_seconds;
       else activityCount += 1;
     }
     expect(activityCount).toBe(1);

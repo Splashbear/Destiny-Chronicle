@@ -30,14 +30,14 @@ function countGamesAndSocialTime(rows: Row[]): {
   let activitySeconds = 0;
   const nonSocial: Row[] = [];
   for (const r of unique) {
-    if (isSocialHubActivity(r)) {
+    if (isSocialHubActivity(r, r.game)) {
       socialSeconds += Number(r.duration_seconds) || 0;
     } else {
       activitySeconds += Number(r.duration_seconds) || 0;
       nonSocial.push(r);
     }
   }
-  const { kept } = filterSocialHubs(nonSocial);
+  const { kept } = filterSocialHubs(nonSocial, 'D1');
   return { games: kept.length, socialSeconds, activitySeconds };
 }
 

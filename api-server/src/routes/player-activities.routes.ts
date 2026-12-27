@@ -10,7 +10,7 @@ import {
 } from '../types/lean-activity.types';
 import { logger } from '../utils/logger';
 import { resolveCoverageLevel, shouldStripPartialActivities } from '../utils/coverage-level';
-import { filterSocialHubs } from '../utils/social-hubs';
+import { filterSocialHubs, isSocialHubActivity } from '../utils/social-hubs';
 import { dedupeActivitiesByInstance } from '../utils/dedupe-activities';
 import { d1CoverageCaveat } from '../utils/d1-roots';
 import { toLightActivityRow } from '../utils/light-activity-row';
@@ -36,7 +36,8 @@ function applySocialHubFilter(
   activities: LeanActivity[],
   tierNotes: string[] | undefined,
   limit: number,
-  includeHubs: boolean
+  includeHubs: boolean,
+  game: 'D1' | 'D2' | undefined
 ): { activities: LeanActivity[]; notes: string[] } {
   const notes = [...(tierNotes || [])];
   const { kept: unique, removed } = dedupeActivitiesByInstance(activities);
@@ -45,7 +46,22 @@ function applySocialHubFilter(
   if (includeHubs) {
     return { activities: activities.slice(0, limit), notes };
   }
-  const { kept, excluded } = filterSocialHubs(activities);
+  // Request game when the caller named one. Otherwise each archive row carries its own game.
+  const kept: LeanActivity[] = [];
+  let excluded = 0;
+  if (game === 'D1' || game === 'D2') {
+    const filtered = filterSocialHubs(activities, game);
+    kept.push(...filtered.kept);
+    excluded = filtered.excluded;
+  } else {
+    for (const row of activities) {
+      if (row.game !== 'D1' && row.game !== 'D2') {
+        throw new Error('Activity row is missing game');
+      }
+      if (isSocialHubActivity(row, row.game)) excluded++;
+      else kept.push(row);
+    }
+  }
   if (excluded > 0) {
     notes.push(
       `W6: excluded ${excluded} social hub rows (mode 40 / D2 social hashes / D1 social hashes)`
@@ -260,7 +276,8 @@ export function createPlayerActivitiesRouter(
         result.activities,
         result.tier.notes,
         limit,
-        includeHubs
+        includeHubs,
+        game === 'D1' || game === 'D2' ? game : undefined
       );
       result.activities = filtered.activities;
       result.tier.notes = filtered.notes;
@@ -410,7 +427,8 @@ export function createPlayerActivitiesRouter(
             activitiesResult.activities,
             activitiesResult.tier.notes,
             limit,
-            includeHubs
+            includeHubs,
+            game === 'D1' || game === 'D2' ? game : undefined
           );
           activitiesResult.activities = filtered.activities;
           activitiesResult.tier.notes = filtered.notes;

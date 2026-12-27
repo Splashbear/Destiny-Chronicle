@@ -71,15 +71,15 @@ describe('D1 social hubs shared parity', () => {
 
   test('each listed hash is social in any mode; mode 0 alone is not', () => {
     for (const h of D1_SOCIAL_ACTIVITY_HASHES) {
-      expect(isSocialHubActivity({ mode: 0, activity_hash: h })).toBe(true);
-      expect(isSocialHubActivity({ mode: 2, activity_hash: h })).toBe(true);
-      expect(isSocialHubActivity({ mode: 4, activity_hash: h })).toBe(true);
+      expect(isSocialHubActivity({ mode: 0, activity_hash: h }, 'D1')).toBe(true);
+      expect(isSocialHubActivity({ mode: 2, activity_hash: h }, 'D1')).toBe(true);
+      expect(isSocialHubActivity({ mode: 4, activity_hash: h }, 'D1')).toBe(true);
     }
     // The three hashes that caused the live +71 overcount.
     for (const h of [2244550959, 2151413729, 4060895971]) {
       expect(D1_SOCIAL_ACTIVITY_HASHES.has(h)).toBe(true);
     }
-    expect(isSocialHubActivity({ mode: 0, activity_hash: 4239017990 })).toBe(false);
+    expect(isSocialHubActivity({ mode: 0, activity_hash: 4239017990 }, 'D1')).toBe(false);
   });
 
   test('exact definition name Tower / Vestian Outpost is social; longer names are not', () => {
@@ -89,14 +89,14 @@ describe('D1 social hubs shared parity', () => {
     expect(isD1SocialExactName("Crota's End")).toBe(false);
     expect(isD1SocialExactName('The Tower Approaches')).toBe(false);
     expect(
-      isSocialHubActivity({ mode: 4, activity_hash: 1, activityName: 'Tower' })
+      isSocialHubActivity({ mode: 4, activity_hash: 1, activityName: 'Tower' }, 'D1')
     ).toBe(true);
     expect(
       isSocialHubActivity({
         mode: 4,
         activity_hash: 1,
         activityName: "Devil's Lair: The Tower Falls",
-      })
+      }, 'D1')
     ).toBe(false);
   });
 });
