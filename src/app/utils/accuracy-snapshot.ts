@@ -511,12 +511,15 @@ export function diffAccuracySnapshots(
 
   walk(a, b, '');
   // Profile minutes keep growing with new play and have no game start to cut off.
+  // A decrease still fails: those minutes should only grow.
   if (expected.activityCutoffUtc && actual.activityCutoffUtc) {
-    return diffs.filter(
-      (d) =>
-        d.path !== 'aggregate.bungiePlayedSeconds' &&
-        !/^accounts\[\d+\]\.cardTotalTimeSeconds$/.test(d.path)
-    );
+    return diffs.filter((d) => {
+      const profileMinutes =
+        d.path === 'aggregate.bungiePlayedSeconds' ||
+        /^accounts\[\d+\]\.cardTotalTimeSeconds$/.test(d.path);
+      if (!profileMinutes) return true;
+      return Number(d.actual) < Number(d.expected);
+    });
   }
   return diffs;
 }

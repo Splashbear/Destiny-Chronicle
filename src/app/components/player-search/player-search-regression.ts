@@ -19,6 +19,8 @@ import {
 import { canonicalAccountKey } from '../../utils/account-key';
 import { countedActivityRows } from '../../utils/counted-activity-rows';
 import {
+  activityStartMissing,
+  activityStartedBefore,
   filterActivitiesStartedBefore,
   partnersBeforeCutoff,
 } from '../../utils/accuracy-activity-cutoff';
@@ -334,6 +336,10 @@ export async function prepareAccuracySnapshot(
   accountTotalsByAccount?: Record<
     string,
     { totalActivities: number; timeInActivitiesSeconds: number; timeInActivitiesAtLeast: boolean }
+  >;
+  cardTotalsByAccount?: Record<
+    string,
+    { totalActivities: number; timeInActivitiesSeconds: number; hasPostCutoffRow: boolean }
   >;
   activityCutoffUtc?: string;
   /** Passive phase timings with startMs/endMs relative to prepareAccuracySnapshot entry. */
@@ -679,6 +685,10 @@ export async function prepareAccuracySnapshot(
     string,
     { totalActivities: number; timeInActivitiesSeconds: number; timeInActivitiesAtLeast: boolean }
   > = {};
+  const cardTotalsByAccount: Record<
+    string,
+    { totalActivities: number; timeInActivitiesSeconds: number; hasPostCutoffRow: boolean }
+  > = {};
   for (const acct of ACCURACY_FIXTURE_ACCOUNTS) {
     const acctStart = rel();
     typeCountsByAccount[acct.key] = {};
@@ -690,7 +700,16 @@ export async function prepareAccuracySnapshot(
       const charIds = loadedIds[acct.key];
       const stored =
         (await c.activityDb?.getActivitiesForMembershipAndGame?.(acct.membershipId, acct.game)) || [];
-      const acts = filterActivitiesStartedBefore(countedActivityRows(stored, charIds), activityCutoffUtc);
+      const counted = countedActivityRows(stored, charIds);
+      if (activityCutoffUtc) {
+        const undated = counted.filter((row: any) => activityStartMissing(row));
+        if (undated.length) {
+          throw new Error(
+            `[accuracy] ${acct.key} has ${undated.length} counted row(s) with no start time or an unparseable start`
+          );
+        }
+      }
+      const acts = filterActivitiesStartedBefore(counted, activityCutoffUtc);
       if (activityCutoffUtc) {
         // Same stored durations as Account Summary time-in-activities, current characters only.
         const forChars = charIds
@@ -702,6 +721,30 @@ export async function prepareAccuracySnapshot(
           timeInActivitiesSeconds: sum.seconds,
           timeInActivitiesAtLeast: sum.atLeast,
         };
+        const plat = (c.perPlatformStats || []).find(
+          (row: any) => String(row?.accountKey || '') === canonicalAccountKey(acct)
+        );
+        const cardActivities = Number(plat?.totalActivities) || 0;
+        const cardTime = Math.round(Number(plat?.timeInActivitiesSeconds) || 0);
+        const hasPostCutoffRow = counted.some((row: any) => !activityStartedBefore(row, activityCutoffUtc));
+        cardTotalsByAccount[acct.key] = {
+          totalActivities: cardActivities,
+          timeInActivitiesSeconds: cardTime,
+          hasPostCutoffRow,
+        };
+        if (cardActivities < acts.length) {
+          throw new Error(
+            `[accuracy] ${acct.key} card totalActivities ${cardActivities} is below cutoff total ${acts.length}`
+          );
+        }
+        // No stored game after the cutoff: the product card must still match the probe.
+        if (!hasPostCutoffRow) {
+          if (cardActivities !== acts.length || cardTime !== sum.seconds) {
+            throw new Error(
+              `[accuracy] ${acct.key} card totals ${cardActivities}/${cardTime}s do not match cutoff probe ${acts.length}/${sum.seconds}s`
+            );
+          }
+        }
       }
       // Same counted set as the account card: social and hollow D1 archive stubs excluded, current characters only, deduped by instanceId.
       instanceIdsByAccount[acct.key] = sortAccuracyInstanceIds(
@@ -733,7 +776,8 @@ export async function prepareAccuracySnapshot(
         sortedCounts[k] = counts[k];
       }
       typeCountsByAccount[acct.key] = sortedCounts;
-    } catch {
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith('[accuracy]')) throw err;
       typeCountsByAccount[acct.key] = {};
     } finally {
       typeCountsPerAccount[acct.key] = makePhaseTiming(acctStart, rel());
@@ -778,7 +822,7 @@ export async function prepareAccuracySnapshot(
     breakdownByAccount,
     playedWithByAccount,
     playedWithProbe,
-    ...(activityCutoffUtc ? { accountTotalsByAccount, activityCutoffUtc } : {}),
+    ...(activityCutoffUtc ? { accountTotalsByAccount, cardTotalsByAccount, activityCutoffUtc } : {}),
     phaseTimings: {
       tabs,
       breakdownTabLoad,

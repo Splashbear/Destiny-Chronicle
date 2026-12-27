@@ -5,15 +5,22 @@
  * and are not filtered here.
  */
 
-/** True when the row started before the cutoff. Rows with no start stay in. */
+/** True when the row has no start time or the start time cannot be parsed. */
+export function activityStartMissing(row: { period?: string } | null | undefined): boolean {
+  const raw = row?.period;
+  if (raw == null || String(raw).trim() === '') return true;
+  return !Number.isFinite(Date.parse(String(raw)));
+}
+
+/**
+ * True when the row started before the cutoff.
+ * Rows with no start stay counted; the accuracy probe fails the run if any appear.
+ */
 export function activityStartedBefore(row: { period?: string } | null | undefined, cutoffUtc: string): boolean {
   const cutoffMs = Date.parse(cutoffUtc);
   if (!Number.isFinite(cutoffMs)) return true;
-  const raw = row?.period;
-  if (raw == null || String(raw).trim() === '') return true;
-  const started = Date.parse(String(raw));
-  if (!Number.isFinite(started)) return true;
-  return started < cutoffMs;
+  if (activityStartMissing(row)) return true;
+  return Date.parse(String(row?.period)) < cutoffMs;
 }
 
 export function filterActivitiesStartedBefore<T extends { period?: string }>(

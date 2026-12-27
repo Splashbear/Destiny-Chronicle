@@ -1,4 +1,5 @@
 import {
+  activityStartMissing,
   activityStartedBefore,
   filterActivitiesStartedBefore,
   partnersBeforeCutoff,
@@ -12,6 +13,9 @@ describe('accuracy activity cutoff', () => {
     expect(activityStartedBefore({ period: '2026-12-27T03:23:02Z' }, cutoff)).toBe(false);
     expect(activityStartedBefore({ period: '2026-12-27T03:44:40Z' }, cutoff)).toBe(false);
     expect(activityStartedBefore({ period: '' }, cutoff)).toBe(true);
+    expect(activityStartMissing({ period: '' })).toBe(true);
+    expect(activityStartMissing({ period: 'not-a-date' })).toBe(true);
+    expect(activityStartMissing({ period: '2026-12-27T03:23:01Z' })).toBe(false);
   });
 
   it('filters a mixed list only when a cutoff is set', () => {

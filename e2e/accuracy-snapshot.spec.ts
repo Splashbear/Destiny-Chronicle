@@ -111,6 +111,10 @@ type DcProbe = {
       string,
       { totalActivities: number; timeInActivitiesSeconds: number; timeInActivitiesAtLeast: boolean }
     >;
+    cardTotalsByAccount?: Record<
+      string,
+      { totalActivities: number; timeInActivitiesSeconds: number; hasPostCutoffRow: boolean }
+    >;
     activityCutoffUtc?: string;
     phaseTimings?: {
       tabs: AccuracyPhaseTiming;
@@ -304,6 +308,19 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
       const ids = instanceIdsByAccount[acct.key] || [];
       expect(ids.length, `${acct.key} counted instanceIds`).toBe(acct.totalActivities);
       expect(acct.instanceIdHash).toBe(instanceIdHashByAccount[acct.key]);
+      if (activityCutoffUtc) {
+        const card = prepared.cardTotalsByAccount?.[acct.key];
+        const cutoff = prepared.accountTotalsByAccount?.[acct.key];
+        expect(card, `${acct.key} card totals`).toBeDefined();
+        expect(cutoff, `${acct.key} cutoff totals`).toBeDefined();
+        expect(card!.totalActivities, `${acct.key} card totalActivities`).toBeGreaterThanOrEqual(
+          cutoff!.totalActivities
+        );
+        if (!card!.hasPostCutoffRow) {
+          expect(card!.totalActivities, `${acct.key} card totalActivities`).toBe(cutoff!.totalActivities);
+          expect(card!.timeInActivitiesSeconds, `${acct.key} card time`).toBe(cutoff!.timeInActivitiesSeconds);
+        }
+      }
     }
 
     const phaseSummary = [
@@ -534,9 +551,9 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
 
     expect(snap.aggregate.totalActivities).toBe(expected.aggregate.totalActivities);
     expect(snap.aggregate.timeInActivitiesSeconds).toBe(expected.aggregate.timeInActivitiesSeconds);
-    // Live dossier time includes games after the cutoff. Those surfaces must still agree with each other.
+    // Live dossier time includes games after the cutoff, so it must stay at or above the cutoff total.
     if (activityCutoffUtc) {
-      expect(careerSeconds.header).toBeGreaterThan(0);
+      expect(careerSeconds.header).toBeGreaterThanOrEqual(expected.aggregate.timeInActivitiesSeconds);
       expect(careerSeconds.breakdown).toBe(careerSeconds.header);
       expect(careerSeconds.anniversary).toBe(careerSeconds.header);
     } else {
