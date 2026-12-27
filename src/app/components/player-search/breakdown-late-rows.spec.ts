@@ -11,9 +11,9 @@ import { PlayerSearchComponent } from './player-search.component';
 
 /**
  * Breakdown cards come from the time-story year view, not from
- * loadActivityBreakdown. A row stored before that view is published must
- * be in the rolled-up rows, and a later year view must raise the total
- * without clearing the selected card.
+ * loadActivityBreakdown. This spec builds each year view by hand.
+ * The mid-sync store path is covered by the time-story tab spec.
+ * Until the first onUnifiedYearView, the Breakdown header must show "—".
  */
 describe('Activity Breakdown late rows', () => {
   function source(instanceId: string, seconds: number): UnifiedBreakdownSource {
@@ -69,12 +69,14 @@ describe('Activity Breakdown late rows', () => {
     return ps;
   }
 
-  it('raises the total when a row stored after the tab opens is in the year view', async () => {
+  it('raises the total when a later year view arrives and keeps the selected card', async () => {
     const ps = host(breakdownService());
     const stored: UnifiedBreakdownSource[] = [source('1', 3600)];
 
     await ps.loadActivityBreakdown();
     expect(ps.loadingActivityBreakdown).toBe(false);
+    // Cards are still empty, so the numeric total is 0. The header must keep
+    // showing "—" until the first onUnifiedYearView, not "0h 0m".
     expect(ps.activityBreakdownTotalTimeSeconds).toBe(0);
 
     ps.onUnifiedYearView({

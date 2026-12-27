@@ -24,3 +24,10 @@ These failed on the first full Karma run after the missing testing package was r
 - `src/app/core/data/bungie-api.service.spec.ts` — should get D1 manifest times out because the mocked HTTP request is never flushed.
 - `src/app/core/data/bungie-api.service.spec.ts` — should get player profile times out because the mocked HTTP request is never flushed.
 - `src/app/services/titles-tab-load.service.spec.ts` — `loadTitlesForPlayer` stores undefined instead of `[]` when the title load throws.
+
+## Breakdown header before the first year view
+
+- File: `src/app/features/breakdown/breakdown-tab.component.html`
+- Line: 17
+- What's wrong: the text-view total shows "—" only while `accountStatsPending` is true. After `loadActivityBreakdown` finishes, `loadingActivityBreakdown` is false and `activityBreakdownTotalTimeSeconds` is 0 until the first `onUnifiedYearView`. If account stats have already settled, the header formats that 0 as "0h 0m".
+- Likely impact: Breakdown can show a settled zero before the year view publishes the activity-time total. The header should stay "—" until that first year view.
