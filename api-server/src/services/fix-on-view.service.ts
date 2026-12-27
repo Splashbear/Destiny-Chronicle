@@ -103,6 +103,7 @@ export class FixOnViewService {
       const bungiePgcr = await this.fetchWithTimeout(instanceId, game, waitMs);
       if (bungiePgcr) {
         await this.saveOverrideAndMarkRebuild(instanceId, game, bungiePgcr);
+        this.archiveService?.clearInstanceMissCache();
         this.stats.overridesSaved++;
         logger.info('Fetched and saved corrected PGCR', { instanceId, game });
         return bungiePgcr;
@@ -217,6 +218,7 @@ export class FixOnViewService {
       const bungiePgcr = await this.bungieApi.getBungiePgcr(instanceId, game);
       if (bungiePgcr) {
         await this.saveOverrideAndMarkRebuild(instanceId, game, bungiePgcr);
+        this.archiveService?.clearInstanceMissCache();
         this.stats.overridesSaved++;
         logger.info('Async fixed PGCR', { instanceId, game });
       }
@@ -273,6 +275,7 @@ export class FixOnViewService {
         const bungiePgcr = await this.bungieApi.getBungiePgcr(instanceId, game);
         if (bungiePgcr) {
           await this.saveOverrideAndMarkRebuild(instanceId, game, bungiePgcr);
+          this.archiveService?.clearInstanceMissCache();
           this.stats.overridesSaved++;
         } else {
           failed.push(instanceId);
