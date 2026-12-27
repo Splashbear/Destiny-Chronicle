@@ -67,7 +67,7 @@ function Get-PortListener([int]$Port) {
       $cmd = (Get-CimInstance Win32_Process -Filter "ProcessId = $owning").CommandLine
       if ($cmd -and ($cmd -match 'server\.js')) { $isApi = $true }
     } catch {
-      $isApi = $true
+      $isApi = $false
     }
   }
   return @{
@@ -139,9 +139,10 @@ function Enter-WatchLock([string]$LockPath, [int]$StaleSec) {
     $stale = $true
     try {
       $lock = Get-Content -Raw -Path $LockPath | ConvertFrom-Json
-      $age = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [int64]$lock.unix
       $owner = Get-Process -Id ([int]$lock.pid) -ErrorAction SilentlyContinue
-      if ($owner -and $age -lt $StaleSec) { $stale = $false }
+      # A live owner keeps the lock. One run can outlast the old 180s timeout
+      # while it checks, kills, and verifies the API.
+      if ($owner) { $stale = $false }
     } catch {}
     if (-not $stale) { return $false }
     Remove-Item -Force -Path $LockPath -ErrorAction SilentlyContinue
@@ -216,8 +217,9 @@ $threshold = Get-WatchEnvInt 'PGCR_WATCH_FAIL_THRESHOLD' 3 2 3
 $timeoutSec = Get-WatchEnvInt 'PGCR_WATCH_TIMEOUT_SEC' 45 5 120
 $graceSec = Get-WatchEnvInt 'PGCR_WATCH_GRACE_SEC' 120 0 600
 $verifySec = Get-WatchEnvInt 'PGCR_WATCH_VERIFY_SEC' 90 5 180
-$staleSec = Get-WatchEnvInt 'PGCR_WATCH_LOCK_STALE_SEC' 180 30 600
-$port = if ($env:PGCR_WATCH_KILL_PORT) { [int]$env:PGCR_WATCH_KILL_PORT } else { Get-HealthPort $health }
+$staleSec = Get-WatchEnvInt 'PGCR_WATCH_LOCK_STALE_SEC' 360 30 900
+$mayKill = [bool]$env:PGCR_WATCH_KILL_PORT
+$port = if ($mayKill) { [int]$env:PGCR_WATCH_KILL_PORT } else { Get-HealthPort $health }
 
 if (-not (Enter-WatchLock $paths.Lock $staleSec)) {
   Write-WatchLog $paths.Log "- $stamp health check skipped; another watchdog holds the lock; action=none"
@@ -252,7 +254,7 @@ try {
     } elseif (-not $start) {
       Write-WatchLog $paths.Log "- $stamp $reason action=none; no PGCR_START_CMD set"
     } else {
-      if ($decision -eq 'restart') {
+      if ($decision -eq 'restart' -and $mayKill) {
         Write-WatchLog $paths.Log "- $stamp $reason action=kill+start"
         if ($listener.pid -gt 0) {
           Stop-Process -Id $listener.pid -Force -ErrorAction SilentlyContinue
@@ -263,12 +265,14 @@ try {
           if (-not $again.listening) { break }
           Start-Sleep -Milliseconds 400
         }
+      } elseif ($decision -eq 'restart') {
+        Write-WatchLog $paths.Log "- $stamp $reason action=start; PGCR_WATCH_KILL_PORT not set"
       } else {
         Write-WatchLog $paths.Log "- $stamp $reason action=start"
       }
 
       $before = Get-PortListener $port
-      if ($before.listening -or (Test-ApiNodeRunning)) {
+      if ($mayKill -and ($before.listening -or (Test-ApiNodeRunning))) {
         Write-WatchLog $paths.Log "- $stamp start skipped; API process or listener still present; action=none"
       } else {
         Start-ApiProcess $start

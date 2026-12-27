@@ -73,6 +73,7 @@ interface InstanceLookupCtx {
   running: number;
   timedOut: boolean;
   abandoned: boolean;
+  abandonGen: number;
   /** Read error, partial roster, or refused assemble. Not a proven absence. */
   incomplete: boolean;
 }
@@ -216,6 +217,10 @@ export class ArchiveService {
    * A new lookup waits for these to finish instead of starting a second scan.
    */
   private abandonedInstanceQueries = 0;
+  /** Bumped when an abandoned wait is released so a late finally cannot clear a newer wait. */
+  private abandonedGeneration = 0;
+  /** Longest a later lookup waits for an abandoned scan before the wait is released. */
+  private instanceAbandonWaitMs = 30_000;
   /** Completed archive misses only. Timeouts are not stored here. */
   private instanceMissCache = new Map<string, number>();
   private instanceMissCacheTtlMs = Math.max(
@@ -374,8 +379,13 @@ export class ArchiveService {
       if (ctx?.cancelled) throw new InstanceLookupCancelled();
       // A timed-out scan may still be running on the previous DuckDB. Starting
       // another scan beside it is what let a miss burst pin the event loop.
+      const abandonWaitStarted = Date.now();
       while (this.abandonedInstanceQueries > 0) {
         if (ctx?.cancelled) throw new InstanceLookupCancelled();
+        if (Date.now() - abandonWaitStarted >= this.instanceAbandonWaitMs) {
+          this.releaseAbandonedInstanceQueries('wait deadline');
+          break;
+        }
         await new Promise((resolve) => setTimeout(resolve, 15));
       }
       if (ctx?.cancelled) throw new InstanceLookupCancelled();
@@ -400,7 +410,9 @@ export class ArchiveService {
           ctx.running--;
           if (ctx.abandoned && ctx.running <= 0) {
             ctx.abandoned = false;
-            this.abandonedInstanceQueries = Math.max(0, this.abandonedInstanceQueries - 1);
+            if (ctx.abandonGen === this.abandonedGeneration) {
+              this.abandonedInstanceQueries = Math.max(0, this.abandonedInstanceQueries - 1);
+            }
           }
         }
       }
@@ -422,11 +434,22 @@ export class ArchiveService {
     return db;
   }
 
+  private releaseAbandonedInstanceQueries(reason: string): void {
+    if (this.abandonedInstanceQueries <= 0) return;
+    logger.warn('Releasing abandoned instance lookup wait', {
+      reason,
+      abandoned: this.abandonedInstanceQueries,
+    });
+    this.abandonedGeneration++;
+    this.abandonedInstanceQueries = 0;
+  }
+
   private async waitForAbandonedInstanceQueries(): Promise<void> {
-    const deadline = Date.now() + 30_000;
+    const deadline = Date.now() + this.instanceAbandonWaitMs;
     while (this.abandonedInstanceQueries > 0 && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
+    if (this.abandonedInstanceQueries > 0) this.releaseAbandonedInstanceQueries('wait deadline');
   }
 
   /** Close a replaced DuckDB without ever waiting on it (a stuck scan must not block recovery). */
@@ -465,6 +488,7 @@ export class ArchiveService {
       running: 0,
       timedOut: false,
       abandoned: false,
+      abandonGen: 0,
       incomplete: false,
     };
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -494,6 +518,7 @@ export class ArchiveService {
             });
             if (queryInFlight) {
               ctx.abandoned = true;
+              ctx.abandonGen = this.abandonedGeneration;
               this.abandonedInstanceQueries++;
               void this.cancelInstanceQuery(ctx);
             }
@@ -561,7 +586,10 @@ export class ArchiveService {
         if (oldDb) {
           // Closing a DuckDB while its timed-out statement is still running can
           // leave that statement unresolved. Wait until the abandoned query ends.
-          void this.waitForAbandonedInstanceQueries().then(() => this.closeInstanceDbQuietly(oldDb));
+          void this.waitForAbandonedInstanceQueries().then(() => {
+            this.closeInstanceDbQuietly(oldDb);
+            this.releaseAbandonedInstanceQueries('old db closed');
+          });
         }
       } else {
         this.instanceDbRetryAfter = Date.now() + ArchiveService.INSTANCE_DB_RETRY_COOLDOWN_MS;

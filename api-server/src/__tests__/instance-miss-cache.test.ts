@@ -24,6 +24,7 @@ describe('instance miss cache and health under miss timeouts', () => {
     queryInstanceFromLeanFile: (...args: unknown[]) => Promise<unknown>;
     instanceDbAll: (sql: string) => Promise<unknown>;
     instanceDb: { all: (...args: unknown[]) => Promise<unknown> } | null;
+    instanceAbandonWaitMs: number;
   };
 
   beforeAll(async () => {
@@ -186,5 +187,36 @@ describe('instance miss cache and health under miss timeouts', () => {
     while (inFlight > 0 && Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 20));
     }
+  });
+
+  it('returns archive rows after an abandoned query that never settles passes the wait deadline', async () => {
+    internals().instanceLookupTimeoutMs = 150;
+    internals().instanceAbandonWaitMs = 200;
+    const db = internals().instanceDb!;
+    const originalAll = db.all.bind(db);
+    db.all = (...args: unknown[]) => {
+      if (String(args[0] ?? '').includes('NEVER_SETTLES')) return new Promise(() => undefined);
+      return originalAll(...args);
+    };
+    const original = internals().queryInstanceFromLeanFile.bind(svc);
+    let hungOnce = true;
+    jest.spyOn(internals(), 'queryInstanceFromLeanFile').mockImplementation(async (...args: unknown[]) => {
+      if (hungOnce) {
+        hungOnce = false;
+        await internals().instanceDbAll('SELECT NEVER_SETTLES');
+      }
+      return original(...args);
+    });
+
+    const dbBefore = internals().instanceDb;
+    expect(await svc.getActivitiesByInstanceId(D2_ARCHIVED, 'D2')).toEqual([]);
+    const swapDeadline = Date.now() + 2000;
+    while (internals().instanceDb === dbBefore && Date.now() < swapDeadline) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    await new Promise((r) => setTimeout(r, 250));
+    internals().instanceLookupTimeoutMs = 10_000;
+    const rows = await svc.getActivitiesByInstanceId(D2_ARCHIVED, 'D2');
+    expect(rows).toHaveLength(2);
   });
 });

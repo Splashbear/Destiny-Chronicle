@@ -9,6 +9,8 @@
  */
 
 import { WatermarkService } from '../services/watermark.service';
+import * as fs from 'fs/promises';
+import * as os from 'os';
 import * as path from 'path';
 
 describe('WatermarkService', () => {
@@ -49,6 +51,28 @@ describe('WatermarkService', () => {
       expect(watermark?.max_instance_id).toBe('15999999999');
       expect(watermark?.dump_id).toBe('d2-pgcr-archive-v1');
     });
+  });
+});
+
+describe('WatermarkService reload', () => {
+  test('keeps the previous watermark when a reload fails, and reports a moved max id', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'wm-reload-'));
+    const file = path.join(dir, 'coverage_watermark.json');
+    await fs.writeFile(file, JSON.stringify({ max_instance_id: '100', as_of: '2026-01-01T00:00:00Z', dump_id: 't' }));
+    const svc = new WatermarkService(file);
+    await svc.load();
+    expect(svc.isCovered('100')).toBe(true);
+
+    await fs.writeFile(file, '{');
+    expect(await svc.reload()).toBe(false);
+    expect(svc.getWatermark()?.max_instance_id).toBe('100');
+    expect(svc.isCovered('100')).toBe(true);
+
+    await fs.writeFile(file, JSON.stringify({ max_instance_id: '200', as_of: '2026-01-02T00:00:00Z', dump_id: 't' }));
+    expect(await svc.reload()).toBe(true);
+    expect(svc.getWatermark()?.max_instance_id).toBe('200');
+    expect(await svc.reload()).toBe(false);
+    await fs.rm(dir, { recursive: true, force: true });
   });
 });
 

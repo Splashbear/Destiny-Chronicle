@@ -99,14 +99,9 @@ async function startServer(): Promise<void> {
   const watermarkService = new WatermarkService(config.watermarkPath);
   await watermarkService.load();
   // A moved watermark can make a previously uncovered id readable from the archive.
-  let watermarkSeen = watermarkService.getWatermark()?.max_instance_id ?? '';
   const watermarkTimer = setInterval(() => {
-    void watermarkService.load().then(() => {
-      const next = watermarkService.getWatermark()?.max_instance_id ?? '';
-      if (next !== watermarkSeen) {
-        watermarkSeen = next;
-        archiveService.clearInstanceMissCache();
-      }
+    void watermarkService.reload().then((changed) => {
+      if (changed) archiveService.clearInstanceMissCache();
     });
   }, 60_000);
   watermarkTimer.unref?.();

@@ -10,6 +10,7 @@
 - Nothing listening: start the API. No kill.
 - API listening, threshold not reached: log and leave it running.
 - Listener is not the API: do not kill it. Exit non-zero.
+- A kill happens only when `PGCR_WATCH_KILL_PORT` is set. Without that variable, a restart logs and starts only.
 - After a start, failed checks during the startup grace period (`PGCR_WATCH_GRACE_SEC`, default 120) are logged and do not restart.
 - After a start, the script polls `/health` for up to `PGCR_WATCH_VERIFY_SEC` (default 90) and logs `restart verified` or `restart NOT verified`. If nothing is listening, it retries the start once.
 

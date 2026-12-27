@@ -15,6 +15,35 @@ export class WatermarkService {
   }
 
   /**
+   * Reload the watermark without dropping the previous value.
+   * A failed read or parse leaves the last good watermark in place.
+   * Returns true only when max_instance_id changed.
+   */
+  async reload(): Promise<boolean> {
+    if (!this.watermarkPath) return false;
+    try {
+      const content = await fs.readFile(this.watermarkPath, 'utf-8');
+      const next = JSON.parse(content) as CoverageWatermark;
+      const previous = this.watermark?.max_instance_id ?? '';
+      const changed = previous !== (next.max_instance_id ?? '');
+      this.watermark = next;
+      if (changed) {
+        logger.info('Watermark loaded', {
+          max_instance_id: next.max_instance_id,
+          as_of: next.as_of,
+        });
+      }
+      return changed;
+    } catch (error) {
+      logger.warn('Failed to reload watermark; keeping the previous watermark', {
+        error,
+        path: this.watermarkPath,
+      });
+      return false;
+    }
+  }
+
+  /**
    * Load watermark from disk.
    */
   async load(): Promise<void> {

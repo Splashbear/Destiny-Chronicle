@@ -308,6 +308,36 @@ http.createServer((req, res) => {
     }
   }
 
+  It 'does not kill the listener when PGCR_WATCH_KILL_PORT is not set' {
+    $out = New-WatchOut
+    $log = Join-Path $out 'HEALTH_LOG.md'
+    $statePath = Join-Path $out 'HEALTH_WATCH_STATE.json'
+    @{ fails = 2; lastStartUnix = 0 } | ConvertTo-Json -Compress | Set-Content -Path $statePath -Encoding UTF8
+    $port = Get-FreePort
+    $server = Start-HealthServer $port '{"status":"nope"}' 500
+    $marker = Join-Path $out 'start-only.txt'
+    try {
+      $code = Invoke-Watchdog @{
+        USAGE_OUT_DIR = $out
+        PGCR_HEALTH_URL = "http://127.0.0.1:$port/health"
+        PGCR_WATCH_KILL_PORT = ''
+        PGCR_START_CMD = "echo started> `"$marker`""
+        PGCR_WATCH_FAIL_THRESHOLD = '3'
+        PGCR_WATCH_TIMEOUT_SEC = '5'
+        PGCR_WATCH_VERIFY_SEC = '5'
+        PGCR_WATCH_GRACE_SEC = '0'
+      }
+      $text = Get-Content -Raw $log
+      $text | Should Match 'PGCR_WATCH_KILL_PORT not set'
+      $text | Should Not Match 'action=kill\+start'
+      (Get-Process -Id $server.proc.Id -ErrorAction SilentlyContinue) | Should Not BeNullOrEmpty
+      Test-Path $marker | Should Be $true
+      $code | Should Be 1
+    } finally {
+      Stop-HealthServer $server
+    }
+  }
+
   It 'does not start again during the startup grace period' {
     $out = New-WatchOut
     $log = Join-Path $out 'HEALTH_LOG.md'
