@@ -219,4 +219,45 @@ describe('instance miss cache and health under miss timeouts', () => {
     const rows = await svc.getActivitiesByInstanceId(D2_ARCHIVED, 'D2');
     expect(rows).toHaveLength(2);
   });
+
+  it('does not cache a timeout, and does cache a completed miss', async () => {
+    internals().instanceLookupTimeoutMs = 200;
+    const original = internals().queryInstanceFromLeanFile.bind(svc);
+    jest.spyOn(internals(), 'queryInstanceFromLeanFile').mockImplementation(async (...args: unknown[]) => {
+      await internals().instanceDbAll(SLOW_SQL);
+      return original(...args);
+    });
+    expect(await svc.getActivitiesByInstanceId(D2_ARCHIVED, 'D2')).toEqual([]);
+    expect(internals().instanceMissCache.has(`D2|${D2_ARCHIVED}`)).toBe(false);
+
+    jest.restoreAllMocks();
+    internals().instanceLookupTimeoutMs = 10_000;
+    expect(await svc.getActivitiesByInstanceId(MISSING_ID, 'D2')).toEqual([]);
+    expect(internals().instanceMissCache.has(`D2|${MISSING_ID}`)).toBe(true);
+  });
+
+  it('writes a debug timing breakdown that contains no membership ids', async () => {
+    const { logger } = await import('../utils/logger');
+    logger.setLevel('debug');
+    const debug = jest.spyOn(logger, 'debug').mockImplementation(() => undefined);
+    try {
+      const rows = await svc.getActivitiesByInstanceId(D2_ARCHIVED, 'D2');
+      expect(rows).toHaveLength(2);
+      const timingCall = debug.mock.calls.find((call) => call[0] === 'Archive instance lookup timing');
+      expect(timingCall).toBeDefined();
+      const payload = JSON.stringify(timingCall?.[1] ?? {});
+      expect(payload).not.toMatch(/membership/i);
+      expect(payload).not.toContain('7001');
+      expect(payload).not.toContain('7002');
+      expect(payload).not.toContain('ArchivedA');
+      expect(JSON.parse(payload).rowCount).toBe(2);
+      const timing = svc.getLastInstanceLookupTiming();
+      expect(timing?.instanceId).toBe(D2_ARCHIVED);
+      expect(timing?.rowCount).toBe(2);
+      expect(timing?.steps.some((step) => step.step === 'leanQuery')).toBe(true);
+    } finally {
+      debug.mockRestore();
+      logger.setLevel('info');
+    }
+  });
 });
