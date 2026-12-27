@@ -321,8 +321,8 @@ export class PlayerSearchComponent extends PlayerSearchUiMixin implements OnInit
   }
 
   /** Warm tabs / journal / medals for the accuracy baseline probe. */
-  async prepareAccuracySnapshot() {
-    return prepareAccuracySnapshotFn(this);
+  async prepareAccuracySnapshot(opts?: { activityCutoffUtc?: string }) {
+    return prepareAccuracySnapshotFn(this, opts);
   }
 
   /** Splashbear 6-account accuracy snapshot (SAFE_ACCURACY_FIXES Step 0). */

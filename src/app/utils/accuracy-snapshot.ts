@@ -298,6 +298,11 @@ export interface AccuracySnapshot {
   source: string;
   baseUrl: string;
   capturedAt: string;
+  /**
+   * UTC instant. Activities, activity time, breakdown, and Played With count
+   * only games that started before this. Absent on older baselines.
+   */
+  activityCutoffUtc?: string;
   /** IANA timezone used for Playwright + local journal day matching (gated). */
   timezoneId: string;
   /**
@@ -442,6 +447,7 @@ export function canonicalAccuracySnapshot(
   return {
     version: ACCURACY_SNAPSHOT_VERSION,
     source: snap.source || '',
+    ...(snap.activityCutoffUtc ? { activityCutoffUtc: String(snap.activityCutoffUtc) } : {}),
     timezoneId: String(snap.timezoneId || '') || ACCURACY_TIMEZONE_ID,
     loadTimeInformational: snap.loadTimeInformational !== false,
     knownWrong: normalizeKnownWrong(snap.knownWrong),
@@ -504,6 +510,17 @@ export function diffAccuracySnapshots(
   }
 
   walk(a, b, '');
+  // Profile minutes keep growing with new play and have no game start to cut off.
+  // A decrease still fails: those minutes should only grow.
+  if (expected.activityCutoffUtc && actual.activityCutoffUtc) {
+    return diffs.filter((d) => {
+      const profileMinutes =
+        d.path === 'aggregate.bungiePlayedSeconds' ||
+        /^accounts\[\d+\]\.cardTotalTimeSeconds$/.test(d.path);
+      if (!profileMinutes) return true;
+      return Number(d.actual) < Number(d.expected);
+    });
+  }
   return diffs;
 }
 

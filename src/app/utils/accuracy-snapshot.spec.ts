@@ -241,6 +241,26 @@ describe('accuracy-snapshot', () => {
     expect(diffAccuracySnapshots(a, b).map((d) => d.path)).toContain('accounts[0].instanceIdHash');
   });
 
+  it('allows Bungie profile minutes to grow after an activity cutoff and fails a decrease', () => {
+    const a = sample({ activityCutoffUtc: '2026-12-27T03:23:02.000Z' });
+    const grown = sample({
+      activityCutoffUtc: '2026-12-27T03:23:02.000Z',
+      accounts: [{ ...a.accounts[0], cardTotalTimeSeconds: 9999 }],
+      aggregate: { ...a.aggregate, bungiePlayedSeconds: 9999 },
+    });
+    expect(diffAccuracySnapshots(a, grown)).toEqual([]);
+    const shrunk = sample({
+      activityCutoffUtc: '2026-12-27T03:23:02.000Z',
+      accounts: [{ ...a.accounts[0], cardTotalTimeSeconds: 1 }],
+      aggregate: { ...a.aggregate, bungiePlayedSeconds: 1 },
+    });
+    const paths = diffAccuracySnapshots(a, shrunk).map((d) => d.path);
+    expect(paths).toContain('accounts[0].cardTotalTimeSeconds');
+    expect(paths).toContain('aggregate.bungiePlayedSeconds');
+    const moved = sample({ activityCutoffUtc: '2026-12-28T00:00:00.000Z' });
+    expect(diffAccuracySnapshots(a, moved).map((d) => d.path)).toContain('activityCutoffUtc');
+  });
+
   it('diffs snapshots with and without browseReadyMs/timings identically', () => {
     const legacy = sample();
     const withTimings = sample({
