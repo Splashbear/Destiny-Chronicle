@@ -363,7 +363,7 @@ After `npm run build`, with the API environment loaded:
 npm run diag:instance-lookup -- <instanceId> D2
 ```
 
-The command runs one archive lookup with no request timeout and prints the step breakdown. `rows` is the number of rows returned by that step. Set `PGCR_LOG_LEVEL=debug` on the API to write the same breakdown to the log. The debug line includes the instance id and no membership ids.
+The command runs one archive lookup with no request timeout and prints the step breakdown. `rows` is the number of rows returned by that step. Set `PGCR_LOG_LEVEL=debug` on the API to write the same breakdown to the log. A timed-out lookup includes the step that was still running, with the milliseconds elapsed so far. The debug line includes the instance id and no membership ids.
 
 ## Troubleshooting
 

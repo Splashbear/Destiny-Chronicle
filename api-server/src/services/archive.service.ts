@@ -87,6 +87,17 @@ export interface InstanceLookupStep {
   band?: number;
   rows?: number;
   path?: 'lean' | 'index' | 'scan' | 'd1';
+  /** Present when a timeout cut the lookup off while this step was still running. */
+  unfinished?: boolean;
+}
+
+/** Step a lookup has started and not yet finished. */
+interface InstanceLookupPendingStep {
+  step: string;
+  startedAt: number;
+  root?: string;
+  band?: number;
+  path?: 'lean' | 'index' | 'scan' | 'd1';
 }
 
 /** Debug breakdown of one instance lookup. Contains no membership ids. */
@@ -98,6 +109,14 @@ export interface InstanceLookupTiming {
   timedOut: boolean;
   rowCount: number;
   instanceDbReplaced: boolean;
+  pendingStep?: InstanceLookupPendingStep;
+}
+
+/** Per-call lookup outcome. Timing stays on this object so concurrent lookups cannot share it. */
+interface InstanceLookupStatus {
+  timedOut: boolean;
+  incomplete?: boolean;
+  timing?: InstanceLookupTiming;
 }
 
 /** Thrown inside a cancelled lookup so it stops issuing queries instead of leaking work. */
@@ -227,7 +246,6 @@ export class ArchiveService {
   private instanceDbReset: Promise<void> | null = null;
   /** Bumped whenever the instance DuckDB handle is replaced. */
   private instanceDbGeneration = 0;
-  private lastInstanceLookupTiming: InstanceLookupTiming | null = null;
   /** Lookup context for the instance DuckDB queries issued under withInstanceLookupTimeout. */
   private instanceLookupCtx = new AsyncLocalStorage<InstanceLookupCtx>();
   /** Concurrent identical lookups (same game + instance id) share one archive read. */
@@ -406,6 +424,9 @@ export class ArchiveService {
       // another scan beside it is what let a miss burst pin the event loop.
       const abandonWaitStarted = Date.now();
       let waitedForAbandoned = false;
+      if (this.abandonedInstanceQueries > 0) {
+        this.beginLookupStep({ step: 'abandonWait' });
+      }
       while (this.abandonedInstanceQueries > 0) {
         waitedForAbandoned = true;
         if (ctx?.cancelled) throw new InstanceLookupCancelled();
@@ -452,6 +473,7 @@ export class ArchiveService {
   /** New in-memory DuckDB for single-game PGCR with the same settings as the others. */
   private async createInstanceDb(): Promise<Database> {
     const started = Date.now();
+    this.beginLookupStep({ step: 'duckdbConnect' });
     const db = await Database.create(':memory:');
     try {
       const threads = Math.max(1, parseInt(process.env.PGCR_DUCKDB_THREADS || '8', 10) || 8);
@@ -466,14 +488,42 @@ export class ArchiveService {
     return db;
   }
 
-  private noteLookupStep(step: InstanceLookupStep): void {
+  private beginLookupStep(step: Omit<InstanceLookupPendingStep, 'startedAt'>): void {
     const ctx = this.instanceLookupCtx.getStore();
-    if (ctx) ctx.timing.steps.push(step);
+    if (!ctx) return;
+    ctx.timing.pendingStep = { ...step, startedAt: Date.now() };
   }
 
-  /** Last single-game lookup breakdown, for the read-only diag script. */
-  getLastInstanceLookupTiming(): InstanceLookupTiming | null {
-    return this.lastInstanceLookupTiming;
+  private noteLookupStep(step: InstanceLookupStep): void {
+    const ctx = this.instanceLookupCtx.getStore();
+    if (!ctx) return;
+    ctx.timing.steps.push(step);
+    if (ctx.timing.pendingStep?.step === step.step) ctx.timing.pendingStep = undefined;
+  }
+
+  /** Copy one lookup's breakdown, adding the step that was still running when it timed out. */
+  private snapshotLookupTiming(timing: InstanceLookupTiming): InstanceLookupTiming {
+    const steps = timing.steps.map((step) => ({ ...step }));
+    const pending = timing.pendingStep;
+    if (timing.timedOut && pending) {
+      steps.push({
+        step: pending.step,
+        ms: Math.max(0, Date.now() - pending.startedAt),
+        root: pending.root,
+        band: pending.band,
+        path: pending.path,
+        unfinished: true,
+      });
+    }
+    return {
+      instanceId: timing.instanceId,
+      game: timing.game,
+      steps,
+      totalMs: timing.totalMs,
+      timedOut: timing.timedOut,
+      rowCount: timing.rowCount,
+      instanceDbReplaced: timing.instanceDbReplaced,
+    };
   }
 
   /** Basename and index state of each configured gap root. No filesystem paths. */
@@ -535,7 +585,7 @@ export class ArchiveService {
   private async withInstanceLookupTimeout<T>(
     work: () => Promise<T>,
     fallback: T,
-    status?: { timedOut: boolean; incomplete?: boolean },
+    status?: InstanceLookupStatus,
     meta?: {
       instanceId: string;
       game?: 'D1' | 'D2';
@@ -601,7 +651,7 @@ export class ArchiveService {
         ctx.timing.totalMs = Date.now() - meta.lookupStarted;
         ctx.timing.timedOut = ctx.timedOut;
         ctx.timing.instanceDbReplaced = this.instanceDbGeneration !== meta.generationBefore;
-        this.lastInstanceLookupTiming = ctx.timing;
+        if (status) status.timing = ctx.timing;
       }
     }
   }
@@ -684,6 +734,7 @@ export class ArchiveService {
   /** Make sure a usable instance DuckDB exists, creating one if a past failure left none. */
   private async ensureInstanceDb(): Promise<void> {
     const started = Date.now();
+    this.beginLookupStep({ step: 'instanceDbReady' });
     if (this.instanceDbReset) await this.instanceDbReset;
     this.noteLookupStep({ step: 'instanceDbReady', ms: Date.now() - started });
     if (this.instanceDb) return;
@@ -951,7 +1002,7 @@ export class ArchiveService {
     const inflight = this.instanceInflight.get(key);
     if (inflight) return [...(await inflight)];
 
-    const status = { timedOut: false, incomplete: false };
+    const status: InstanceLookupStatus = { timedOut: false, incomplete: false };
     const generationBefore = this.instanceDbGeneration;
     const lookupStarted = Date.now();
     const lookup: Promise<LeanActivity[]> = this.withInstanceLookupTimeout(async () => {
@@ -961,9 +1012,9 @@ export class ArchiveService {
     this.instanceInflight.set(key, lookup);
     try {
       const rows = [...(await lookup)];
-      if (this.lastInstanceLookupTiming) {
-        this.lastInstanceLookupTiming.rowCount = rows.length;
-        logger.debug('Archive instance lookup timing', this.lastInstanceLookupTiming);
+      if (status.timing) {
+        status.timing.rowCount = rows.length;
+        logger.debug('Archive instance lookup timing', this.snapshotLookupTiming(status.timing));
       }
       // Only a completed empty read is a miss. Timeouts, read errors, partial
       // rosters, and refused assembles are not cached as absent.
@@ -1132,6 +1183,7 @@ export class ArchiveService {
   ): Promise<LeanActivity[]> {
     if (!this.leanActivitiesPath) return [];
     const describeStarted = Date.now();
+    this.beginLookupStep({ step: 'leanDescribe', path: 'lean' });
     const cols = await this.describeParquetColumns(this.leanActivitiesPath, { via: 'instance' });
     this.noteLookupStep({ step: 'leanDescribe', ms: Date.now() - describeStarted, path: 'lean' });
     const selectCols = this.buildLeanActivitySelect(cols);
@@ -1144,6 +1196,7 @@ export class ArchiveService {
     `;
     const gameParam = game ?? null;
     const queryStarted = Date.now();
+    this.beginLookupStep({ step: 'leanQuery', path: 'lean' });
     const rows = await this.instanceDbAll(
       sql,
       this.leanActivitiesPath,
@@ -1267,6 +1320,12 @@ export class ArchiveService {
       try {
         // One scan: distinct mids + membership bucket (avoids N hash round-trips).
         const pwStarted = Date.now();
+        this.beginLookupStep({
+          step: 'd1BandRead',
+          root: pathMod.basename(root),
+          band,
+          path: 'd1',
+        });
         const midRows = await this.instanceDbAll(
           `SELECT DISTINCT
              CAST(membership_id AS VARCHAR) AS membership_id,
@@ -1351,6 +1410,11 @@ export class ArchiveService {
           WHERE CAST(instance_id AS BIGINT) = CAST(? AS BIGINT)
         `;
         const actStarted = Date.now();
+        this.beginLookupStep({
+          step: 'd1BucketQuery',
+          root: pathMod.basename(root),
+          path: 'd1',
+        });
         const rows = await this.instanceDbAll(sql, instanceId);
         this.noteLookupStep({
           step: 'd1BucketQuery',
@@ -1606,6 +1670,12 @@ export class ArchiveService {
     }
 
     const indexStarted = Date.now();
+    this.beginLookupStep({
+      step: 'indexRead',
+      root: nodePath.basename(root),
+      band,
+      path: 'index',
+    });
     const members = await this.instanceDbAll(
       `SELECT CAST(membership_id AS VARCHAR) AS membership_id, CAST(mid_bucket AS INTEGER) AS mid_bucket
        FROM read_parquet([${bandFiles.map(quote).join(', ')}])
@@ -1629,6 +1699,12 @@ export class ArchiveService {
     if (present.some((ok) => !ok)) return null;
 
     const queryStarted = Date.now();
+    this.beginLookupStep({
+      step: 'indexQuery',
+      root: nodePath.basename(root),
+      band,
+      path: 'index',
+    });
     const rows = await this.readGapInstanceRows(
       sample,
       `read_parquet([${bucketFiles.map(quote).join(', ')}], hive_partitioning = true, union_by_name = true)`,
@@ -1699,6 +1775,11 @@ export class ArchiveService {
         }
         if (rows === null) {
           const scanStarted = Date.now();
+          this.beginLookupStep({
+            step: 'rootScan',
+            root: pathMod.basename(root),
+            path: 'scan',
+          });
           rows = await this.readGapInstanceRows(
             sample,
             'read_parquet(?, hive_partitioning = true, union_by_name = true)',

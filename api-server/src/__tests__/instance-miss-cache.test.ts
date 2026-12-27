@@ -251,10 +251,80 @@ describe('instance miss cache and health under miss timeouts', () => {
       expect(payload).not.toContain('7002');
       expect(payload).not.toContain('ArchivedA');
       expect(JSON.parse(payload).rowCount).toBe(2);
-      const timing = svc.getLastInstanceLookupTiming();
-      expect(timing?.instanceId).toBe(D2_ARCHIVED);
-      expect(timing?.rowCount).toBe(2);
-      expect(timing?.steps.some((step) => step.step === 'leanQuery')).toBe(true);
+      const timing = JSON.parse(payload) as { instanceId: string; rowCount: number; steps: Array<{ step: string }> };
+      expect(timing.instanceId).toBe(D2_ARCHIVED);
+      expect(timing.rowCount).toBe(2);
+      expect(timing.steps.some((step) => step.step === 'leanQuery')).toBe(true);
+    } finally {
+      debug.mockRestore();
+      logger.setLevel('info');
+    }
+  });
+
+  it('logs each concurrent lookup with its own instance id and row count', async () => {
+    const { logger } = await import('../utils/logger');
+    logger.setLevel('debug');
+    const debug = jest.spyOn(logger, 'debug').mockImplementation(() => undefined);
+    const original = internals().queryInstanceFromLeanFile.bind(svc);
+    jest.spyOn(internals(), 'queryInstanceFromLeanFile').mockImplementation(async (...args: unknown[]) => {
+      if (args[0] === D2_ARCHIVED) await new Promise((resolve) => setTimeout(resolve, 40));
+      return original(...args);
+    });
+    try {
+      const [archived, missing] = await Promise.all([
+        svc.getActivitiesByInstanceId(D2_ARCHIVED, 'D2'),
+        svc.getActivitiesByInstanceId(MISSING_ID, 'D2'),
+      ]);
+      expect(archived).toHaveLength(2);
+      expect(missing).toEqual([]);
+      const logged = debug.mock.calls
+        .filter((call) => call[0] === 'Archive instance lookup timing')
+        .map((call) => call[1] as { instanceId: string; rowCount: number; steps: Array<{ step: string }> });
+      expect(logged).toHaveLength(2);
+      const archivedTiming = logged.find((timing) => timing.instanceId === D2_ARCHIVED);
+      const missingTiming = logged.find((timing) => timing.instanceId === MISSING_ID);
+      expect(archivedTiming?.rowCount).toBe(2);
+      expect(missingTiming?.rowCount).toBe(0);
+      expect(archivedTiming?.steps.some((step) => step.step === 'leanQuery')).toBe(true);
+      expect(missingTiming?.steps.some((step) => step.step === 'leanQuery')).toBe(true);
+      expect(archivedTiming?.steps).not.toBe(missingTiming?.steps);
+    } finally {
+      debug.mockRestore();
+      logger.setLevel('info');
+    }
+  });
+
+  it('logs the unfinished step when a lookup times out', async () => {
+    const { logger } = await import('../utils/logger');
+    logger.setLevel('debug');
+    const debug = jest.spyOn(logger, 'debug').mockImplementation(() => undefined);
+    internals().instanceLookupTimeoutMs = 200;
+    const db = internals().instanceDb!;
+    const originalAll = db.all.bind(db);
+    db.all = async (...args: unknown[]) => {
+      const sql = String(args[0] ?? '');
+      if (!sql.startsWith('DESCRIBE') && sql.includes('SELECT') && sql.includes('read_parquet')) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      return originalAll(...args);
+    };
+    try {
+      expect(await svc.getActivitiesByInstanceId(D2_ARCHIVED, 'D2')).toEqual([]);
+      const timingCall = debug.mock.calls.find((call) => call[0] === 'Archive instance lookup timing');
+      expect(timingCall).toBeDefined();
+      const timing = timingCall?.[1] as {
+        instanceId: string;
+        timedOut: boolean;
+        rowCount: number;
+        steps: Array<{ step: string; ms: number; unfinished?: boolean }>;
+      };
+      expect(timing.instanceId).toBe(D2_ARCHIVED);
+      expect(timing.timedOut).toBe(true);
+      expect(timing.rowCount).toBe(0);
+      const unfinished = timing.steps.find((step) => step.unfinished);
+      expect(unfinished?.step).toBe('leanQuery');
+      expect(unfinished?.ms).toBeGreaterThan(0);
+      expect(JSON.stringify(timing)).not.toMatch(/membership/i);
     } finally {
       debug.mockRestore();
       logger.setLevel('info');

@@ -55,9 +55,13 @@ if (!archive.isAvailable()) {
 
 await archive.refreshGapRootRanges();
 const indexes = archive.describeGapRootIndexes();
+let timing = null;
+logger.debug = (message, ...args) => {
+  if (message === 'Archive instance lookup timing') timing = args[0] ?? null;
+};
+logger.setLevel('debug');
 const started = Date.now();
 const rows = await archive.getActivitiesByInstanceId(instanceId, gameArg);
-const timing = archive.getLastInstanceLookupTiming();
 
 console.log(JSON.stringify({
   instanceId,
