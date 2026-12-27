@@ -134,10 +134,7 @@
             ],
             "scripts": [],
             "exclude": [
-              "src/app/utils/mobile-chip-tap-hit-guard.spec.ts",
-              "src/app/utils/decrypt-overlay-source-guard.spec.ts",
-              "src/app/utils/tyra-caption-template.spec.ts",
-              "src/app/utils/time-story-segment-click-guard.spec.ts"
+              "src/**/*.source-guard.spec.ts"
             ]
           }
         },
