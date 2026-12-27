@@ -116,13 +116,14 @@ describe('pgcr archive instance lookup recovery', () => {
       expect(waited).toBeLessThan(1500); // did not wait for the slow scan
 
       await waitFor(() => internals().instanceDb !== dbBefore); // swapped to a fresh handle
+      await slowQuery.catch(() => undefined);
+      internals().instanceLookupTimeoutMs = 10_000;
       const second = await svc.getActivitiesByInstanceId(D2_ARCHIVED, 'D2');
       clearInterval(sampler);
 
       expect(second).toHaveLength(2);
       expect(second.every((r) => r.game === 'D2' && r.instance_id === D2_ARCHIVED)).toBe(true);
       expect(nullSightings).toEqual([]); // never a window with no instance DuckDB
-      await slowQuery.catch(() => undefined);
     });
 
     it('never throws "Archive not available" because the instance DuckDB is missing; it re-initialises', async () => {
@@ -336,6 +337,8 @@ describe('pgcr archive instance lookup recovery', () => {
       const slow = await request(app).get(`/pgcr/${D2_ARCHIVED}?game=D2&archiveOnly=1`);
       expect(slow.status).toBe(404); // timed out: a miss, never a hang
       await waitFor(() => internals().instanceDb !== dbBefore);
+      await slowQuery.catch(() => undefined);
+      internals().instanceLookupTimeoutMs = 10_000;
 
       const after = await request(app).get(`/pgcr/${D2_ARCHIVED}?game=D2&archiveOnly=1`);
       expect(after.status).toBe(200);

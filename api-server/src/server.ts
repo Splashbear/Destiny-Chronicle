@@ -22,6 +22,7 @@ import { PartnerNameRefresher } from './services/partner-name-refresh.service';
 import { d1PlayedWithJobs } from './services/d1-played-with-jobs';
 import { installCors } from './http/cors';
 import { freeGiB, getPgcrLimiterStats, installApiGuard, serverStartedAt, SELF_CHECK_TOKEN } from './usage/usage';
+import { readMemoryHealth } from './usage/memory-health';
 import { startMaintenance } from './usage/maintenance';
 import { installUsageAdminRoute } from './usage/usage-admin';
 import { D1CharacterStatusService } from './services/d1-character-status.service';
@@ -97,6 +98,18 @@ async function startServer(): Promise<void> {
 
   const watermarkService = new WatermarkService(config.watermarkPath);
   await watermarkService.load();
+  // A moved watermark can make a previously uncovered id readable from the archive.
+  let watermarkSeen = watermarkService.getWatermark()?.max_instance_id ?? '';
+  const watermarkTimer = setInterval(() => {
+    void watermarkService.load().then(() => {
+      const next = watermarkService.getWatermark()?.max_instance_id ?? '';
+      if (next !== watermarkSeen) {
+        watermarkSeen = next;
+        archiveService.clearInstanceMissCache();
+      }
+    });
+  }, 60_000);
+  watermarkTimer.unref?.();
 
   // Fix-on-view services (optional)
   let fixOnViewService: FixOnViewService | undefined;
@@ -242,6 +255,7 @@ async function startServer(): Promise<void> {
       max_queue: limiter.max_queue,
       busy_503_count: limiter.busy_503_count,
       saturated_for_ms: limiter.saturated_for_ms,
+      ...readMemoryHealth(),
     };
     if (busy) {
       res.status(503).json(body);

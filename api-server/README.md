@@ -94,7 +94,7 @@ Get activities for multiple players in a single request.
 ### Admin/Debug Endpoints
 
 ### `GET /health`
-Health check endpoint showing server status and archive availability.
+Health check endpoint showing server status and archive availability. It also reports process memory and a commit warning. See `docs/API_WATCHDOG.md` for the external health watchdog.
 
 ### `GET /api/pgcr/watermark`
 Returns current coverage watermark information.

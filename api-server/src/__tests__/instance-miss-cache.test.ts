@@ -1,0 +1,190 @@
+/**
+ * Negative cache and miss-burst behavior for single-game instance lookup.
+ */
+import * as fs from 'fs/promises';
+import * as os from 'os';
+import * as path from 'path';
+import express from 'express';
+import request from 'supertest';
+import { ArchiveService } from '../services/archive.service';
+
+const D2_ARCHIVED = '17309999998';
+const COLLIDE_ID = '500000123';
+const MISSING_ID = '17399999999';
+const SLOW_SQL = 'SELECT sum(hash(i)) AS s FROM range(90000000) t(i)';
+
+describe('instance miss cache and health under miss timeouts', () => {
+  let tmp: string;
+  let leanPath: string;
+  let svc: ArchiveService;
+  const internals = () => svc as unknown as {
+    instanceLookupTimeoutMs: number;
+    instanceMissCache: Map<string, number>;
+    instanceMissCacheTtlMs: number;
+    queryInstanceFromLeanFile: (...args: unknown[]) => Promise<unknown>;
+    instanceDbAll: (sql: string) => Promise<unknown>;
+    instanceDb: { all: (...args: unknown[]) => Promise<unknown> } | null;
+  };
+
+  beforeAll(async () => {
+    tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'pgcr-miss-'));
+    leanPath = path.join(tmp, 'lean.parquet');
+    const { Database } = await import('duckdb-async');
+    const seed = await Database.create(':memory:');
+    const q = (p: string) => p.replace(/\\/g, '/');
+    await seed.all(`CREATE TABLE lean (
+      instance_id BIGINT, period TIMESTAMP, activity_hash UINTEGER, director_activity_hash UINTEGER,
+      mode SMALLINT, membership_id BIGINT, membership_type TINYINT, display_name VARCHAR,
+      character_id BIGINT, completed BOOLEAN, deaths INTEGER, kills INTEGER, assists INTEGER,
+      duration_seconds INTEGER, standing INTEGER, starting_phase_index INTEGER, fireteam_id VARCHAR,
+      is_private BOOLEAN, dump_id VARCHAR, game VARCHAR, mid_bucket BIGINT)`);
+    await seed.all(`INSERT INTO lean VALUES
+      (${D2_ARCHIVED}, '2025-03-16 21:43:05', 1, 1, 4, 7001, 2, 'ArchivedA', 2305843009400000001, true, 1, 2, 3, 600, 0, 0, '', false, '', 'D2', 115),
+      (${D2_ARCHIVED}, '2025-03-16 21:43:05', 1, 1, 4, 7002, 2, 'ArchivedB', 2305843009400000004, true, 1, 2, 3, 600, 0, 0, '', false, '', 'D2', 115),
+      (${COLLIDE_ID}, '2025-03-16 21:43:05', 1, 1, 4, 2001, 2, 'LegacyA', 2305843009400000002, true, 1, 2, 3, 600, 0, 0, '', false, '', 'D1', 115),
+      (${COLLIDE_ID}, '2025-03-16 21:43:05', 1, 1, 4, 2002, 2, 'LegacyB', 2305843009400000005, true, 1, 2, 3, 600, 0, 0, '', false, '', 'D1', 115),
+      (${COLLIDE_ID}, '2025-03-16 21:43:05', 1, 1, 4, 9001, 2, 'ModernA', 2305843009400000003, true, 1, 2, 3, 600, 0, 0, '', false, '', 'D2', 115),
+      (${COLLIDE_ID}, '2025-03-16 21:43:05', 1, 1, 4, 9002, 2, 'ModernB', 2305843009400000006, true, 1, 2, 3, 600, 0, 0, '', false, '', 'D2', 115)`);
+    await seed.all(`COPY lean TO '${q(leanPath)}' (FORMAT PARQUET)`);
+    await seed.close();
+  });
+
+  afterAll(async () => {
+    await fs.rm(tmp, { recursive: true, force: true }).catch(() => undefined);
+  });
+
+  beforeEach(async () => {
+    svc = new ArchiveService(leanPath, '', '', '', '');
+    await svc.initialize();
+    internals().instanceLookupTimeoutMs = 10_000;
+  });
+
+  afterEach(async () => {
+    const deadline = Date.now() + 15_000;
+    while ((svc as unknown as { abandonedInstanceQueries: number }).abandonedInstanceQueries > 0 && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  });
+
+  it('caches a completed miss by game and instance id, and does not hide a later archive row', async () => {
+    expect(await svc.getActivitiesByInstanceId(MISSING_ID, 'D2')).toEqual([]);
+    expect(internals().instanceMissCache.has(`D2|${MISSING_ID}`)).toBe(true);
+    expect(internals().instanceMissCache.has(`D1|${MISSING_ID}`)).toBe(false);
+
+    const spy = jest.spyOn(internals(), 'queryInstanceFromLeanFile');
+    expect(await svc.getActivitiesByInstanceId(MISSING_ID, 'D2')).toEqual([]);
+    expect(spy).not.toHaveBeenCalled();
+
+    expect(await svc.getActivitiesByInstanceId(COLLIDE_ID, 'D1')).toHaveLength(2);
+    expect(await svc.getActivitiesByInstanceId(COLLIDE_ID, 'D2')).toHaveLength(2);
+
+    svc.clearInstanceMissCache();
+    const after = jest.spyOn(internals(), 'queryInstanceFromLeanFile');
+    expect(await svc.getActivitiesByInstanceId(MISSING_ID, 'D2')).toEqual([]);
+    expect(after).toHaveBeenCalled();
+    expect(await svc.getActivitiesByInstanceId(D2_ARCHIVED, 'D2')).toHaveLength(2);
+  });
+
+  it('does not let a D2 miss hide the same instance id on D1', async () => {
+    expect(await svc.getActivitiesByInstanceId(MISSING_ID, 'D2')).toEqual([]);
+    expect(internals().instanceMissCache.has(`D2|${MISSING_ID}`)).toBe(true);
+    const d1 = await svc.getActivitiesByInstanceId(MISSING_ID, 'D1');
+    expect(d1).toEqual([]);
+    expect(internals().instanceMissCache.has(`D1|${MISSING_ID}`)).toBe(true);
+  });
+
+  it('expires a cached miss and does not cache a timeout as a real miss', async () => {
+    internals().instanceMissCacheTtlMs = 20;
+    expect(await svc.getActivitiesByInstanceId(MISSING_ID, 'D2')).toEqual([]);
+    await new Promise((r) => setTimeout(r, 30));
+    const spy = jest.spyOn(internals(), 'queryInstanceFromLeanFile');
+    expect(await svc.getActivitiesByInstanceId(MISSING_ID, 'D2')).toEqual([]);
+    expect(spy).toHaveBeenCalled();
+
+    internals().instanceLookupTimeoutMs = 200;
+    const original = internals().queryInstanceFromLeanFile.bind(svc);
+    jest.spyOn(internals(), 'queryInstanceFromLeanFile').mockImplementation(async (...args: unknown[]) => {
+      await internals().instanceDbAll(SLOW_SQL);
+      return original(...args);
+    });
+    expect(await svc.getActivitiesByInstanceId(D2_ARCHIVED, 'D2')).toEqual([]);
+    expect(internals().instanceMissCache.has(`D2|${D2_ARCHIVED}`)).toBe(false);
+  });
+
+  it('keeps /health under 1s while miss lookups are timing out', async () => {
+    const { readMemoryHealth, setMemoryHealthSampleForTest } = await import('../usage/memory-health');
+    setMemoryHealthSampleForTest({ privateMb: 100, commitUsedMb: 1000, commitLimitMb: 8000, commitFreeMb: 7000 });
+    internals().instanceLookupTimeoutMs = 250;
+    const original = internals().queryInstanceFromLeanFile.bind(svc);
+    jest.spyOn(internals(), 'queryInstanceFromLeanFile').mockImplementation(async () => {
+      await internals().instanceDbAll(SLOW_SQL);
+      return original(MISSING_ID, 'D2');
+    });
+    const app = express();
+    app.get('/health', (_req, res) => {
+      const memory = readMemoryHealth();
+      res.json({ status: 'ok', ...memory });
+    });
+    const burst = Promise.all(
+      Array.from({ length: 6 }, (_, i) => svc.getActivitiesByInstanceId(String(17390000000 + i), 'D2'))
+    );
+    let lag = 0;
+    const tick = Date.now();
+    const timer = setTimeout(() => {
+      lag = Date.now() - tick;
+    }, 20);
+    const started = Date.now();
+    const health = await request(app).get('/health');
+    expect(health.status).toBe(200);
+    expect(health.body.status).toBe('ok');
+    expect(health.body.memory_rss_mb).toBeGreaterThan(0);
+    expect(Date.now() - started).toBeLessThan(1000);
+    await new Promise((r) => setTimeout(r, 40));
+    clearTimeout(timer);
+    expect(lag).toBeLessThan(1000);
+    await burst;
+  });
+
+  it('does not start a second scan while a timed-out scan is still running', async () => {
+    internals().instanceLookupTimeoutMs = 200;
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const seen = new Set<unknown>();
+    const arm = () => {
+      const db = internals().instanceDb as { all: (...args: unknown[]) => Promise<unknown> } | null;
+      if (!db || seen.has(db)) return;
+      seen.add(db);
+      const originalAll = db.all.bind(db);
+      db.all = async (...args: unknown[]) => {
+        const sql = String(args[0] ?? '');
+        if (sql === SLOW_SQL) {
+          inFlight++;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          try {
+            return await originalAll(...args);
+          } finally {
+            inFlight--;
+          }
+        }
+        return originalAll(...args);
+      };
+    };
+    arm();
+    const original = internals().queryInstanceFromLeanFile.bind(svc);
+    jest.spyOn(internals(), 'queryInstanceFromLeanFile').mockImplementation(async (...args: unknown[]) => {
+      arm();
+      await internals().instanceDbAll(SLOW_SQL);
+      return original(...args);
+    });
+    const first = svc.getActivitiesByInstanceId('17390000001', 'D2');
+    await new Promise((r) => setTimeout(r, 40));
+    const second = svc.getActivitiesByInstanceId('17390000002', 'D2');
+    expect(await first).toEqual([]);
+    expect(await second).toEqual([]);
+    expect(maxInFlight).toBe(1);
+    const deadline = Date.now() + 5000;
+    while (inFlight > 0 && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  });
+});

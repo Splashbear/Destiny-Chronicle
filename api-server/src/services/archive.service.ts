@@ -71,6 +71,10 @@ export interface PlayerActivitiesResult {
 interface InstanceLookupCtx {
   cancelled: boolean;
   running: number;
+  timedOut: boolean;
+  abandoned: boolean;
+  /** Read error, partial roster, or refused assemble. Not a proven absence. */
+  incomplete: boolean;
 }
 
 /** Thrown inside a cancelled lookup so it stops issuing queries instead of leaking work. */
@@ -207,6 +211,18 @@ export class ArchiveService {
   private static readonly INSTANCE_DB_RETRY_COOLDOWN_MS = 1000;
   /** After interrupt, how long a timed-out query gets to unwind before the DuckDB is replaced. */
   private instanceCancelGraceMs = 250;
+  /**
+   * Timed-out instance queries that are still running on a replaced DuckDB.
+   * A new lookup waits for these to finish instead of starting a second scan.
+   */
+  private abandonedInstanceQueries = 0;
+  /** Completed archive misses only. Timeouts are not stored here. */
+  private instanceMissCache = new Map<string, number>();
+  private instanceMissCacheTtlMs = Math.max(
+    1000,
+    parseInt(process.env.PGCR_INSTANCE_MISS_TTL_MS || '30000', 10) || 30000
+  );
+  private static readonly INSTANCE_MISS_CACHE_MAX = 4096;
 
   constructor(
     leanActivitiesPath: string,
@@ -356,6 +372,13 @@ export class ArchiveService {
     const ctx = this.instanceLookupCtx.getStore();
     return this.enqueueInstanceDb(async () => {
       if (ctx?.cancelled) throw new InstanceLookupCancelled();
+      // A timed-out scan may still be running on the previous DuckDB. Starting
+      // another scan beside it is what let a miss burst pin the event loop.
+      while (this.abandonedInstanceQueries > 0) {
+        if (ctx?.cancelled) throw new InstanceLookupCancelled();
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
+      if (ctx?.cancelled) throw new InstanceLookupCancelled();
       if (ctx) ctx.running++;
       try {
         return await withDuckDbRetry(
@@ -373,7 +396,13 @@ export class ArchiveService {
           }
         );
       } finally {
-        if (ctx) ctx.running--;
+        if (ctx) {
+          ctx.running--;
+          if (ctx.abandoned && ctx.running <= 0) {
+            ctx.abandoned = false;
+            this.abandonedInstanceQueries = Math.max(0, this.abandonedInstanceQueries - 1);
+          }
+        }
       }
     });
   }
@@ -391,6 +420,13 @@ export class ArchiveService {
       throw error;
     }
     return db;
+  }
+
+  private async waitForAbandonedInstanceQueries(): Promise<void> {
+    const deadline = Date.now() + 30_000;
+    while (this.abandonedInstanceQueries > 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
   }
 
   /** Close a replaced DuckDB without ever waiting on it (a stuck scan must not block recovery). */
@@ -414,14 +450,31 @@ export class ArchiveService {
    * not. A lookup that merely waited in the queue never interrupts or resets anything, and a
    * cancelled lookup stops issuing queries (no leaked work blocking later lookups).
    */
-  private async withInstanceLookupTimeout<T>(work: () => Promise<T>, fallback: T): Promise<T> {
-    const ctx: InstanceLookupCtx = { cancelled: false, running: 0 };
+  private markInstanceLookupIncomplete(): void {
+    const ctx = this.instanceLookupCtx.getStore();
+    if (ctx) ctx.incomplete = true;
+  }
+
+  private async withInstanceLookupTimeout<T>(
+    work: () => Promise<T>,
+    fallback: T,
+    status?: { timedOut: boolean; incomplete?: boolean }
+  ): Promise<T> {
+    const ctx: InstanceLookupCtx = {
+      cancelled: false,
+      running: 0,
+      timedOut: false,
+      abandoned: false,
+      incomplete: false,
+    };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const run = this.instanceLookupCtx.run(ctx, async () => {
       try {
         const result = await work();
+        if (status && ctx.incomplete) status.incomplete = true;
         return ctx.cancelled ? fallback : result;
       } catch (err) {
+        if (status && ctx.incomplete) status.incomplete = true;
         if (ctx.cancelled) return fallback;
         throw err;
       }
@@ -432,12 +485,18 @@ export class ArchiveService {
         new Promise<T>((resolve) => {
           timer = setTimeout(() => {
             ctx.cancelled = true;
+            ctx.timedOut = true;
+            if (status) status.timedOut = true;
             const queryInFlight = ctx.running > 0;
             logger.warn('Archive instance lookup timed out; treating as miss', {
               timeoutMs: this.instanceLookupTimeoutMs,
               queryInFlight,
             });
-            if (queryInFlight) void this.cancelInstanceQuery(ctx);
+            if (queryInFlight) {
+              ctx.abandoned = true;
+              this.abandonedInstanceQueries++;
+              void this.cancelInstanceQuery(ctx);
+            }
             resolve(fallback);
           }, this.instanceLookupTimeoutMs);
         }),
@@ -499,7 +558,11 @@ export class ArchiveService {
         this.instanceDb = fresh;
         this.enqueueInstanceDb = createAsyncQueue();
         this.instanceDbRetryAfter = 0;
-        if (oldDb) this.closeInstanceDbQuietly(oldDb);
+        if (oldDb) {
+          // Closing a DuckDB while its timed-out statement is still running can
+          // leave that statement unresolved. Wait until the abandoned query ends.
+          void this.waitForAbandonedInstanceQueries().then(() => this.closeInstanceDbQuietly(oldDb));
+        }
       } else {
         this.instanceDbRetryAfter = Date.now() + ArchiveService.INSTANCE_DB_RETRY_COOLDOWN_MS;
         logger.error('Instance DuckDB not replaced; keeping the previous handle and retrying on a later lookup', {
@@ -778,19 +841,49 @@ export class ArchiveService {
 
     // Game + instance id: D1 and D2 ids overlap, so they must never share a lookup.
     const key = `${game ?? 'any'}|${id}`;
+    if (this.readInstanceMiss(key)) return [];
     const inflight = this.instanceInflight.get(key);
     if (inflight) return [...(await inflight)];
 
+    const status = { timedOut: false, incomplete: false };
     const lookup: Promise<LeanActivity[]> = this.withInstanceLookupTimeout(async () => {
       await this.ensureInstanceDb();
       return this.loadActivitiesByInstanceId(id, game);
-    }, []);
+    }, [], status);
     this.instanceInflight.set(key, lookup);
     try {
-      return [...(await lookup)];
+      const rows = [...(await lookup)];
+      // Only a completed empty read is a miss. Timeouts, read errors, partial
+      // rosters, and refused assembles are not cached as absent.
+      if (!status.timedOut && !status.incomplete && rows.length === 0) this.rememberInstanceMiss(key);
+      else if (rows.length > 0) this.instanceMissCache.delete(key);
+      return rows;
     } finally {
       if (this.instanceInflight.get(key) === lookup) this.instanceInflight.delete(key);
     }
+  }
+
+  /** Drop cached misses after roots, coverage, or overrides change. */
+  clearInstanceMissCache(): void {
+    this.instanceMissCache.clear();
+  }
+
+  private readInstanceMiss(key: string): boolean {
+    const until = this.instanceMissCache.get(key);
+    if (until == null) return false;
+    if (until <= Date.now()) {
+      this.instanceMissCache.delete(key);
+      return false;
+    }
+    return true;
+  }
+
+  private rememberInstanceMiss(key: string): void {
+    if (this.instanceMissCache.size >= ArchiveService.INSTANCE_MISS_CACHE_MAX) {
+      const oldest = this.instanceMissCache.keys().next().value;
+      if (oldest) this.instanceMissCache.delete(oldest);
+    }
+    this.instanceMissCache.set(key, Date.now() + this.instanceMissCacheTtlMs);
   }
 
   private async loadActivitiesByInstanceId(
@@ -826,6 +919,7 @@ export class ArchiveService {
           mode: fromIndex[0]?.mode,
           entryCount: fromIndex.length,
         });
+        this.markInstanceLookupIncomplete();
         return [];
       }
       if (fromIndex.length > 0) {
@@ -835,6 +929,7 @@ export class ArchiveService {
           entryCount: fromIndex.length,
         });
       }
+      if (fromLean.length > 0 && fromIndex.length === 0) this.markInstanceLookupIncomplete();
       return fromIndex;
     } catch (error) {
       if (error instanceof InstanceLookupCancelled) throw error; // timeout, not an archive failure
@@ -1079,6 +1174,7 @@ export class ArchiveService {
           binderError: /binder error/i.test(message),
           error: message,
         });
+        this.markInstanceLookupIncomplete();
         return [];
       }
 
@@ -1091,6 +1187,7 @@ export class ArchiveService {
           rosterSize: midBucketRows.length,
           maxRoster: this.d1InstanceMaxRoster,
         });
+        this.markInstanceLookupIncomplete();
         return [];
       }
 
@@ -1143,6 +1240,7 @@ export class ArchiveService {
           binderError: /binder error/i.test(message),
           error: message,
         });
+        this.markInstanceLookupIncomplete();
         return [];
       }
     }
@@ -1197,6 +1295,7 @@ export class ArchiveService {
       const fingerprint = await fingerprintRoot(root);
       if (!fingerprint) {
         // Cannot identify the root: nothing about it can be trusted, so it stays unknown.
+        if (this.rootFingerprints.has(root)) this.clearInstanceMissCache();
         this.rootFingerprints.delete(root);
         this.gapRootRanges.delete(root);
         this.gapRootIndexes.delete(root);
@@ -1207,6 +1306,7 @@ export class ArchiveService {
         this.rootFingerprints.set(root, fingerprint);
         this.gapRootRanges.delete(root);
         this.rootProbeBackoffUntil.delete(root);
+        this.clearInstanceMissCache();
       }
       if (!this.gapRootRanges.has(root)) {
         const cached = cache.get(root);
@@ -1235,6 +1335,7 @@ export class ArchiveService {
           const range = await this.probeGapRootRange(probeDb, root);
           if (range) {
             this.gapRootRanges.set(root, range);
+            this.clearInstanceMissCache();
             updates.set(root, { fingerprint, min: String(range.min), max: String(range.max) });
             logger.info('Gap root instance range probed', {
               root: nodePath.basename(root),
@@ -1267,6 +1368,7 @@ export class ArchiveService {
     const state = await loadInstanceIndex(root, fingerprint);
     if (state.status === 'valid') {
       if (!this.gapRootIndexes.has(root)) {
+        this.clearInstanceMissCache();
         logger.info('Instance index active for gap root', {
           root: nodePath.basename(root),
           rows: state.manifest.rows,
@@ -1461,6 +1563,7 @@ export class ArchiveService {
           binderError: /binder error/i.test(message),
           error: message,
         });
+        this.markInstanceLookupIncomplete();
         return [];
       }
     }
