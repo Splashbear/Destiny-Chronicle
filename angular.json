@@ -132,7 +132,10 @@
             "styles": [
               "src/styles.scss"
             ],
-            "scripts": []
+            "scripts": [],
+            "exclude": [
+              "src/**/*.source-guard.spec.ts"
+            ]
           }
         },
         "deploy": {
