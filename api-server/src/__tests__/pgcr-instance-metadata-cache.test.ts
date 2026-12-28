@@ -4,6 +4,8 @@ import * as os from 'os';
 import * as path from 'path';
 import { Database } from 'duckdb-async';
 import { ArchiveService } from '../services/archive.service';
+import { buildInstanceIndex } from '../utils/instance-index-builder';
+import { fingerprintRoot } from '../utils/root-fingerprint';
 import { endBucketReadTrace, type BucketReadTrace } from '../utils/instance-lookup-diagnostics';
 
 jest.setTimeout(60_000);
@@ -134,6 +136,98 @@ describe('instance lookup metadata cache and root-scan diagnostics', () => {
     expect([...traces.values()]).toEqual([
       { file: q(file), bytesRead: 132, rowGroupsRead: new Set<number>() },
     ]);
+  });
+});
+
+describe.each([false, true])('parquet metadata cache invalidation (indexed=%s)', (indexed) => {
+  let tmp: string;
+  let svc: ArchiveService | undefined;
+  let db: Database;
+
+  beforeAll(async () => {
+    tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'pgcr-metadata-invalidation-'));
+    db = await Database.create(':memory:');
+  });
+
+  afterAll(async () => {
+    await svc?.refreshGapRootRanges().catch(() => undefined);
+    await svc?.close().catch(() => undefined);
+    await db?.close().catch(() => undefined);
+    await fs.rm(tmp, { recursive: true, force: true }).catch(() => undefined);
+  });
+
+  it('returns rewritten rows after the root fingerprint changes and keeps the DB otherwise', async () => {
+    const root = path.join(tmp, 'root');
+    const file = (bucket: number) => q(path.join(root, `mid_bucket=${bucket}`, 'instances.parquet'));
+    const select = (bucket: number, name: string, extra = 0) => `
+      SELECT CAST(${INSTANCE} AS BIGINT) + CAST(i AS BIGINT) AS instance_id,
+             '2025-03-16 21:43:05' AS period,
+             1::UINTEGER AS activity_hash,
+             1::SMALLINT AS mode,
+             CAST(1000 + ${bucket} AS VARCHAR) AS membership_id,
+             CAST(i AS VARCHAR) AS character_id,
+             true AS completed,
+             0::INTEGER AS deaths,
+             600::INTEGER AS duration_seconds,
+             'D2' AS game,
+             '${name}' AS display_name
+      FROM range(${2048 + extra}) t(i)`;
+    for (const bucket of [0, 1]) {
+      await fs.mkdir(path.dirname(file(bucket)), { recursive: true });
+      await db.all(`COPY (${select(bucket, 'before')}) TO '${file(bucket)}' (FORMAT PARQUET)`);
+    }
+    if (indexed) await buildInstanceIndex({ root, threads: 1 });
+    const lean = path.join(tmp, 'lean.parquet');
+    await db.all(`COPY (SELECT * FROM (${select(0, 'before')}) WHERE false) TO '${q(lean)}' (FORMAT PARQUET)`);
+
+    svc = new ArchiveService(lean, '', '', '', '', root, true, '', false, '', []);
+    const internal = svc as unknown as Internals;
+    internal.rootRangeCachePath = '';
+    await svc.initialize();
+    await svc.refreshGapRootRanges();
+    expect(svc.describeGapRootIndexes()[0].indexActive).toBe(indexed);
+
+    const names = async () =>
+      (await svc!.getActivitiesByInstanceId(INSTANCE, 'D2'))
+        .map((r) => `${r.membership_id}:${r.display_name}`)
+        .sort();
+    expect(await names()).toEqual(['1000:before', '1001:before']);
+
+    const originalDb = internal.instanceDb;
+    const originalFingerprint = await fingerprintRoot(root);
+    await svc.refreshGapRootRanges();
+    expect(await names()).toEqual(['1000:before', '1001:before']);
+    expect(internal.instanceDb).toBe(originalDb);
+
+    const replacement = q(path.join(tmp, 'replacement.parquet'));
+    await db.all(`COPY (${select(0, 'after', 100)}) TO '${replacement}' (FORMAT PARQUET)`);
+    // Rewrite the existing file under the same path.
+    await fs.writeFile(file(0), await fs.readFile(replacement));
+    const bumped = new Date(Date.now() + 5000);
+    await fs.utimes(file(0), bumped, bumped);
+    const changedFingerprint = await fingerprintRoot(root);
+    expect(changedFingerprint).not.toBe(originalFingerprint);
+    if (indexed) {
+      // The index entries are unchanged; mark the index as reloaded for the new fingerprint.
+      const manifestPath = path.join(root, '_instance_index', 'manifest.json');
+      const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8')) as Record<string, unknown>;
+      manifest.fingerprint = changedFingerprint;
+      manifest.builtAt = bumped.toISOString();
+      await fs.writeFile(manifestPath, JSON.stringify(manifest));
+    }
+
+    await svc.refreshGapRootRanges();
+    expect(svc.describeGapRootIndexes()[0].indexActive).toBe(indexed);
+    const freshDb = internal.instanceDb;
+    expect(freshDb).toBeDefined();
+    expect(freshDb).not.toBe(originalDb);
+    const setting = await freshDb!.all("SELECT current_setting('parquet_metadata_cache') AS enabled");
+    expect(String(setting[0].enabled)).toBe('true');
+    expect(await names()).toEqual(['1000:after', '1001:before']);
+
+    await svc.refreshGapRootRanges();
+    expect(await names()).toEqual(['1000:after', '1001:before']);
+    expect(internal.instanceDb).toBe(freshDb);
   });
 });
 
