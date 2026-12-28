@@ -33,6 +33,7 @@ export interface PlayedWithAccount {
   status: 'ready' | 'building' | 'queued' | string;
   refreshing?: boolean;
   included: boolean;
+  error?: string;
   games?: number;
   bungieGames?: number;
   d1Games?: number;
@@ -385,7 +386,7 @@ export class PgcrApiService {
 
   async fetchPlayedWithStats(
     membershipIds: string[],
-    opts: { include?: string[]; sortBy?: string; game?: 'D1' | 'D2' } = {}
+    opts: { include?: string[]; sortBy?: string; game?: 'D1' | 'D2'; membershipTypes?: Record<string, number> } = {}
   ): Promise<PlayedWithApiResult | null> {
     if (!environment.enablePlayedWith) {
       return null;
@@ -419,6 +420,7 @@ export class PgcrApiService {
             sortBy: opts.sortBy,
             limit: 500,
             game: opts.game,
+            ...(opts.game === 'D1' && opts.membershipTypes ? { membershipTypes: opts.membershipTypes } : {}),
           },
           { headers: this.headers() }
         )

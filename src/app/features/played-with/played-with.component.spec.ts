@@ -93,6 +93,36 @@ describe('PlayedWithComponent reload guard', () => {
     c.ngOnDestroy();
   });
 
+  it('passes the selected D1 account platform and reloads when that platform changes', async () => {
+    const createSession = sessionSpy(readySession);
+    const c = makeComponent(createSession);
+    c.game = 'D1';
+    c.accounts = [
+      { id: '1001', label: 'Xbox', membershipType: 1 },
+      { id: '1002', label: 'PlayStation', membershipType: 2 },
+    ];
+    c.ngOnChanges({ accounts: new SimpleChange(undefined, c.accounts, true) });
+    await Promise.resolve();
+    expect(createSession.calls.mostRecent().args[2]).toEqual({
+      lookupKey: undefined, game: 'D1', membershipTypes: { '1001': 1 },
+    });
+
+    c.selectAccount('2:1002');
+    await Promise.resolve();
+    expect(createSession.calls.mostRecent().args[2]).toEqual({
+      lookupKey: undefined, game: 'D1', membershipTypes: { '1002': 2 },
+    });
+
+    const prev = c.accounts;
+    c.accounts = [prev[0], { id: '1002', label: 'PlayStation', membershipType: 1 }];
+    c.ngOnChanges({ accounts: new SimpleChange(prev, c.accounts, false) });
+    await Promise.resolve();
+    expect(createSession.calls.mostRecent().args[2]).toEqual({
+      lookupKey: undefined, game: 'D1', membershipTypes: { '1002': 1 },
+    });
+    c.ngOnDestroy();
+  });
+
   it('passes partnerLookupKey into createSession', async () => {
     const createSession = sessionSpy(readySession);
     const c = makeComponent(createSession);
@@ -124,13 +154,16 @@ describe('PlayedWithComponent reload guard', () => {
     });
     const c = makeComponent(createSession);
     c.game = 'D1';
-    c.accounts = [{ id: 'd1xbox', label: 'Guardian (Xbox)' }];
+    c.accounts = [{ id: 'd1xbox', label: 'Guardian (Xbox)', membershipType: 1 }];
     c.ngOnChanges({ accounts: new SimpleChange(undefined, c.accounts, true) });
     await Promise.resolve();
     expect(c.d1Error).toBeTrue();
     expect(c.loading).toBeFalse();
     c.retryD1Load();
     await Promise.resolve();
+    expect(createSession.calls.mostRecent().args[2]).toEqual({
+      lookupKey: undefined, game: 'D1', membershipTypes: { d1xbox: 1 },
+    });
     expect(c.d1Error).toBeFalse();
     expect(c.sortedPartners.length).toBe(1);
     c.ngOnDestroy();
@@ -215,10 +248,12 @@ describe('PlayedWithComponent reload guard', () => {
     const createSession = sessionSpy(readySession);
     const c = makeComponent(createSession);
     c.game = 'D1';
-    c.accounts = [{ id: 'd1a', label: 'A (Xbox)' }];
+    c.accounts = [{ id: 'd1a', label: 'A (Xbox)', membershipType: 1 }];
     c.ngOnChanges({ accounts: new SimpleChange(undefined, c.accounts, true) });
     await Promise.resolve();
-    expect(createSession.calls.mostRecent().args[2].game).toBe('D1');
+    expect(createSession.calls.mostRecent().args[2]).toEqual({
+      lookupKey: undefined, game: 'D1', membershipTypes: { d1a: 1 },
+    });
     c.ngOnDestroy();
   });
 
@@ -341,6 +376,28 @@ describe('PlayedWithComponent reload guard', () => {
     expect(el.querySelector('select')?.className || '').toMatch(/min-h-\[44px\]/);
     expect(el.querySelector('button')?.className || '').toMatch(/min-h-\[44px\]/);
     expect(el.textContent || '').toContain('playedWith.d1Error');
+    c.ngOnDestroy();
+  });
+
+  it('keeps the same Destiny 1 membership id on two platforms as separate requests', async () => {
+    const createSession = sessionSpy(readySession);
+    const c = makeComponent(createSession);
+    c.game = 'D1';
+    c.accounts = [
+      { id: '1001', label: 'Player (Xbox)', membershipType: 1 },
+      { id: '1001', label: 'Player (PlayStation)', membershipType: 2 },
+    ];
+    c.ngOnChanges({ accounts: new SimpleChange(undefined, c.accounts, true) });
+    await Promise.resolve();
+    expect(createSession.calls.mostRecent().args[2]).toEqual({
+      lookupKey: undefined, game: 'D1', membershipTypes: { '1001': 1 },
+    });
+    c.selectAccount('2:1001');
+    await Promise.resolve();
+    expect(createSession.calls.mostRecent().args[0]).toEqual(['1001']);
+    expect(createSession.calls.mostRecent().args[2]).toEqual({
+      lookupKey: undefined, game: 'D1', membershipTypes: { '1001': 2 },
+    });
     c.ngOnDestroy();
   });
 

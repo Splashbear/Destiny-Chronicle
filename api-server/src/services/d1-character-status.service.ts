@@ -1,6 +1,8 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { logger } from '../utils/logger';
+import { currentD1Timing } from '../utils/d1-played-with-timing';
+import { retryAfterMs, TransientHttpError, withTransientRetry } from '../utils/transient-retry';
 
 /**
  * Current (non-deleted) D1 characters per account, from Bungie's D1 account endpoint
@@ -25,7 +27,7 @@ interface CacheFile {
   entries: Record<string, D1CharacterCacheEntry>;
 }
 
-export type FetchLike = (url: string, init?: any) => Promise<{ ok: boolean; status: number; json(): Promise<any> }>;
+export type FetchLike = (url: string, init?: any) => Promise<{ ok: boolean; status: number; headers?: unknown; json(): Promise<any> }>;
 
 export interface D1CharacterStatusOptions {
   apiKey: string;
@@ -33,6 +35,7 @@ export interface D1CharacterStatusOptions {
   d1ApiRoot?: string;
   ttlMs?: number;
   timeoutMs?: number;
+  retryDelayMs?: number;
   fetchFn?: FetchLike;
   now?: () => number;
 }
@@ -53,6 +56,7 @@ export class D1CharacterStatusService {
   private readonly timeoutMs: number;
   private readonly fetchFn: FetchLike;
   private readonly now: () => number;
+  private readonly retryDelayMs: number;
   private cache: CacheFile | null = null;
   private inflight = new Map<string, Promise<Set<string> | null>>();
   private writeChain: Promise<void> = Promise.resolve();
@@ -63,6 +67,7 @@ export class D1CharacterStatusService {
     this.d1ApiRoot = (opts.d1ApiRoot || 'https://www.bungie.net/d1/Platform').replace(/\/+$/, '');
     this.ttlMs = opts.ttlMs ?? D1_CHARACTER_TTL_MS;
     this.timeoutMs = opts.timeoutMs ?? 5000;
+    this.retryDelayMs = opts.retryDelayMs ?? 500;
     this.fetchFn = opts.fetchFn ?? ((url, init) => fetch(url, init) as any);
     this.now = opts.now ?? (() => Date.now());
   }
@@ -125,7 +130,13 @@ export class D1CharacterStatusService {
       }
       // Account not found for this platform (wrong membershipType / no D1 account).
       if (code === 1601 || code === 1620 || code === 1618 || res.status === 404) return null;
-      throw new Error(`Bungie D1 account error: HTTP ${res.status} ${body?.ErrorStatus ?? ''}`.trim());
+      const message = `Bungie D1 account error: HTTP ${res.status} ${body?.ErrorStatus ?? ''}`.trim();
+      // Bungie also reports throttling in the response body (ErrorCode 35 / 36 / 51 / 1672).
+      const throttled = code === 35 || code === 36 || code === 51 || code === 1672;
+      if (res.status === 429 || res.status >= 500 || throttled) {
+        throw new TransientHttpError(message, res.status >= 500 ? res.status : 429, retryAfterMs(res.headers));
+      }
+      throw new Error(message);
     } finally {
       clearTimeout(t);
     }
@@ -138,7 +149,8 @@ export class D1CharacterStatusService {
   async getCurrentCharacterIds(membershipId: string, membershipType?: number | null): Promise<Set<string> | null> {
     if (!/^\d+$/.test(String(membershipId))) return null;
     const types = membershipType && D1_MEMBERSHIP_TYPES.includes(membershipType) ? [membershipType] : D1_MEMBERSHIP_TYPES;
-    const flightKey = `${types.join(',')}|${membershipId}`;
+    // A D1 Played With build retries transient errors; keep it separate from ordinary lookups.
+    const flightKey = `${types.join(',')}|${membershipId}${currentD1Timing() ? '|retry' : ''}`;
     const existing = this.inflight.get(flightKey);
     if (existing) return existing;
     const p = this.resolve(membershipId, types).finally(() => this.inflight.delete(flightKey));
@@ -155,13 +167,21 @@ export class D1CharacterStatusService {
     if (!this.apiKey) {
       const stale = types.map(ty => c.entries[d1CharacterCacheKey(ty, membershipId)]).find(Boolean);
       if (stale) return new Set(stale.characterIds);
-      logger.warn('D1 character filter skipped: no Bungie API key and no cache', { membershipId });
+      logger.warn('D1 character filter skipped: no Bungie API key and no cache');
       return null;
     }
     let lastError: unknown = null;
     for (const ty of types) {
       try {
-        const ids = await this.fetchCurrent(ty, membershipId);
+        const ids = currentD1Timing()
+          ? await withTransientRetry(() => this.fetchCurrent(ty, membershipId), {
+              attempts: 4,
+              baseDelayMs: this.retryDelayMs,
+              maxDelayMs: 30_000,
+              onRetry: (error, attempt, delayMs) =>
+                logger.warn('Retrying Bungie D1 character lookup', { attempt, delayMs, error: String(error) }),
+            })
+          : await this.fetchCurrent(ty, membershipId);
         if (ids === null) continue;
         c.entries[d1CharacterCacheKey(ty, membershipId)] = {
           game: 'D1', membershipType: ty, membershipId, characterIds: ids, fetchedAt: new Date(this.now()).toISOString(),
@@ -174,11 +194,12 @@ export class D1CharacterStatusService {
     }
     const stale = types.map(ty => c.entries[d1CharacterCacheKey(ty, membershipId)]).find(Boolean);
     if (stale) {
-      logger.warn('D1 character refresh failed; using stale cache', { membershipId, error: String(lastError) });
+      logger.warn('D1 character refresh failed; using stale cache', { error: String(lastError) });
       return new Set(stale.characterIds);
     }
+    const timing = currentD1Timing();
+    if (timing && lastError) timing.characterFilterUnavailable = true;
     logger.warn('D1 character filter skipped (fail open): Bungie unavailable and no cache', {
-      membershipId,
       error: lastError ? String(lastError) : 'no D1 account found',
     });
     return null;

@@ -17,6 +17,7 @@ import { pickNext, SummaryStore, QueueItem, BuildProgress } from '../services/pl
 import { AccountSummary, AccountSummaryBuilder, readAccountSummary, writeAccountSummary } from '../services/played-with-account';
 import { accountInfo, BungieLite, fetchMissing, historyAbove, PostArchiveStore, rosterAllowed } from '../services/post-archive';
 import { isSocialHubActivity } from '../utils/social-hubs';
+import { D1IndexMaintenance, openD1Worker, readD1Seeds } from './d1-played-with.worker';
 
 const env = process.env;
 /** Archive API base. Read at call time so a rebuild script can set PLAYED_WITH_SUMMARY_API after this module loads. */
@@ -222,11 +223,29 @@ async function main(): Promise<void> {
   const key = bungieKey();
   const post = new PostArchiveStore((env.PLAYED_WITH_POST_ARCHIVE_DIR || '').trim() || path.join(path.dirname(path.resolve(dir)), 'pgcr_post_archive'));
   log('worker start', { api: summaryApiBase(), refreshHours: REFRESH_MS / 3600_000, bungie: !!key, postArchive: post.root });
+  const d1Enabled = !!cfg.d1Roots?.length && !/^(0|false|off)$/i.test(env.D1_PLAYED_WITH_WORKER || '');
+  let d1: Awaited<ReturnType<typeof openD1Worker>> | null = null;
+  const d1Index = new D1IndexMaintenance(cfg);
+  let d1RetryAt = 0;
   for (;;) {
+    let d1Worked = false;
+    if (d1Enabled && Date.now() >= d1RetryAt) {
+      try {
+        d1Index.check();
+        if (!d1 && readD1Seeds(dir).length) d1 = await openD1Worker(cfg, dir);
+        if (d1) d1Worked = await d1.worker.runNext();
+      } catch (e) {
+        log('D1 worker failed, retrying later', { error: String(e) });
+        d1RetryAt = Date.now() + Math.max(IDLE_MS, 60_000);
+      }
+    }
     const q = store.readQueue(); const added = store.ingest(q); store.writeQueue(q);
     if (added) log('enqueued', { added });
     const it = pickNext(q, REFRESH_MS);
-    if (!it) { await sleep(IDLE_MS); continue; }
+    if (!it) {
+      if (!d1Worked) await sleep(IDLE_MS);
+      continue;
+    }
     const svc = new PlayedWithService(cfg);
     const deps: BuildDeps = { svc, cfg, dir, bungie: key ? new BungieLite(key) : null, post };
     try { await processOne(store, deps, it); }

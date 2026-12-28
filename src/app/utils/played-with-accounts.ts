@@ -3,6 +3,7 @@ import { parseAccountKey } from './account-key';
 export interface PlayedWithAccountChoice {
   id: string;
   label: string;
+  membershipType?: number;
 }
 
 /**
@@ -16,27 +17,46 @@ export function playedWithMembershipIdFromAccountKeys(
   currentId: string | null | undefined,
   game: 'D1' | 'D2' = 'D2'
 ): string | null {
+  return playedWithAccountFromAccountKeys(accountKeys, accounts, currentId ? { id: currentId } : null, game)?.id ?? null;
+}
+
+/** Account-card selection. Destiny 1 matches platform as well as membership id. */
+export function playedWithAccountFromAccountKeys(
+  accountKeys: readonly string[] | null | undefined,
+  accounts: readonly PlayedWithAccountChoice[] | null | undefined,
+  current: Pick<PlayedWithAccountChoice, 'id' | 'membershipType'> | null | undefined,
+  game: 'D1' | 'D2' = 'D2'
+): PlayedWithAccountChoice | null {
   if (!accountKeys?.length || !accounts?.length) {
     return null;
   }
-  const selectedIds = new Set<string>();
+  const selected: Array<{ membershipId: string; membershipType: number }> = [];
   for (const key of accountKeys) {
     const parsed = parseAccountKey(key);
     if (parsed?.game === game && parsed.membershipId) {
-      selectedIds.add(parsed.membershipId);
+      selected.push({ membershipId: parsed.membershipId, membershipType: parsed.membershipType });
     }
   }
-  if (!selectedIds.size) {
+  if (!selected.length) {
     return null;
   }
-  const matching = accounts.filter(account => selectedIds.has(account.id));
+  const matching = accounts.filter(account => selected.some(card =>
+    card.membershipId === account.id &&
+    (game !== 'D1' || account.membershipType == null || card.membershipType === account.membershipType)
+  ));
   if (!matching.length) {
     return null;
   }
-  if (currentId && matching.some(account => account.id === currentId)) {
-    return currentId;
+  if (current) {
+    const kept = matching.find(account =>
+      account.id === current.id &&
+      (game !== 'D1' || current.membershipType == null || account.membershipType == null || account.membershipType === current.membershipType)
+    );
+    if (kept) {
+      return kept;
+    }
   }
-  return matching[0].id;
+  return matching[0];
 }
 
 /** Destiny 2 profiles for the Played With account menu. A Destiny 1-only membership is omitted; a shared id stays when a Destiny 2 profile is loaded. */
@@ -59,6 +79,7 @@ export function d2PlayedWithAccounts(
 export function d1PlayedWithAccounts(
   players: readonly {
     membershipId?: string | null;
+    membershipType?: number | null;
     game?: string | null;
     displayName?: string | null;
     platform?: string | null;
@@ -70,6 +91,7 @@ export function d1PlayedWithAccounts(
 function playedWithAccountsForGame(
   players: readonly {
     membershipId?: string | null;
+    membershipType?: number | null;
     game?: string | null;
     displayName?: string | null;
     platform?: string | null;
@@ -80,15 +102,30 @@ function playedWithAccountsForGame(
   const accounts: PlayedWithAccountChoice[] = [];
   for (const player of players || []) {
     const id = String(player?.membershipId || '');
-    if (player?.game !== game || !id || seen.has(id)) {
+    const type = Number(player.membershipType);
+    // Destiny 1 keeps the same membership id on two platforms separate.
+    const seenKey = game === 'D1' && Number.isInteger(type) && type >= 1 && type <= 6 ? `${type}:${id}` : id;
+    if (player?.game !== game || !id || seen.has(seenKey)) {
       continue;
     }
-    seen.add(id);
+    seen.add(seenKey);
     const name = (player.displayName || '').trim() || `Account …${id.slice(-4)}`;
     const platform = (player.platform || '').trim();
-    accounts.push({ id, label: platform ? `${name} (${platform})` : name });
+    const label = platform ? `${name} (${platform})` : name;
+    if (game === 'D1' && Number.isInteger(type) && type >= 1 && type <= 6) {
+      accounts.push({ id, label, membershipType: type });
+    } else {
+      accounts.push({ id, label });
+    }
   }
   return accounts;
+}
+
+/** Dropdown value. Destiny 1 includes the platform so the same membership id on two platforms stays distinct. */
+export function playedWithAccountValue(account: PlayedWithAccountChoice, game: 'D1' | 'D2' = 'D2'): string {
+  return game === 'D1' && account.membershipType != null
+    ? `${account.membershipType}:${account.id}`
+    : account.id;
 }
 
 /** Membership ids Played With may request. */

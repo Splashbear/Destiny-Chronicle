@@ -29,7 +29,8 @@ import { UiI18nService } from '../../services/ui-i18n.service';
 import { PlayedWithBuildProgress } from '../../services/pgcr-api.service';
 import {
   PlayedWithAccountChoice,
-  playedWithMembershipIdFromAccountKeys,
+  playedWithAccountFromAccountKeys,
+  playedWithAccountValue,
 } from '../../utils/played-with-accounts';
 import { TextViewService } from '../../services/text-view.service';
 import { pageSections, playedWithDisplayName } from '../../utils/text-tab-rows';
@@ -59,12 +60,18 @@ export function formatBuildProgress(
 ): string {
   const n = (x: number) => x.toLocaleString('en-US');
   if (p) {
+    if (p.stage === 'loading_games' && !p.accountsTotal) {
+      return 'Loading game history…';
+    }
     if (p.stage === 'loading_games') {
       return `Loading game history: ${n(p.accountsLoaded)} of ${n(p.accountsTotal)} accounts (${n(p.games)} games found)`;
     }
     if (p.stage === 'scanning' && p.batchesTotal) {
       const pct = Math.floor(((p.batchesDone || 0) / p.batchesTotal) * 100);
       return `Scanning ${n(p.games)} games for fireteam members: ${pct}% (${n(p.batchesDone || 0)} of ${n(p.batchesTotal)} archive batches)`;
+    }
+    if (p.stage === 'scanning' && p.games) {
+      return `Scanning ${n(p.games)} games for fireteam members…`;
     }
     if (p.stage === 'ranking') {
       return `Ranking players you've played with across ${n(p.games)} games…`;
@@ -132,6 +139,8 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
   /** Emits the latest loaded partner rows for this game (for the opposite game's cross-game badge/card). */
   @Output() partnersLoaded = new EventEmitter<FireteamPartnerRow[]>();
   selectedId = '';
+  /** Platform of the selected Destiny 1 account. Undefined when the platform is unknown. */
+  selectedType: number | undefined;
   private accountKeysKey = '';
   /** Last FireteamStats partnersEpoch we emitted for — skip polls with unchanged data. */
   private lastEmittedPartnersEpoch = -1;
@@ -212,13 +221,24 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
       // Parent passes a fresh array each change-detection pass; only reload when the set
       // of ids actually changes. Otherwise every CD cycle restarted the load and discarded
       // the in-flight result, leaving the tab blank forever.
-      const key = membershipIdsKey((this.accounts || []).map(account => account.id));
+      const key = membershipIdsKey((this.accounts || []).map(account =>
+        this.game === 'D1' && account.membershipType != null
+          ? `${account.membershipType}:${account.id}`
+          : account.id
+      ));
       if (key !== this.idsKey || changes['accounts'].firstChange) {
         accountsChanged = key !== this.idsKey || changes['accounts'].firstChange;
-        const keepSelection = this.accounts.some(account => account.id === this.selectedId);
+        const matched = this.accounts.find(account => this.sameAccount(account));
+        const sameId = this.accounts.filter(account => account.id === this.selectedId);
+        // A lone account keeps its membership id when only the recorded platform changes.
+        const keep = matched || (sameId.length === 1 ? sameId[0] : undefined);
         this.idsKey = key;
-        if (!keepSelection) {
+        if (!keep) {
           this.selectedId = this.accounts[0]?.id || '';
+          this.selectedType = this.accounts[0]?.membershipType;
+        } else {
+          this.selectedId = keep.id;
+          this.selectedType = keep.membershipType;
         }
         this.buildWaitStartedAt = null;
         this.buildTimedOut = false;
@@ -238,14 +258,15 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
     }
 
     // Header cards share the site-wide account filter; mirror a matching card into the dropdown.
-    const fromCards = playedWithMembershipIdFromAccountKeys(
+    const fromCards = playedWithAccountFromAccountKeys(
       this.accountKeys,
       this.accounts,
-      this.selectedId,
+      this.selectedAccount() || null,
       this.game === 'D1' ? 'D1' : 'D2'
     );
-    if (fromCards && fromCards !== this.selectedId) {
-      this.selectedId = fromCards;
+    if (fromCards && !this.sameAccount(fromCards)) {
+      this.selectedId = fromCards.id;
+      this.selectedType = fromCards.membershipType;
       this.buildWaitStartedAt = null;
       this.buildTimedOut = false;
       this.closeSharedChronicle();
@@ -273,6 +294,10 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
       clearTimeout(this.pollTimer);
       this.pollTimer = null;
     }
+  }
+
+  d1RefreshProgress(progress: PlayedWithBuildProgress | null | undefined): string {
+    return formatBuildProgress('running', null, progress);
   }
 
   formatDuration(seconds: number): string {
@@ -341,7 +366,7 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
       if (acct?.id) accountLabelsById[acct.id] = acct.label;
     }
     const playerLabel =
-      (this.accounts || []).find(a => a.id === this.selectedId)?.label ||
+      this.selectedAccount()?.label ||
       (this.accounts || [])[0]?.label ||
       'Guardian';
     return buildSharedChronicleCard({
@@ -444,15 +469,37 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
     return pageSections([{ title: 'Played with', rows: this.sortedPartners }], this.pageSize, this.textPages);
   }
 
-  selectAccount(id: string): void {
-    if (!id || id === this.selectedId || !this.accounts.some(account => account.id === id)) {
+  accountValue(account: PlayedWithAccountChoice): string {
+    return playedWithAccountValue(account, this.game === 'D1' ? 'D1' : 'D2');
+  }
+
+  get selectedAccountValue(): string {
+    const account = this.selectedAccount();
+    return account ? this.accountValue(account) : this.selectedId;
+  }
+
+  selectAccount(value: string): void {
+    const account = this.accounts.find(item => this.accountValue(item) === value)
+      || this.accounts.find(item => item.id === value);
+    if (!account || this.sameAccount(account)) {
       return;
     }
-    this.selectedId = id;
+    this.selectedId = account.id;
+    this.selectedType = account.membershipType;
     this.buildWaitStartedAt = null;
     this.buildTimedOut = false;
     this.closeSharedChronicle();
     void this.reload();
+  }
+
+  private selectedAccount(): PlayedWithAccountChoice | undefined {
+    return (this.accounts || []).find(account => this.sameAccount(account));
+  }
+
+  private sameAccount(account: PlayedWithAccountChoice): boolean {
+    if (account.id !== this.selectedId) return false;
+    if (this.game !== 'D1' || this.selectedType == null || account.membershipType == null) return true;
+    return account.membershipType === this.selectedType;
   }
 
   /** Retry after a D1 network/timeout error (clears error and reloads). */
@@ -512,6 +559,7 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
       })
     );
 
+    const selectedType = this.game === 'D1' ? this.selectedAccount()?.membershipType : undefined;
     const session = await this.fireteamStats.createSession(
       [this.selectedId],
       s => {
@@ -523,6 +571,7 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
       {
         lookupKey: this.partnerLookupKey || undefined,
         game: this.game === 'D1' ? 'D1' : undefined,
+        ...(selectedType != null ? { membershipTypes: { [this.selectedId]: selectedType } } : {}),
       }
     );
 
@@ -564,11 +613,15 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
         this.cdr.markForCheck();
         return;
       }
+      const waited = Date.now() - this.buildWaitStartedAt;
+      const delay = this.game === 'D1' && !session.statsUnreachable
+        ? (waited < 30_000 ? 2_000 : 5_000)
+        : PlayedWithComponent.POLL_MS;
       this.pollTimer = setTimeout(() => {
         if (token === this.reloadToken) {
           void this.reload();
         }
-      }, PlayedWithComponent.POLL_MS);
+      }, delay);
       return;
     }
 

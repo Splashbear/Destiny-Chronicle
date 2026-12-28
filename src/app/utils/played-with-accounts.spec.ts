@@ -3,6 +3,7 @@ import {
   d1PlayedWithMembershipIds,
   d2PlayedWithAccounts,
   d2PlayedWithMembershipIds,
+  playedWithAccountFromAccountKeys,
   playedWithMembershipIdFromAccountKeys,
 } from './played-with-accounts';
 
@@ -63,11 +64,34 @@ describe('d1PlayedWithMembershipIds', () => {
 
   it('labels platform so same-named accounts stay distinct', () => {
     expect(d1PlayedWithAccounts([
-      { membershipId: '4611686018452484164', game: 'D1', displayName: 'puddlecubs', platform: 'PSN' },
-      { membershipId: '4611686018429785995', game: 'D1', displayName: 'puddlecubs', platform: 'Xbox' },
+      { membershipId: '1001', membershipType: 2, game: 'D1', displayName: 'puddlecubs', platform: 'PSN' },
+      { membershipId: '1002', membershipType: 1, game: 'D1', displayName: 'puddlecubs', platform: 'Xbox' },
     ])).toEqual([
-      { id: '4611686018452484164', label: 'puddlecubs (PSN)' },
-      { id: '4611686018429785995', label: 'puddlecubs (Xbox)' },
+      { id: '1001', label: 'puddlecubs (PSN)', membershipType: 2 },
+      { id: '1002', label: 'puddlecubs (Xbox)', membershipType: 1 },
+    ]);
+  });
+
+  it('selects the Destiny 1 card platform when the membership id is shared', () => {
+    const d1Accounts = [
+      { id: '1001', label: 'Player (Xbox)', membershipType: 1 },
+      { id: '1001', label: 'Player (PSN)', membershipType: 2 },
+    ];
+    expect(playedWithAccountFromAccountKeys(
+      ['D1|2|1001'],
+      d1Accounts,
+      d1Accounts[0],
+      'D1'
+    )).toEqual(d1Accounts[1]);
+  });
+
+  it('keeps the same Destiny 1 membership id on two platforms', () => {
+    expect(d1PlayedWithAccounts([
+      { membershipId: '1001', membershipType: 1, game: 'D1', displayName: 'Player', platform: 'Xbox' },
+      { membershipId: '1001', membershipType: 2, game: 'D1', displayName: 'Player', platform: 'PSN' },
+    ])).toEqual([
+      { id: '1001', label: 'Player (Xbox)', membershipType: 1 },
+      { id: '1001', label: 'Player (PSN)', membershipType: 2 },
     ]);
   });
 });

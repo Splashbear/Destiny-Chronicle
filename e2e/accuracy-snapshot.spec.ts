@@ -157,6 +157,64 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
     expect(ACCURACY_FIXTURE_ACCOUNTS.length).toBe(6);
 
     const t0 = Date.now();
+    // Record archive and Bungie requests to explain slow loads and probe failures.
+    type NetRecord = { endpoint: string; started: number; ms?: number; status?: number; failure?: string; beforeReady: boolean };
+    const net: NetRecord[] = [];
+    const netByRequest = new Map<import('@playwright/test').Request, NetRecord>();
+    let browseReadySeen = false;
+    page.on('request', (req) => {
+      let u: URL;
+      try { u = new URL(req.url()); } catch { return; }
+      const isApi = u.pathname.startsWith('/dc-archive') || u.pathname.startsWith('/Platform') ||
+        u.pathname.startsWith('/d1/') || /(^|\.)bungie\.net$/.test(u.hostname) ||
+        u.hostname === 'api.destinychronicle.com';
+      if (!isApi) return;
+      // Hide identifiers in diagnostic output.
+      const endpoint = `${req.method()} ${u.pathname.replace(/\d{6,}/g, ':id')}`;
+      const rec: NetRecord = { endpoint, started: Date.now(), beforeReady: !browseReadySeen };
+      net.push(rec);
+      netByRequest.set(req, rec);
+    });
+    page.on('response', (res) => {
+      const rec = netByRequest.get(res.request());
+      if (rec) rec.status = res.status();
+    });
+    page.on('requestfinished', (req) => {
+      const rec = netByRequest.get(req);
+      if (rec) rec.ms = Date.now() - rec.started;
+    });
+    page.on('requestfailed', (req) => {
+      const rec = netByRequest.get(req);
+      if (rec) {
+        rec.ms = Date.now() - rec.started;
+        rec.failure = req.failure()?.errorText || 'failed';
+      }
+    });
+    const reportNetwork = (label: string, records: NetRecord[]) => {
+      const failed = records.filter((r) => r.failure || (r.status !== undefined && r.status >= 400));
+      const groups = new Map<string, { count: number; totalMs: number; maxMs: number; failed: number }>();
+      for (const r of records) {
+        const g = groups.get(r.endpoint) || { count: 0, totalMs: 0, maxMs: 0, failed: 0 };
+        const ms = r.ms ?? (Date.now() - r.started);
+        g.count++;
+        g.totalMs += ms;
+        g.maxMs = Math.max(g.maxMs, ms);
+        if (r.failure || (r.status !== undefined && r.status >= 400)) g.failed++;
+        groups.set(r.endpoint, g);
+      }
+      const slowest = [...groups.entries()].sort((a, b) => b[1].totalMs - a[1].totalMs).slice(0, 8)
+        .map(([endpoint, g]) => `${endpoint} n=${g.count} total=${g.totalMs}ms max=${g.maxMs}ms failed=${g.failed}`);
+      const failures = new Map<string, number>();
+      for (const r of failed) {
+        const k = `${r.endpoint} ${r.failure ? `network ${r.failure}` : `HTTP ${r.status}`}`;
+        failures.set(k, (failures.get(k) || 0) + 1);
+      }
+      console.log(`[accuracy] network ${label}: requests=${records.length}; slowest: ${slowest.join(' | ') || 'none'}`);
+      console.log(
+        `[accuracy] network ${label} errors: ` +
+        ([...failures.entries()].map(([k, n]) => `${k} x${n}`).join(' | ') || 'none')
+      );
+    };
     const url = shareUrl();
     console.log('[accuracy] goto', url.slice(0, 140) + '…');
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 90_000 });
@@ -179,6 +237,8 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
     // Browse-ready: probe ready() is true after initial profiles load, before titles/tabs/probes.
     const tBrowseReady = Date.now();
     const browseReadyMs = Math.max(0, tBrowseReady - t0);
+    browseReadySeen = true;
+    reportNetwork('before browse-ready', net.filter((r) => r.beforeReady));
 
     const tTitlesStart = Date.now();
     await page.evaluate(async () => {
@@ -353,9 +413,19 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
       'playedWith=',
       snap.playedWithProbe?.diagnosis
     );
+    reportNetwork('entire run', net);
     expect(Number.isFinite(snap.browseReadyMs)).toBe(true);
     expect((snap.browseReadyMs as number) >= 0).toBe(true);
-    expect(snap.browseReadyMs as number).toBeLessThanOrEqual(60_000);
+    const initialSlow = net
+      .filter((r) => r.beforeReady)
+      .sort((a, b) => (b.ms ?? 0) - (a.ms ?? 0))
+      .slice(0, 5)
+      .map((r) => `${r.endpoint} ${r.ms ?? 'unfinished'}ms ${r.failure || r.status || ''}`)
+      .join('; ');
+    expect(
+      snap.browseReadyMs as number,
+      `browse-ready took ${snap.browseReadyMs} ms (limit 60000). Slowest initial API requests: ${initialSlow || 'none recorded'}`
+    ).toBeLessThanOrEqual(60_000);
     expect(snap.timingsInformational).toBe(true);
     expect(snap.timings).toBeDefined();
     expect(snap.timings?.browseReadyDefinition).toBe(ACCURACY_BROWSE_READY_DEFINITION);
@@ -547,7 +617,7 @@ test.describe('Accuracy snapshot (Splashbear 6 accounts)', () => {
     expect(careerSeconds.defaultYear?.headlineSeconds).toBe(careerSeconds.defaultYear?.yearSeconds);
     expect(careerSeconds.defaultYear?.headlineGames).toBe(careerSeconds.defaultYear?.yearGames);
     expect(careerSeconds.defaultYear?.yearStatus).toContain(String(careerSeconds.defaultYear?.yearFilter));
-    expect(diffs).toEqual([]);
+    expect(diffs, `Played With probe: ${snap.playedWithProbe?.diagnosis || 'no diagnosis'}`).toEqual([]);
 
     expect(snap.aggregate.totalActivities).toBe(expected.aggregate.totalActivities);
     expect(snap.aggregate.timeInActivitiesSeconds).toBe(expected.aggregate.timeInActivitiesSeconds);

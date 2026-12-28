@@ -1,6 +1,7 @@
 /** E2E regression probe helpers (CODE_CLEANUP_SPEC). */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { buildRegressionBaseline } from '../../utils/regression-baseline';
+import { describeAccuracyProbeError, fetchAccuracyCutoffPgcr } from '../../utils/accuracy-probe-fetch';
 import {
   ACCURACY_DEFAULT_KNOWN_WRONG,
   ACCURACY_FIXTURE_ACCOUNTS,
@@ -507,23 +508,35 @@ export async function prepareAccuracySnapshot(
     perTab['playedWith'] = makePhaseTiming(pwTabStart, rel());
     const d2Accounts = ACCURACY_FIXTURE_ACCOUNTS.filter((a) => a.game === 'D2');
     let anyPartners = 0;
+    const statsFailures: string[] = [];
     const fetchStats = async (
       membershipId: string
     ): Promise<Array<{ membershipId?: string; displayName?: string; activitiesTogether?: number; lastPlayedTogether?: string }>> => {
       const start = Date.now();
+      let pending = 0;
+      let unavailable = 0;
+      let empty = 0;
+      let lastError = '';
       while (Date.now() - start < 180_000) {
         try {
           const api = await c.pgcrApiService?.fetchPlayedWithStats?.([membershipId], {});
           if (api?.pending) {
+            pending++;
             await sleep(1500);
             continue;
           }
           if (api?.partners?.length) return api.partners;
-        } catch {
-          /* retry */
+          if (api) empty++;
+          else unavailable++;
+        } catch (err) {
+          lastError = describeAccuracyProbeError(err);
         }
         await sleep(1000);
       }
+      statsFailures.push(
+        `${ACCURACY_FIXTURE_ACCOUNTS.find((a) => a.membershipId === membershipId)?.key || 'account'}: ${pending} pending, ${unavailable} failed/unavailable, ${empty} empty responses in ${Date.now() - start} ms` +
+        (lastError ? `, last error ${lastError}` : '')
+      );
       return [];
     };
     const postCutoffIdsByAccount: Record<string, string[]> = {};
@@ -550,7 +563,10 @@ export async function prepareAccuracySnapshot(
       if (activityCutoffUtc) {
         const rosters: Array<{ period: string; membershipIds: string[] }> = [];
         for (const instanceId of postCutoffIdsByAccount[acct.key] || []) {
-          const pgcr: any = await c.pgcrApiService?.fetchPgcr?.(instanceId, 'D2');
+          const pgcr: any = await fetchAccuracyCutoffPgcr(
+            async (id, game) => c.pgcrApiService?.fetchPgcr?.(id, game),
+            instanceId
+          );
           const entries = Array.isArray(pgcr?.entries) ? pgcr.entries : [];
           if (!entries.length) {
             throw new Error(`[accuracy] Played With cutoff missing PGCR ${instanceId}`);
@@ -586,13 +602,14 @@ export async function prepareAccuracySnapshot(
       diagnosis:
         anyPartners > 0
           ? 'probe-ok: per-D2 membershipId POST /dc-archive/played-with/stats (distinct top10)'
-          : 'empty-after-wait: per-D2 /played-with/stats still empty — check /dc-archive proxy timeout to api.destinychronicle.com',
+          : 'empty-after-wait: per-D2 /played-with/stats still empty — check /dc-archive proxy timeout to api.destinychronicle.com' +
+            (statsFailures.length ? ` (${statsFailures.join('; ')})` : ''),
     };
   } catch (err) {
     playedWithProbe = {
       nonEmpty: false,
       partnerCount: 0,
-      diagnosis: `probe-error: ${err instanceof Error ? err.message : String(err)}`,
+      diagnosis: `probe-error: ${describeAccuracyProbeError(err)}`,
     };
   }
   const playedWith = makePhaseTiming(pwStart, rel(), { perAccount: pwPerAccount });

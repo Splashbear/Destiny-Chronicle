@@ -99,6 +99,7 @@ const MESSAGES: Record<UiLocale, Record<string, string>> = {
     'playedWith.remaining': 'remaining',
     'playedWith.loading': 'Loading Played With…',
     'playedWith.building': 'Building your Played With…',
+    'playedWith.d1Refreshing': 'Updating Destiny 1 Played With with newer games.',
     'playedWith.buildTimeout': 'Your Played With summary is taking longer than expected. Please refresh the page in a few minutes to try again.',
     'playedWith.buildingHint': 'This can take a few minutes for veteran accounts. Check back shortly — we will keep trying automatically.',
     'playedWith.empty': 'No activity history is available yet for Played With.',
@@ -189,7 +190,8 @@ const MESSAGES: Record<UiLocale, Record<string, string>> = {
     'archive.progress.downloadingImages': 'Téléchargement des images ({done}/{total})…',
     'archive.progress.savingDownload': 'Enregistrement du téléchargement…',
     'archive.progress.exportComplete': 'Export de l\'archive terminé.',
-    'archive.progress.updatePrefix': 'Mise à jour : {message}'
+    'archive.progress.updatePrefix': 'Mise à jour : {message}',
+    'playedWith.d1Refreshing': 'Mise à jour de Played With Destiny 1 avec les parties plus récentes.'
   },
   es: {
     'tab.activities': 'Actividades',
@@ -270,7 +272,8 @@ const MESSAGES: Record<UiLocale, Record<string, string>> = {
     'archive.progress.downloadingImages': 'Descargando imágenes ({done}/{total})…',
     'archive.progress.savingDownload': 'Guardando descarga…',
     'archive.progress.exportComplete': 'Exportación del archivo completada.',
-    'archive.progress.updatePrefix': 'Actualización: {message}'
+    'archive.progress.updatePrefix': 'Actualización: {message}',
+    'playedWith.d1Refreshing': 'Actualizando Played With de Destiny 1 con partidas más recientes.'
   },
   de: {
     'tab.activities': 'Aktivitäten',
@@ -351,7 +354,8 @@ const MESSAGES: Record<UiLocale, Record<string, string>> = {
     'archive.progress.downloadingImages': 'Bilder werden heruntergeladen ({done}/{total})…',
     'archive.progress.savingDownload': 'Download wird gespeichert…',
     'archive.progress.exportComplete': 'Archiv-Export abgeschlossen.',
-    'archive.progress.updatePrefix': 'Update: {message}'
+    'archive.progress.updatePrefix': 'Update: {message}',
+    'playedWith.d1Refreshing': 'Destiny 1 Played With wird mit neueren Spielen aktualisiert.'
   },
   'pt-br': {
     'tab.activities': 'Atividades',
@@ -432,7 +436,8 @@ const MESSAGES: Record<UiLocale, Record<string, string>> = {
     'archive.progress.downloadingImages': 'Baixando imagens ({done}/{total})…',
     'archive.progress.savingDownload': 'Salvando download…',
     'archive.progress.exportComplete': 'Exportação do arquivo concluída.',
-    'archive.progress.updatePrefix': 'Atualização: {message}'
+    'archive.progress.updatePrefix': 'Atualização: {message}',
+    'playedWith.d1Refreshing': 'Atualizando o Played With do Destiny 1 com partidas mais recentes.'
   },
   ja: {
     'tab.activities': 'アクティビティ',
@@ -513,7 +518,8 @@ const MESSAGES: Record<UiLocale, Record<string, string>> = {
     'archive.progress.downloadingImages': '画像をダウンロード中 ({done}/{total})…',
     'archive.progress.savingDownload': 'ダウンロードを保存中…',
     'archive.progress.exportComplete': 'アーカイブのエクスポートが完了しました。',
-    'archive.progress.updatePrefix': '更新: {message}'
+    'archive.progress.updatePrefix': '更新: {message}',
+    'playedWith.d1Refreshing': '新しいゲームで Destiny 1 の Played With を更新しています。'
   },
   'zh-chs': {
     'tab.activities': '活动',
@@ -594,7 +600,8 @@ const MESSAGES: Record<UiLocale, Record<string, string>> = {
     'archive.progress.downloadingImages': '正在下载图片 ({done}/{total})…',
     'archive.progress.savingDownload': '正在保存下载…',
     'archive.progress.exportComplete': '存档导出完成。',
-    'archive.progress.updatePrefix': '更新：{message}'
+    'archive.progress.updatePrefix': '更新：{message}',
+    'playedWith.d1Refreshing': '正在用较新的对局更新 Destiny 1 的 Played With。'
   }
 };
 

@@ -65,6 +65,7 @@ export class FireteamStatsSession {
   d1Unavailable = false;
   /** D1 fetch failed (network / 503 / timeout) — never show as empty success. */
   d1Error = false;
+  d1ErrorMessage = '';
   d1CoverageCaveat: string | null = null;
 
   constructor(membershipIds: string[], totalActivities: number) {
@@ -565,7 +566,7 @@ export class FireteamStatsService {
   async createSession(
     membershipIds: string[],
     onChunk?: (session: FireteamStatsSession) => void,
-    opts: { include?: string[]; sortBy?: string; lookupKey?: string; game?: 'D1' | 'D2' } = {}
+    opts: { include?: string[]; sortBy?: string; lookupKey?: string; game?: 'D1' | 'D2'; membershipTypes?: Record<string, number> } = {}
   ): Promise<FireteamStatsSession> {
     const dossierKey = String(opts.lookupKey || '').trim();
     const accountIds = [...new Set((membershipIds || []).map(String).filter(Boolean))];
@@ -600,6 +601,13 @@ export class FireteamStatsService {
         session.serverCoverage = api.coverage ?? null;
         if (api.available === false) {
           session.d1Unavailable = true;
+          onChunk?.(session);
+          return session;
+        }
+        const failed = !api.pending ? (api.accounts || []).find(a => a.status === 'error') : undefined;
+        if (failed) {
+          session.d1Error = true;
+          session.d1ErrorMessage = failed.error || '';
           onChunk?.(session);
           return session;
         }
