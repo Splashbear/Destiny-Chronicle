@@ -414,7 +414,6 @@ async function fillD1FromBungie(args: {
 }> {
   const { opts, mid, unique, previous } = args;
   let { result, membershipType } = args;
-  const archiveIds = new Set(unique.map((g) => g.instanceId));
   const previousFilled = previous?.bungieFilled || [];
   if (!opts.fill) {
     return {
@@ -480,10 +479,10 @@ async function fillD1FromBungie(args: {
 
   const already = new Set(args.partnersAlreadyIncludeBungie ? previousFilled.map((row) => row[0]) : []);
   const names = new Map<string, string>();
-    const added: D1StoredPartner[] = [];
+  const added: D1StoredPartner[] = [];
   const filledRows: Array<[string, number, string]> = args.partnersAlreadyIncludeBungie ? [...previousFilled] : [];
   const filledIds = new Set(filledRows.map((row) => row[0]));
-  let addedGames = 0;
+  let socialSkips = 0;
 
   for (const [iid, hist] of historyById) {
     if (opts.signal.aborted) throw new Error('aborted');
@@ -494,7 +493,10 @@ async function fillD1FromBungie(args: {
       continue;
     }
     const slim = stored as typeof stored & { seconds?: Record<string, number> };
-    if (isSocialHubActivity({ mode: slim.m, activity_hash: slim.h }, 'D1')) continue;
+    if (isSocialHubActivity({ mode: slim.m, activity_hash: slim.h }, 'D1')) {
+      socialSkips++;
+      continue;
+    }
     const self = slim.r.find(([id]) => id === mid);
     if (!self) {
       failed.add(iid);
@@ -502,14 +504,16 @@ async function fillD1FromBungie(args: {
     }
     const duration = hist.durationSeconds || slim.seconds?.[mid] || 0;
     const period = slim.p || hist.period || null;
+    // One PGCR can list the same partner on several character rows. Count that partner once per game.
+    const partnerIds = new Set<string>();
     for (const [partnerId, name] of slim.r) {
-      if (!partnerId || partnerId === '0' || partnerId === mid) continue;
+      if (!partnerId || partnerId === '0' || partnerId === mid || partnerIds.has(partnerId)) continue;
+      partnerIds.add(partnerId);
       if (name) names.set(partnerId, name);
       added.push([partnerId, 1, duration, period, iid, period, iid]);
     }
     filledRows.push([iid, duration, period || '']);
     filledIds.add(iid);
-    if (!archiveIds.has(iid)) addedGames++;
     failed.delete(iid);
   }
 
@@ -532,7 +536,8 @@ async function fillD1FromBungie(args: {
     if (typeof opts.pw.fillD1Names === 'function') await opts.pw.fillD1Names(partners);
     result = {
       partners,
-      totalPartners: merged.length,
+      // TODO: partners past D1_PW_CACHE_CEILING that also appear in Bungie games are still undercounted.
+      totalPartners: Math.max(Number(result.totalPartners) || 0, merged.length),
       coverage: result.coverage,
     };
   }
@@ -550,7 +555,8 @@ async function fillD1FromBungie(args: {
   };
   return {
     result,
-    games: unique.filter((g) => Number(g.instanceId) <= cutoff).length + filledRows.length,
+    // Count history games even when a PGCR fetch failed. Social-hub reports are the only history skips.
+    games: unique.filter((g) => Number(g.instanceId) <= cutoff).length + historyById.size - socialSkips,
     membershipType,
     bungieFilled: filledRows,
     bungieMissing: missing,

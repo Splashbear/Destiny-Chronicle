@@ -201,6 +201,63 @@ describe('D1 Played With accuracy', () => {
     }
   });
 
+  test('the same partner on two roster rows in one PGCR counts once', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'd1pw-dup-'));
+    const store = new PostArchiveStore(path.join(tmp, 'D1'));
+    const bungie = {
+      async get(url: string) {
+        if (url.includes('/ActivityHistory/')) {
+          return {
+            data: {
+              activities: [{
+                period: '2019-03-21T20:00:00Z',
+                activityDetails: { instanceId: '6809884693', mode: 4, referenceId: 1 },
+                values: { timePlayedSeconds: { basic: { value: 2400 } } },
+              }],
+            },
+          };
+        }
+        return {
+          data: {
+            period: '2019-03-21T20:00:00Z',
+            activityDetails: { mode: 4, referenceId: 1 },
+            entries: [
+              { player: { destinyUserInfo: { membershipId: SELF, displayName: 'Splashbear' } }, values: { timePlayedSeconds: { basic: { value: 2400 } } } },
+              { player: { destinyUserInfo: { membershipId: PARTNER, displayName: 'hugie18' } }, values: { timePlayedSeconds: { basic: { value: 2400 } } } },
+              { player: { destinyUserInfo: { membershipId: PARTNER, displayName: 'hugie18' } }, values: { timePlayedSeconds: { basic: { value: 1200 } } } },
+            ],
+          },
+        };
+      },
+    };
+    try {
+      const result = await buildD1Summary({
+        archive: { getPlayerActivitiesMultiTier: async () => ({ activities: [] }) } as never,
+        pw: {
+          d1ConfiguredRoots: () => ['b1', 'b2', 'b3', 'b4', 'b5', 'b6'],
+          getPartners: async () => ({ partners: [], totalPartners: 0, coverage: { complete: false, coveredInstances: 0 } }),
+        } as never,
+        mid: SELF,
+        rootsFp: 'b1;b2;b3;b4;b5;b6',
+        caveat: 'note',
+        job: fakeJob(),
+        signal: { aborted: false },
+        membershipType: 2,
+        fill: {
+          bungie,
+          store,
+          account: async () => ({ membershipType: 2, characterIds: ['2305843009213693952'] }),
+        },
+      });
+      const partner = result.partners.find((p) => p.membershipId === PARTNER);
+      expect(Number(partner?.activitiesTogether)).toBe(1);
+      expect(Number(partner?.timeTogetherSeconds)).toBe(2400);
+      expect(result.games).toBe(1);
+    } finally {
+      try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* Windows handles */ }
+    }
+  });
+
   test('the schema bump invalidates old D1 caches', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd1pw-schema-'));
     const mid = '4611686018427387907';
