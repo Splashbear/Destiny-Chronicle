@@ -566,7 +566,7 @@ export class FireteamStatsService {
   async createSession(
     membershipIds: string[],
     onChunk?: (session: FireteamStatsSession) => void,
-    opts: { include?: string[]; sortBy?: string; lookupKey?: string; game?: 'D1' | 'D2' } = {}
+    opts: { include?: string[]; sortBy?: string; lookupKey?: string; game?: 'D1' | 'D2'; membershipTypes?: Record<string, number> } = {}
   ): Promise<FireteamStatsSession> {
     const dossierKey = String(opts.lookupKey || '').trim();
     const accountIds = [...new Set((membershipIds || []).map(String).filter(Boolean))];

@@ -35,6 +35,30 @@ export function d1RootsExtend(previous: string, current: string): boolean {
   return a.length < b.length && a.every((r, i) => r === b[i]);
 }
 
+/** Same tie-breaker as the D1 aggregation query: earliest first-played, then membership id. */
+export function compareD1PartnerTies(
+  aFirst: string | null | undefined,
+  aId: string,
+  bFirst: string | null | undefined,
+  bId: string
+): number {
+  const af = aFirst || null;
+  const bf = bFirst || null;
+  if (af !== bf) {
+    if (af === null) return 1;
+    if (bf === null) return -1;
+    return af < bf ? -1 : 1;
+  }
+  // Membership ids are decimal strings. Compare them as numbers so 9 sorts before 10.
+  try {
+    const x = BigInt(aId);
+    const y = BigInt(bId);
+    return x < y ? -1 : x > y ? 1 : 0;
+  } catch {
+    return aId < bId ? -1 : aId > bId ? 1 : 0;
+  }
+}
+
 function compareIds(a: string, b: string): number {
   const x = BigInt(a);
   const y = BigInt(b);
@@ -242,7 +266,8 @@ async function buildInner(opts: D1BuildOptions): Promise<D1PlayedWithCached> {
         const conflictingNames = Object.keys(delta.indexNames || {}).some((id) => old.indexNames?.[id] !== undefined);
         if (!conflictingNames) {
           const merged = mergeD1Partners(old.partners, delta.partners)
-            .sort((a, b) => b[1] - a[1] || b[2] - a[2]);
+            .sort((a, b) => b[1] - a[1] || b[2] - a[2] ||
+              compareD1PartnerTies(a[3], a[0], b[3], b[0]));
           const indexNames = { ...(old.indexNames || {}), ...(delta.indexNames || {}) };
           const partners: PartnerRow[] = merged.slice(0, D1_PW_CACHE_CEILING).map((p) => ({
             membershipId: p[0],

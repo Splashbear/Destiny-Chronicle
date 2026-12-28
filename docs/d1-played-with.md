@@ -41,7 +41,9 @@ No archive or parquet reads. The site calls this once per session (not per D1 ac
 
 ## Cache and pending behaviour
 
-- Per-account results are computed once at a fixed ceiling (default 5000 partners) and cached keyed by `D1|<membershipId>|<rootsFingerprint>` — **not** by request `limit`. Different limits only slice the cached bag.
+- Per-account results are computed once at a fixed ceiling (default 5000 partners) and cached by game, platform and membership id — **not** by request `limit`. Different limits only slice the cached bag.
+- `POST /played-with/stats` accepts optional `membershipTypes`: `{ "<membershipId>": <membershipType> }` with types 1–6. The site sends this on every Destiny 1 Played With request (load, poll, refresh, account switch and retry). A request that names a platform reads only that platform's summary and never another platform's summary for the same membership id.
+- If `membershipTypes` is omitted, the platform is unknown. The lookup then uses the newest stored Destiny 1 summary for that membership id. It does not merge platforms. Callers that know the platform must send it, or a newer summary from the other platform can be returned.
 - Results also persist under `PLAYED_WITH_SUMMARY_DIR/summaries/acct/D1-<membershipType>-<membershipId>.json.gz` (game and platform qualified). `D1_PLAYED_WITH_CACHE_DIR` overrides this directory. Stored summaries do not expire. After `D1_PLAYED_WITH_CACHE_MS` (default 6 hours) or a roots change, the stored summary is served while a background job adds new games. Removed games (for example from a deleted character), changed durations, or changed coverage rebuild the whole summary. Older `D1-<membershipId>.json.gz` files are ignored and left on disk.
 - Unfinished jobs are recorded in `<summary dir>/d1-played-with-jobs/`. On startup they are requeued up to three times; after that the client receives a failure reason. `GET /played-with/d1-jobs` lists in-flight and recent jobs without account identifiers.
 - Each build logs `D1 Played With stages`. Set `D1_PLAYED_WITH_TRACE_READS=1` to also record DuckDB files opened, row groups and bytes read.
@@ -62,7 +64,7 @@ npm run build
 node scripts/build-d1-partner-index.mjs --out <index dir> --temp-dir <temp dir> --hidden
 ```
 
-Roots default to `D1_PLAYED_WITH_ROOTS`; repeat `--root` to override. Other options: `--threads`, `--memory`, `--chunk-bands` (default 10), `--buckets` (default 64), `--restart` (discard an unfinished build), `--rebuild`. The build commits each chunk, writes `<index dir>/_build/heartbeat.json`, and resumes after validating committed files when rerun. The index is published atomically to `<index dir>/manifest.json`. Allow roughly twice the final index size on disk during a build, because staging files remain until publishing.
+Roots default to `D1_PLAYED_WITH_ROOTS`; repeat `--root` to override. Other options: `--threads`, `--memory`, `--chunk-bands` (default 10), `--buckets` (default 64), `--restart` (discard an unfinished build), `--rebuild`, `--hidden`. Each chunk runs in a fresh process, because a long-lived build process slows later chunks even after DuckDB is closed. The build commits each chunk, writes `<index dir>/_build/heartbeat.json`, and resumes after validating committed files when rerun. A stale lock from a dead process does not block resume. The index is published atomically to `<index dir>/manifest.json`. Each bucket's chunk shards are deleted as soon as that bucket is merged, so peak disk stays close to the staging size until publishing. Build the full index on a disk with room for that peak, then copy the finished index directory to the live server.
 
 Set `D1_PLAYED_WITH_INDEX_ROOT=<index dir>` on the API and worker. Without it, D1 reads scan the original band files. Games missing from the index also fall back to the original scan.
 
@@ -98,7 +100,7 @@ D1 partner names come from `PLAYED_WITH_NAME_TABLE`, then from D1 overrides and 
 4. `POST /played-with/stats` with body:
 
    ```json
-   { "membershipIds": ["<d1-membership-id>"], "game": "D1", "limit": 50 }
+   { "membershipIds": ["<d1-membership-id>"], "game": "D1", "limit": 50, "membershipTypes": { "<d1-membership-id>": 2 } }
    ```
 
    Poll while `pending: true`. Inspect `partners`, `totalPartners`, `truncated`, `d1CoverageCaveat`, and timing.

@@ -3,7 +3,7 @@ import { ArchiveService } from '../services/archive.service';
 import { PartnerRow, PlayedWithResult, PlayedWithService, PlayerInstance } from '../services/played-with.service';
 import { logger } from '../utils/logger';
 import { isSocialHubActivity } from '../utils/social-hubs';
-import { buildD1Summary } from '../services/d1-played-with-builder';
+import { buildD1Summary, compareD1PartnerTies } from '../services/d1-played-with-builder';
 import { SummaryStore, summaryKey } from '../services/played-with-summary.store';
 import { PartnerNameRefresher } from '../services/partner-name-refresh.service';
 import { AccountSummary, mergeAccounts, readAccountSummary } from '../services/played-with-account';
@@ -343,7 +343,7 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
           );
         }
       } else {
-        const failure = d1PlayedWithJobs.takeRecoveredFailure(mid);
+        const failure = d1PlayedWithJobs.takeRecoveredFailure(mid, typeOf(mid));
         if (failure) restartFailures.set(mid, failure);
         else uncachedIds.push(mid);
       }
@@ -570,7 +570,8 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
       merged.sort(
         (a, b) =>
           b.activitiesTogether - a.activitiesTogether ||
-          b.timeTogetherSeconds - a.timeTogetherSeconds
+          b.timeTogetherSeconds - a.timeTogetherSeconds ||
+          compareD1PartnerTies(a.firstPlayedTogether, a.membershipId, b.firstPlayedTogether, b.membershipId)
       );
     }
     // Single account: SQL distinct count (may exceed the ceiling list). Multi-account: distinct

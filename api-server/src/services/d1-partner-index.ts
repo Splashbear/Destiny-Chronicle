@@ -3,6 +3,7 @@ import * as path from 'path';
 import * as crypto from 'crypto';
 import * as v8 from 'v8';
 import * as vm from 'vm';
+import { spawn } from 'child_process';
 import { Database } from 'duckdb-async';
 
 /**
@@ -158,6 +159,124 @@ export interface D1IndexBuildOptions {
   log?: (message: string) => void;
   /** Test hook: called after a chunk or merged bucket is committed. */
   afterCommit?: (phase: 'chunk' | 'merge', id: number) => void | Promise<void>;
+  /**
+   * Run each chunk in a fresh process. A long-lived process slows later chunks even
+   * after DuckDB is closed and memory is released. Defaults to true.
+   */
+  chunkProcess?: boolean;
+}
+
+export interface D1IndexChunkJob {
+  files: string[];
+  outDir: string;
+  buckets: number;
+  filters: D1IndexFilters;
+  threads: number;
+  memoryLimit: string;
+  tempDir: string;
+}
+
+/** Build one chunk's bucket shards. Called in the parent or in a fresh child process. */
+export async function runD1IndexChunk(job: D1IndexChunkJob): Promise<{ rows: number; files: string[] }> {
+  fs.mkdirSync(job.outDir, { recursive: true });
+  const db = await Database.create(':memory:');
+  try {
+    await db.all(`SET threads=${Math.max(1, Math.floor(job.threads || 8))}`);
+    await db.all(`SET memory_limit=${d1Sql(job.memoryLimit || '8GB')}`);
+    await db.all(`SET temp_directory=${d1Sql(norm(job.tempDir))}`);
+    await db.all('SET preserve_insertion_order=false');
+    const bots = job.filters.excludeIds.length
+      ? job.filters.excludeIds.map((s) => d1Sql(String(s))).join(',')
+      : "''";
+    const src = `read_parquet([${job.files.map(d1Sql).join(',')}], union_by_name=true)`;
+    await db.all(`CREATE TEMP TABLE d1_raw AS
+      SELECT CAST(instance_id AS BIGINT) AS iid, CAST(membership_id AS BIGINT) AS mid,
+             CAST(period AS TIMESTAMP) AS period, mode, activity_hash
+      FROM ${src}`);
+    await db.all(`CREATE TEMP TABLE d1_g AS
+      WITH e AS (
+        SELECT iid, mid, period, mode AS md,
+               strftime(period, '%Y-%m-%dT%H:%M:%SZ') AS per,
+               count(*) OVER (PARTITION BY iid) AS nrows,
+               bool_or(CAST(mid AS VARCHAR) IN (${bots})) OVER (PARTITION BY iid) AS hasbot
+        FROM d1_raw
+        WHERE true ${job.filters.hubClause}
+      ),
+      p AS (
+        SELECT iid, mid, max(date_trunc('second', period)) AS per
+        FROM e
+        WHERE mid IS NOT NULL AND mid <> 0 AND NOT hasbot AND ${job.filters.rosterClause}
+        GROUP BY iid, mid
+      )
+      SELECT iid, per, list(mid ORDER BY mid) AS mids
+      FROM p GROUP BY iid, per`);
+    await db.all(`COPY (
+      WITH owners AS (
+        SELECT DISTINCT iid, mid AS owner_id
+        FROM d1_raw
+        WHERE iid IS NOT NULL AND mid IS NOT NULL AND mid <> 0
+      ),
+      j AS (
+        SELECT o.owner_id, o.iid, g.per,
+               CASE WHEN g.mids IS NULL THEN CAST([] AS BIGINT[])
+                    ELSE list_filter(g.mids, x -> x <> o.owner_id) END AS partners
+        FROM owners o LEFT JOIN d1_g g ON g.iid = o.iid
+      )
+      SELECT CAST(owner_id % ${job.buckets} AS INTEGER) AS bucket,
+             owner_id, iid AS instance_id,
+             CASE WHEN len(partners) > 0 THEN per ELSE CAST(NULL AS TIMESTAMP) END AS period,
+             partners
+      FROM j
+    ) TO ${d1Sql(norm(job.outDir))} (FORMAT PARQUET, PARTITION_BY (bucket), COMPRESSION ZSTD)`);
+    const written = listParquet(job.outDir);
+    let rows = 0;
+    if (written.length) {
+      const r = await db.all(`SELECT count(*) AS n FROM read_parquet([${written.map((f) => d1Sql(norm(f))).join(',')}])`);
+      rows = Number(r[0].n);
+    }
+    return { rows, files: written };
+  } finally {
+    await db.close();
+  }
+}
+
+function chunkWorkerPath(): string {
+  return path.resolve(__dirname, '..', '..', 'scripts', 'd1-index-chunk-worker.mjs');
+}
+
+function runChunkInChild(job: D1IndexChunkJob, useSource: boolean): Promise<{ rows: number; files: string[] }> {
+  const jobFile = path.join(job.tempDir, `chunk-job-${process.pid}-${crypto.randomBytes(4).toString('hex')}.json`);
+  fs.mkdirSync(job.tempDir, { recursive: true });
+  fs.writeFileSync(jobFile, JSON.stringify({ ...job, useSource }));
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [chunkWorkerPath(), jobFile], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (d) => { out += String(d); });
+    child.stderr.on('data', (d) => { err += String(d); });
+    child.on('error', (e) => {
+      try { fs.unlinkSync(jobFile); } catch { /* already removed */ }
+      reject(e);
+    });
+    child.on('exit', (code) => {
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      try { fs.unlinkSync(jobFile); } catch { /* already removed */ }
+      if (code !== 0) {
+        reject(new Error(`D1 partner index chunk failed: ${(err || out || `exit ${code}`).trim()}`));
+        return;
+      }
+      try {
+        const line = out.trim().split(/\r?\n/).filter(Boolean).pop() || '';
+        resolve(JSON.parse(line) as { rows: number; files: string[] });
+      } catch (e) {
+        reject(new Error(`D1 partner index chunk returned invalid output: ${String(e)}`));
+      }
+    });
+  });
 }
 
 async function hashFile(file: string): Promise<string> {
@@ -396,9 +515,6 @@ export async function buildD1PartnerIndex(opts: D1IndexBuildOptions): Promise<D1
     };
     db = await openDb();
 
-    const bots = opts.filters.excludeIds.length
-      ? opts.filters.excludeIds.map((s) => d1Sql(String(s))).join(',')
-      : "''";
     const stage = path.join(buildDir, p.stageDir || 'stage');
     fs.mkdirSync(stage, { recursive: true });
     const segDir = path.join(indexRoot, 'segments', p.segment);
@@ -414,6 +530,11 @@ export async function buildD1PartnerIndex(opts: D1IndexBuildOptions): Promise<D1
       if (!c.committed) continue;
       let ok = true;
       for (const f of c.files) {
+        const bucket = /(?:^|\/)bucket=(\d+)\//.exec(f.path);
+        const merged = bucket ? p.merged[bucket[1]] : undefined;
+        // Shards for a finished bucket may already be deleted. Trust the merged file instead.
+        if (merged && await validStamp(indexRoot, merged)) continue;
+        if (merged === null) continue;
         if (!(await validStamp(indexRoot, f))) { ok = false; break; }
       }
       if (ok) reusedChunks++;
@@ -430,6 +551,12 @@ export async function buildD1PartnerIndex(opts: D1IndexBuildOptions): Promise<D1
     save();
 
     phase = 'scanning';
+    // Chunks run in fresh processes. Keeping one process made later chunks several times slower.
+    if (opts.chunkProcess !== false && db) {
+      await db.close();
+      db = null;
+    }
+    const useSource = __filename.endsWith('.ts');
     for (let i = 0; i < p.chunks.length; i++) {
       const c = p.chunks[i];
       if (c.committed) continue;
@@ -441,77 +568,28 @@ export async function buildD1PartnerIndex(opts: D1IndexBuildOptions): Promise<D1
       }
       fs.mkdirSync(dir, { recursive: true });
       const files = c.bands.flatMap((b) => (source.get(b) || []).map((f) => f.file));
-      const src = `read_parquet([${files.map(d1Sql).join(',')}], union_by_name=true)`;
-
-      await db.all('DROP TABLE IF EXISTS d1_raw');
-      await db.all('DROP TABLE IF EXISTS d1_g');
-      await db.all(`CREATE TEMP TABLE d1_raw AS
-        SELECT CAST(instance_id AS BIGINT) AS iid, CAST(membership_id AS BIGINT) AS mid,
-               CAST(period AS TIMESTAMP) AS period, mode, activity_hash
-        FROM ${src}`);
-      await db.all(`CREATE TEMP TABLE d1_g AS
-        WITH e AS (
-          SELECT iid, mid, period, mode AS md,
-                 strftime(period, '%Y-%m-%dT%H:%M:%SZ') AS per,
-                 count(*) OVER (PARTITION BY iid) AS nrows,
-                 bool_or(CAST(mid AS VARCHAR) IN (${bots})) OVER (PARTITION BY iid) AS hasbot
-          FROM d1_raw
-          WHERE true ${opts.filters.hubClause}
-        ),
-        p AS (
-          SELECT iid, mid, max(date_trunc('second', period)) AS per
-          FROM e
-          WHERE mid IS NOT NULL AND mid <> 0 AND NOT hasbot AND ${opts.filters.rosterClause}
-          GROUP BY iid, mid
-        )
-        -- Group partners by period; almost every game has a single period.
-        SELECT iid, per, list(mid ORDER BY mid) AS mids
-        FROM p GROUP BY iid, per`);
-
-      // The left join keeps a marker for games where this owner has no partners, so a lookup can tell
-      // "no partners" from "owner missing from this game's roster". Sorting happens once, during merge.
-      await db.all(`COPY (
-        WITH owners AS (
-          SELECT DISTINCT iid, mid AS owner_id
-          FROM d1_raw
-          WHERE iid IS NOT NULL AND mid IS NOT NULL AND mid <> 0
-        ),
-        j AS (
-          SELECT o.owner_id, o.iid, g.per,
-                 CASE WHEN g.mids IS NULL THEN CAST([] AS BIGINT[])
-                      ELSE list_filter(g.mids, x -> x <> o.owner_id) END AS partners
-          FROM owners o LEFT JOIN d1_g g ON g.iid = o.iid
-        )
-        SELECT CAST(owner_id % ${p.buckets} AS INTEGER) AS bucket,
-               owner_id, iid AS instance_id,
-               CASE WHEN len(partners) > 0 THEN per ELSE CAST(NULL AS TIMESTAMP) END AS period,
-               partners
-        FROM j
-      ) TO ${d1Sql(norm(dir))} (FORMAT PARQUET, PARTITION_BY (bucket), COMPRESSION ZSTD)`);
-
-      const written = listParquet(dir);
-      let rows = 0;
-      if (written.length) {
-        const r = await db.all(`SELECT count(*) AS n FROM read_parquet([${written.map((f) => d1Sql(norm(f))).join(',')}])`);
-        rows = Number(r[0].n);
-      }
+      const job: D1IndexChunkJob = {
+        files,
+        outDir: dir,
+        buckets: p.buckets,
+        filters: opts.filters,
+        threads: opts.threads || 8,
+        memoryLimit: opts.memoryLimit || '8GB',
+        tempDir,
+      };
+      const built = opts.chunkProcess === false
+        ? await runD1IndexChunk(job)
+        : await runChunkInChild(job, useSource);
       c.files = [];
-      for (const f of written) c.files.push(await stamp(indexRoot, f));
-      c.rows = rows;
+      for (const f of built.files) c.files.push(await stamp(indexRoot, f));
+      c.rows = built.rows;
       c.committed = true;
       save();
       heartbeat();
-      log(`Chunk ${i + 1}/${p.chunks.length} committed: bands ${c.bands[0]}-${c.bands[c.bands.length - 1]}, rows ${rows}, ${((Date.now() - t) / 1000).toFixed(1)} s`);
+      log(`Chunk ${i + 1}/${p.chunks.length} committed: bands ${c.bands[0]}-${c.bands[c.bands.length - 1]}, rows ${built.rows}, ${((Date.now() - t) / 1000).toFixed(1)} s`);
       if (opts.afterCommit) await opts.afterCommit('chunk', i);
-      // Release memory retained by DuckDB during a long build.
-      if ((i + 1) % 20 === 0 && i + 1 < p.chunks.length) {
-        await db.close();
-        db = null;
-        db = await openDb();
-      }
     }
-    await db.all('DROP TABLE IF EXISTS d1_raw');
-    await db.all('DROP TABLE IF EXISTS d1_g');
+    if (!db) db = await openDb();
 
     phase = 'merging';
     const byBucket: string[][] = Array.from({ length: p.buckets }, () => []);
@@ -547,6 +625,16 @@ export async function buildD1PartnerIndex(opts: D1IndexBuildOptions): Promise<D1
         ) TO ${d1Sql(norm(tmp))} (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE 16384)`);
         fs.renameSync(tmp, out);
         p.merged[key] = await stamp(indexRoot, out);
+        // Drop this bucket's chunk shards as soon as the merged file is recorded.
+        for (const c of p.chunks) {
+          for (const f of c.files) {
+            const m = /(?:^|\/)bucket=(\d+)\//.exec(f.path);
+            if (m && Number(m[1]) === b) {
+              const shard = path.join(indexRoot, f.path);
+              if (fs.existsSync(shard)) await removeDerived(shard);
+            }
+          }
+        }
       }
       save();
       heartbeat();

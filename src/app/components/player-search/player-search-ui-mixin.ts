@@ -376,7 +376,7 @@ export abstract class PlayerSearchUiMixin extends PlayerSearchLoadMixin {
   get playedWithD1Accounts(): PlayedWithAccountChoice[] {
     if (this.d1PlayedWithAvailable !== true) return [];
     const raw = d1PlayedWithAccounts(this.selectedPlayers || []);
-    const key = raw.map((a: PwAccountChoice) => `${a.id}\t${a.label}`).join('\n');
+    const key = raw.map((a: PwAccountChoice) => `${a.id}\t${a.label}\t${a.membershipType ?? ''}`).join('\n');
     if (key === this.playedWithD1AccountCacheKey) return this.playedWithD1AccountCache;
     this.playedWithD1AccountCacheKey = key;
     this.playedWithD1AccountCache = raw;

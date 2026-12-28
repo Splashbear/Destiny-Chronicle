@@ -373,6 +373,15 @@ describe('D1 Played With speed, parity and persistence', () => {
     expect(reopened.getCached(d1AccountCacheKey(mid, d1RootsFingerprint(roots), 1))).toBeUndefined();
     expect(reopened.getCached(d1AccountCacheKey(mid, d1RootsFingerprint(roots), 2))).toBeDefined();
 
+    const memory = new D1PlayedWithJobStore('');
+    const type1 = { ...result, account: { ...result.account, membershipType: 1, platform: 'Xbox' } };
+    const type2 = { ...result, account: { ...result.account, membershipType: 2, platform: 'PSN' } };
+    await memory.ensureJob(d1AccountCacheKey(mid, d1RootsFingerprint(roots), 1), mid, async () => type1).promise;
+    await memory.ensureJob(d1AccountCacheKey(mid, d1RootsFingerprint(roots), 2), mid, async () => type2).promise;
+    expect(memory.getCached(d1AccountCacheKey(mid, d1RootsFingerprint(roots), 1))?.account.membershipType).toBe(1);
+    expect(memory.getCached(d1AccountCacheKey(mid, d1RootsFingerprint(roots), 2))?.account.membershipType).toBe(2);
+    memory.clear();
+
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
     const refresh = reopened.refreshJob(key, mid, async () => { await gate; return result; })!;
@@ -403,6 +412,7 @@ describe('D1 Played With speed, parity and persistence', () => {
     const damaged = progress.chunks[0].files[0].path as string;
     fs.writeFileSync(path.join(out, damaged), 'corrupt');
 
+    fs.writeFileSync(path.join(out, '_build', 'lock.json'), JSON.stringify({ pid: 999999, at: new Date().toISOString() }));
     const resumed = await buildD1PartnerIndex({
       roots, indexRoot: out, filters: filters(), threads: 2, buckets: 4, chunkBands: 2,
     });
@@ -410,6 +420,29 @@ describe('D1 Played With speed, parity and persistence', () => {
     const m = readD1IndexManifest(out)!;
     expect(m).not.toBeNull();
     expect(resumed.rows).toBe(readD1IndexManifest(index)!.segments[Object.keys(readD1IndexManifest(index)!.segments)[0]].rows);
+  });
+
+  test('fresh-process chunks write the same partner records as one process', async () => {
+    const childOut = path.join(tmp, 'child-index');
+    const parentOut = path.join(tmp, 'parent-index');
+    const child = await buildD1PartnerIndex({
+      roots, indexRoot: childOut, filters: filters(), threads: 2, buckets: 4, chunkBands: 2,
+    });
+    const parent = await buildD1PartnerIndex({
+      roots, indexRoot: parentOut, filters: filters(), threads: 2, buckets: 4, chunkBands: 2, chunkProcess: false,
+    });
+    expect(child.rows).toBe(parent.rows);
+    const records = async (root: string) => {
+      const manifest = readD1IndexManifest(root)!;
+      const files = Object.values(manifest.segments).flatMap((s) => s.files.filter((f): f is string => !!f));
+      const rows = await db.all(`
+        SELECT CAST(owner_id AS VARCHAR) AS owner_id, CAST(instance_id AS VARCHAR) AS instance_id,
+               CAST(period AS VARCHAR) AS period, CAST(partners AS VARCHAR) AS partners
+        FROM read_parquet([${files.map((f) => lit(path.join(root, f))).join(',')}])
+        ORDER BY owner_id, instance_id`);
+      return rows;
+    };
+    expect(await records(childOut)).toEqual(await records(parentOut));
   });
 
   test('index extends incrementally when a new root is added', async () => {
@@ -483,8 +516,9 @@ describe('D1 Played With speed, parity and persistence', () => {
     expect(await worker.runNext()).toBe(false);
 
     const api = new D1PlayedWithJobStore(dir);
-    const key = d1AccountCacheKey(mid, d1RootsFingerprint(roots));
+    const key = d1AccountCacheKey(mid, d1RootsFingerprint(roots), 2);
     expect(api.getCached(key)?.account.membershipType).toBe(2);
+    expect(api.getCached(d1AccountCacheKey(mid, d1RootsFingerprint(roots), 1))).toBeUndefined();
 
     const original = activities[mid];
     try {
@@ -542,6 +576,152 @@ describe('D1 Played With speed, parity and persistence', () => {
       srv.close();
       d1PlayedWithJobs.clear();
       d1PlayedWithJobs.setPersistDir('');
+    }
+  });
+
+  test('a type-1 D1 request never reads a type-2 summary for the same membership id', async () => {
+    const { writeD1Summary } = await import('../services/d1-played-with-jobs');
+    const dir = path.join(tmp, 'platform-route-store');
+    d1PlayedWithJobs.clear();
+    d1PlayedWithJobs.setPersistDir(dir);
+    const mid = accounts.small.id; // stored activities are type 2
+    const pw = service(true);
+    const { result } = await build(mid, pw);
+    const fp = d1RootsFingerprint(roots);
+    const type2: D1PlayedWithCached = {
+      ...result,
+      partners: result.partners.map((p) => ({ ...p, displayName: 'Type 2 partner' })),
+    };
+    writeD1Summary(dir, type2);
+
+    const app = express();
+    app.use(express.json());
+    app.use('/played-with', createPlayedWithRouter(archive(), pw));
+    const srv = app.listen(0);
+    const errors = jest.spyOn(logger, 'error');
+    const info = jest.spyOn(logger, 'info');
+    const warns = jest.spyOn(logger, 'warn');
+    try {
+      const port = (srv.address() as AddressInfo).port;
+      const request = async (type: number) => {
+        const r = await fetch(`http://127.0.0.1:${port}/played-with/stats`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ membershipIds: [mid], game: 'D1', membershipTypes: { [mid]: type } }),
+        });
+        return await r.json() as {
+          partners: Array<{ displayName: string }>;
+          accounts: Array<{ membershipType: number | null; status: string }>;
+        };
+      };
+
+      const from2 = await request(2);
+      expect(from2.partners.map((p) => p.displayName)).toEqual(['Type 2 partner']);
+
+      const from1 = await request(1);
+      expect(from1.partners).toEqual([]);
+      expect(from1.accounts[0].status).toBe('error');
+      expect(d1PlayedWithJobs.getCached(d1AccountCacheKey(mid, fp, 1))).toBeUndefined();
+
+      const type1: D1PlayedWithCached = {
+        ...result,
+        account: { ...result.account, membershipType: 1, platform: 'Xbox' },
+        partners: result.partners.map((p) => ({ ...p, displayName: 'Type 1 partner' })),
+      };
+      writeD1Summary(dir, type1);
+      expect((await request(1)).partners.map((p) => p.displayName)).toEqual(['Type 1 partner']);
+      expect((await request(2)).partners.map((p) => p.displayName)).toEqual(['Type 2 partner']);
+
+      const failure = errors.mock.calls.find((c) => c[0] === 'D1 Played With job failed');
+      expect(failure).toBeDefined();
+      expect(failure?.[1]).toMatchObject({ game: 'D1', error: expect.any(String) });
+      expect(failure?.[1]).not.toHaveProperty('key');
+
+      await d1PlayedWithJobs.refreshJob(d1AccountCacheKey(mid, fp, 2), mid, async (j) => {
+        const built = await build(mid, pw);
+        j.timings = built.job.timings;
+        return built.result;
+      })?.promise;
+      const timing = info.mock.calls.find((c) => c[0] === 'D1 Played With stages');
+      expect(timing).toBeDefined();
+      expect(timing?.[1]).toMatchObject({ game: 'D1', games: result.games });
+      expect(timing?.[1]).not.toHaveProperty('membershipId');
+      expect(timing?.[1]).not.toHaveProperty('membershipType');
+      const logged = JSON.stringify([...errors.mock.calls, ...info.mock.calls, ...warns.mock.calls]);
+      expect(logged).not.toContain(mid);
+      expect(logged).not.toContain(d1AccountCacheKey(mid, fp, 1));
+      expect(logged).not.toContain(d1AccountCacheKey(mid, fp, 2));
+      expect(logged).not.toContain(`D1-1-${mid}`);
+      expect(logged).not.toContain(`D1-2-${mid}`);
+    } finally {
+      errors.mockRestore();
+      info.mockRestore();
+      warns.mockRestore();
+      srv.closeAllConnections();
+      srv.close();
+      d1PlayedWithJobs.clear();
+      d1PlayedWithJobs.setPersistDir('');
+    }
+  });
+
+  test('tied D1 partners are ordered by first played and then membership id', async () => {
+    const x = accounts['D1 Xbox Splashbear'].id;
+    const instances = [1_000_001, 1_000_002].map((id) => ({
+      instanceId: String(id), durationSeconds: 600, period: '2015-02-01T00:00:00Z', sourceMembershipId: x,
+    }));
+    // 202 and 203 tie on activities and time; 202 was first played earlier.
+    for (const indexed of [false, true]) {
+      const pw = service(indexed);
+      const full = await pw.getPartners([x], instances, 5000, undefined, 'D1', 'total');
+      expect(full.partners.map((p) => p.membershipId)).toEqual(['201', '202', '203']);
+      const cut = await pw.getPartners([x], instances, 2, undefined, 'D1', 'total');
+      expect(cut.partners.map((p) => p.membershipId)).toEqual(['201', '202']);
+    }
+
+    // Same first-played date: membership id decides.
+    const same = [{ instanceId: '1000008', durationSeconds: 600, period: '2015-02-01T00:00:00Z', sourceMembershipId: x }];
+    for (const indexed of [false, true]) {
+      const r = await service(indexed).getPartners([x], same, 1, undefined, 'D1', 'total');
+      expect(r.partners.map((p) => p.membershipId)).toEqual(['501']);
+    }
+
+    const { compareD1PartnerTies } = await import('../services/d1-played-with-builder');
+    const tied = [
+      { id: '503', first: null },
+      { id: '502', first: '2015-02-01T00:00:00Z' },
+      { id: '501', first: '2015-02-01T00:00:00Z' },
+      { id: '504', first: '2015-01-01T00:00:00Z' },
+    ];
+    expect([...tied].sort((a, b) => compareD1PartnerTies(a.first, a.id, b.first, b.id)).map((p) => p.id))
+      .toEqual(['504', '501', '502', '503']);
+    // Numeric id order, not string order: "9" comes before "10".
+    expect(compareD1PartnerTies('2015-02-01T00:00:00Z', '9', '2015-02-01T00:00:00Z', '10')).toBeLessThan(0);
+    const cutoff = Array.from({ length: 6 }, (_, i) => ({
+      id: String(10 + i),
+      n: 1,
+      t: 60,
+      first: i < 3 ? '2015-01-01T00:00:00Z' : '2015-02-01T00:00:00Z',
+    }));
+    const kept = [...cutoff]
+      .sort((a, b) => b.n - a.n || b.t - a.t || compareD1PartnerTies(a.first, a.id, b.first, b.id))
+      .slice(0, 4)
+      .map((p) => p.id);
+    expect(kept).toEqual(['10', '11', '12', '13']);
+
+    // Incremental refresh uses the same ordering as a full build.
+    const original = activities[x];
+    try {
+      activities[x] = [act(1_000_002, 1)];
+      const pw = service(true);
+      const first = await build(x, pw);
+      activities[x] = [act(1_000_002, 1), act(1_000_001, 1)];
+      const next = await build(x, pw, first.result);
+      expect(next.job.timings?.buildMode).toBe('incremental');
+      const full = await build(x, pw);
+      expect(next.result.partners.map((p) => p.membershipId)).toEqual(full.result.partners.map((p) => p.membershipId));
+      expect(next.result.partners.map((p) => p.membershipId)).toEqual(['201', '202', '203']);
+    } finally {
+      activities[x] = original;
     }
   });
 

@@ -167,7 +167,7 @@ export class D1CharacterStatusService {
     if (!this.apiKey) {
       const stale = types.map(ty => c.entries[d1CharacterCacheKey(ty, membershipId)]).find(Boolean);
       if (stale) return new Set(stale.characterIds);
-      logger.warn('D1 character filter skipped: no Bungie API key and no cache', { membershipId });
+      logger.warn('D1 character filter skipped: no Bungie API key and no cache');
       return null;
     }
     let lastError: unknown = null;
@@ -194,13 +194,12 @@ export class D1CharacterStatusService {
     }
     const stale = types.map(ty => c.entries[d1CharacterCacheKey(ty, membershipId)]).find(Boolean);
     if (stale) {
-      logger.warn('D1 character refresh failed; using stale cache', { membershipId, error: String(lastError) });
+      logger.warn('D1 character refresh failed; using stale cache', { error: String(lastError) });
       return new Set(stale.characterIds);
     }
     const timing = currentD1Timing();
     if (timing && lastError) timing.characterFilterUnavailable = true;
     logger.warn('D1 character filter skipped (fail open): Bungie unavailable and no cache', {
-      membershipId,
       error: lastError ? String(lastError) : 'no D1 account found',
     });
     return null;

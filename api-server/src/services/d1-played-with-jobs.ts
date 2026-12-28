@@ -245,6 +245,10 @@ export class D1PlayedWithJobStore {
   private queuedKeys: string[] = [];
   private persistDir: string;
   private recoveredFailures = new Map<string, PersistedJob>();
+
+  private failureKey(membershipId: string, membershipType?: number | null): string {
+    return `${membershipType ?? '*'}:${membershipId}`;
+  }
   private heartbeatTimer: NodeJS.Timeout | null = null;
   private persistTimer: NodeJS.Timeout | null = null;
   private persistenceEnabled = false;
@@ -444,7 +448,8 @@ export class D1PlayedWithJobStore {
         else this.schedulePersist();
       },
     });
-    this.recoveredFailures.delete(membershipId);
+    this.recoveredFailures.delete(this.failureKey(membershipId, parseKey(key).type));
+    this.recoveredFailures.delete(this.failureKey(membershipId, null));
     this.queuedKeys.push(key);
     this.refreshPositions();
 
@@ -489,7 +494,12 @@ export class D1PlayedWithJobStore {
         } else {
           created.error = msg;
           created.status = 'failed';
-          logger.error('D1 Played With job failed', { key: created.key, error: created.error });
+          logger.error('D1 Played With job failed', {
+            game: 'D1',
+            games: created.progress?.games ?? null,
+            ...(created.timings || {}),
+            error: created.error,
+          });
         }
       } finally {
         created.finished = Date.now();
@@ -510,8 +520,6 @@ export class D1PlayedWithJobStore {
   private logTiming(job: D1Job, result: D1PlayedWithCached): void {
     logger.info('D1 Played With stages', {
       game: 'D1',
-      membershipType: result.account?.membershipType ?? null,
-      membershipId: job.membershipId,
       games: result.games,
       jobQueueWaitMs: job.timings ? Math.max(0, Date.now() - job.started - job.timings.totalMs) : 0,
       ...job.timings,
@@ -528,14 +536,20 @@ export class D1PlayedWithJobStore {
         file = d1DiskCachePath(this.persistDir, mid, result.account.membershipType || 0);
         sig = signature(file);
       } catch (e) {
-        logger.warn('D1 Played With disk cache write skipped', { error: String(e) });
+        // The path contains the membership id, so log only the error code.
+        const code = (e as NodeJS.ErrnoException)?.code;
+        logger.warn('D1 Played With disk cache write skipped', { error: code || 'write failed' });
       }
     }
     const p = parseKey(key);
     if (mid) {
-      // Remove entries for this account under other lookup forms so none serve an older copy.
-      for (const [k, v] of this.cache) {
-        if (v.value.account?.id === mid) this.cache.delete(k);
+      // Drop older copies of this platform only. The same membership id on another platform stays.
+      const writtenType = result.account.membershipType ?? p.type ?? null;
+      for (const [k, v] of [...this.cache]) {
+        if (v.value.account?.id !== mid) continue;
+        const cachedType = v.value.account?.membershipType ?? null;
+        const samePlatform = writtenType == null || cachedType == null || cachedType === writtenType;
+        if (samePlatform || k === `D1|*|${mid}`) this.cache.delete(k);
       }
       const entry = { value: result, file, signature: sig };
       this.remember(this.memoryKey(key), entry);
@@ -637,7 +651,7 @@ export class D1PlayedWithJobStore {
       if (!/^\d{1,20}$/.test(String(p.membershipId))) continue;
       const key = d1AccountCacheKey(p.membershipId, rootsFingerprint, p.membershipType && parseKey(p.key).type != null ? p.membershipType : null);
       if ((p.recoveries || 0) >= MAX_RECOVERIES) {
-        this.recoveredFailures.set(p.membershipId, {
+        this.recoveredFailures.set(this.failureKey(p.membershipId, p.membershipType), {
           ...p,
           key,
           status: 'failed',
@@ -662,12 +676,18 @@ export class D1PlayedWithJobStore {
   }
 
   /** Failure left by a restart, returned once so the client can show it; the next request retries. */
-  takeRecoveredFailure(membershipId: string): string | undefined {
-    const f = this.recoveredFailures.get(membershipId);
-    if (!f) return undefined;
-    this.recoveredFailures.delete(membershipId);
-    this.persistJobs();
-    return f.error;
+  takeRecoveredFailure(membershipId: string, membershipType?: number | null): string | undefined {
+    const keys = membershipType != null
+      ? [this.failureKey(membershipId, membershipType)]
+      : [this.failureKey(membershipId, null), ...[1, 2, 3, 4, 5, 6].map((t) => this.failureKey(membershipId, t))];
+    for (const key of keys) {
+      const f = this.recoveredFailures.get(key);
+      if (!f) continue;
+      this.recoveredFailures.delete(key);
+      this.persistJobs();
+      return f.error;
+    }
+    return undefined;
   }
 
   /** Read-only status without account or visitor identifiers. */

@@ -796,6 +796,11 @@ export class PlayedWithService {
     const lim = capture ? 2147483647 : requestedLimit;
     // Account-specific sortBy ranks by that source account's shared games before LIMIT (mergeAccounts parity).
     // total_partners is the distinct count from the same CTE (not limited), so truncated is honest.
+    // D1: break ties the same way on full and incremental builds, including at the partner cutoff.
+    // HUGEINT keeps numeric id order; a plain string sort would put "9" after "10".
+    const d1TieBreak = game === 'D1'
+      ? ", nullif(first_period, '') ASC NULLS LAST, try_cast(membership_id AS HUGEINT) ASC NULLS LAST, membership_id ASC"
+      : '';
     const sql = sortMid ? `
       WITH shared AS (SELECT r.*, m.duration_seconds FROM pw_rows r JOIN pw_mine m USING (instance_id)),
       per_inst AS (
@@ -826,7 +831,7 @@ export class PlayedWithService {
       )
       SELECT membership_id, n, t, first_period, last_period, name, first_iid, last_iid, total_partners
       FROM ranked
-      ORDER BY sn DESC, n DESC, t DESC
+      ORDER BY sn DESC, n DESC, t DESC${d1TieBreak}
       LIMIT ${lim}` : `
       WITH shared AS (SELECT r.*, m.duration_seconds FROM pw_rows r JOIN pw_mine m USING (instance_id)),
       per_inst AS (
@@ -848,7 +853,7 @@ export class PlayedWithService {
       )
       SELECT membership_id, n, t, first_period, last_period, name, first_iid, last_iid, total_partners
       FROM ranked
-      ORDER BY n DESC, t DESC LIMIT ${lim}`;
+      ORDER BY n DESC, t DESC${d1TieBreak} LIMIT ${lim}`;
     const rows = (await db.all(sql)) as Array<{
       membership_id: string; n: number | bigint; t: number | bigint | null;
       first_period: string | null; last_period: string | null; name: string | null;
@@ -996,7 +1001,7 @@ export class PlayedWithService {
           : await this.resolveName(p.lastInstanceId!, p.membershipId);
         if (name) { p.displayName = name; p.nameSource = 'pgcr'; }
       } catch (e) {
-        logger.debug('Played With name lookup failed', { membershipId: p.membershipId, error: String(e) });
+        logger.debug('Played With name lookup failed', { error: String(e) });
       }
     }
   }

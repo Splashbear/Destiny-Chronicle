@@ -2354,7 +2354,7 @@ export class ArchiveService {
     try {
       current = await this.d1CharacterStatus.getCurrentCharacterIds(membershipId, membershipType);
     } catch (error) {
-      logger.warn('D1 character filter skipped (fail open)', { membershipId, error: String(error) });
+      logger.warn('D1 character filter skipped (fail open)', { error: String(error) });
       current = null;
     }
     if (!current) {

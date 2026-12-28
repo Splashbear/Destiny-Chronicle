@@ -74,15 +74,20 @@ export class D1SummaryWorker {
     return d1RootsFingerprint(this.deps.pw.d1ConfiguredRoots());
   }
 
+  private failureKey(seed: D1Seed): string {
+    return `${seed.membershipType ?? '*'}:${seed.membershipId}`;
+  }
+
   private builder(mid: string, seedType: number | null) {
     return async (job: Parameters<typeof buildD1Summary>[0]['job'], signal: { aborted: boolean }) => {
       const { archive, pw, jobs } = this.deps;
       const rootsFp = this.rootsFp();
-      const key = d1AccountCacheKey(mid, rootsFp);
+      const key = d1AccountCacheKey(mid, rootsFp, seedType);
       const caveat = typeof pw.d1CoverageNote === 'function' ? pw.d1CoverageNote() : d1CoverageCaveat(0);
       const result = await buildD1Summary({
         archive, pw, mid, rootsFp, caveat, job, signal,
         previous: jobs.getCached(key),
+        membershipType: seedType,
       });
       if (result.account.membershipType == null && seedType != null) {
         result.account.membershipType = seedType;
@@ -100,15 +105,15 @@ export class D1SummaryWorker {
     const seeds = readD1Seeds(seedDir);
     if (!this.recovered) {
       this.recovered = true;
-      jobs.recover(rootsFp, (mid) => this.builder(mid, seeds.find((s) => s.membershipId === mid)?.membershipType ?? null));
+      jobs.recover(rootsFp, (mid, type) => this.builder(mid, type));
     }
     // Missing summaries first, then stale ones.
     const missing: D1Seed[] = [];
     const stale: D1Seed[] = [];
     for (const seed of seeds) {
-      const failure = this.failures.get(seed.membershipId);
+      const failure = this.failures.get(this.failureKey(seed));
       if (failure && failure.retryAt > now) continue;
-      const key = d1AccountCacheKey(seed.membershipId, rootsFp);
+      const key = d1AccountCacheKey(seed.membershipId, rootsFp, seed.membershipType);
       const existing = jobs.getJob(key);
       if (existing && !existing.finished) continue;
       const cached = jobs.getCached(key);
@@ -117,7 +122,7 @@ export class D1SummaryWorker {
     }
     const seed = missing[0] || stale[0];
     if (!seed) return false;
-    const key = d1AccountCacheKey(seed.membershipId, rootsFp);
+    const key = d1AccountCacheKey(seed.membershipId, rootsFp, seed.membershipType);
     const build = this.builder(seed.membershipId, seed.membershipType);
     const job = jobs.getCached(key)
       ? jobs.refreshJob(key, seed.membershipId, build)
@@ -125,13 +130,13 @@ export class D1SummaryWorker {
     if (!job) return false;
     await job.promise;
     if (job.status === 'failed') {
-      const attempts = (this.failures.get(seed.membershipId)?.attempts || 0) + 1;
-      this.failures.set(seed.membershipId, {
+      const attempts = (this.failures.get(this.failureKey(seed))?.attempts || 0) + 1;
+      this.failures.set(this.failureKey(seed), {
         attempts,
         retryAt: Date.now() + Math.min(6 * 3600_000, 60_000 * 2 ** Math.min(attempts - 1, 8)),
       });
     } else {
-      this.failures.delete(seed.membershipId);
+      this.failures.delete(this.failureKey(seed));
     }
     return true;
   }

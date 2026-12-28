@@ -24,7 +24,7 @@ function overrideName(store: OverrideLike | undefined, instanceId: string, membe
     const name = String(hit?.player?.destinyUserInfo?.displayName || '').trim();
     return name || null;
   } catch (error) {
-    logger.warn('Failed to resolve name from override', { instanceId, membershipId, game, error });
+    logger.warn('Failed to resolve name from override', { game, error: String(error) });
     return null;
   }
 }
