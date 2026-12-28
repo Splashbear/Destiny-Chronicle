@@ -3,6 +3,13 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { Database } from 'duckdb-async';
 import { logger } from '../utils/logger';
+import { currentD1Capture, currentD1Timing, D1Capture, D1BuildTiming, elapsedMs, traceD1Reads, withD1Capture, withD1Timing } from '../utils/d1-played-with-timing';
+import {
+  D1IndexManifest,
+  d1IndexBucket,
+  d1IndexFilterKey,
+  readD1IndexManifest,
+} from './d1-partner-index';
 import {
   d1CoverageCaveat,
   d1CoverageEndFromRoots,
@@ -46,6 +53,8 @@ export interface PlayedWithConfig {
   d1Root?: string;
   /** D1 played-with roots (one per billion; cap is root count × 1B). Shared boundary bands are read from every root that has them. */
   d1Roots?: string[];
+  /** Precomputed D1 rosters bucketed by membership id (build-d1-partner-index). */
+  d1PartnerIndexRoot?: string;
 }
 
 /**
@@ -96,6 +105,7 @@ export function loadPlayedWithConfig(env: NodeJS.ProcessEnv = process.env): Play
     nameTable: (env.PLAYED_WITH_NAME_TABLE || '').trim() || undefined,
     d1Root: d1Root || undefined,
     d1Roots: d1Roots.length ? d1Roots : undefined,
+    d1PartnerIndexRoot: (env.D1_PLAYED_WITH_INDEX_ROOT || '').trim() || undefined,
   };
 }
 
@@ -120,6 +130,8 @@ export interface BandPlan {
   /** instance ids we cannot answer from the index (unfinished band, above range, no root). */
   uncovered: string[];
   uncoveredReasons: Record<string, number>;
+  /** Per-instance reason, used to keep incremental D1 coverage exact. */
+  uncoveredById?: Map<string, string>;
 }
 
 export function planBands(
@@ -133,6 +145,10 @@ export function planBands(
   const miss = (id: string, why: string) => {
     plan.uncovered.push(id);
     plan.uncoveredReasons[why] = (plan.uncoveredReasons[why] || 0) + 1;
+    if (game === 'D1') {
+      if (!plan.uncoveredById) plan.uncoveredById = new Map();
+      plan.uncoveredById.set(id, why);
+    }
   };
   const push = (m: Map<number, string[]>, band: number, id: string) => {
     const l = m.get(band);
@@ -206,7 +222,8 @@ export interface PlayedWithResult {
   totalPartners?: number;
 }
 
-export type NameResolver = (instanceId: string, membershipId: string) => Promise<string | null>;
+export type NameResolver = (instanceId: string, membershipId: string, game?: 'D1' | 'D2') => Promise<string | null>;
+export type D1BatchNameResolver = (requests: Array<{ instanceId: string; membershipId: string }>) => Promise<Array<string | null>>;
 
 function bandFiles(root: string, band: number): string[] {
   const dir = path.join(root, `iid_band=${band}`);
@@ -256,7 +273,7 @@ export const DUNGEON_ROW_CAP = 9; // 3 players x 3 characters
 export const GLITCH_DUNGEON_ROW_CAP = 18; // glitch window: 6 players x 3 characters
 export const GLITCH_FROM = '2021-02-26';
 export const GLITCH_TO_EXCL = '2021-03-17';
-const ROSTER_OK = `NOT (COALESCE(md, -1) = ${RAID_MODE} AND nrows > CASE WHEN per >= '${GLITCH_FROM}' AND per < '${GLITCH_TO_EXCL}' THEN ${GLITCH_RAID_ROW_CAP} ELSE ${RAID_ROW_CAP} END)
+export const ROSTER_OK = `NOT (COALESCE(md, -1) = ${RAID_MODE} AND nrows > CASE WHEN per >= '${GLITCH_FROM}' AND per < '${GLITCH_TO_EXCL}' THEN ${GLITCH_RAID_ROW_CAP} ELSE ${RAID_ROW_CAP} END)
   AND NOT (COALESCE(md, -1) = ${DUNGEON_MODE} AND nrows > CASE WHEN per >= '${GLITCH_FROM}' AND per < '${GLITCH_TO_EXCL}' THEN ${GLITCH_DUNGEON_ROW_CAP} ELSE ${DUNGEON_ROW_CAP} END)`;
 
 /** Known checkpoint/carry bot accounts (public accounts named by the site owner); games containing them are skipped. */
@@ -275,13 +292,48 @@ const sqlStr = (s: string) => `'${s.replace(/'/g, "''")}'`;
 /** Real scan progress: archive band batches read so far out of the planned total. */
 export type ScanProgressFn = (p: { stage: 'scanning' | 'ranking'; batchesDone: number; batchesTotal: number }) => void;
 
+type BandRead = { kind: 'legacy' | 'compact' | 'minimal' | 'd1'; files: string[]; ids: string[]; band?: number; indexed?: boolean };
+
 export class PlayedWithService {
   private db: Database | null = null;
   private queue: Promise<unknown> = Promise.resolve();
 
+  private resolveD1Names?: D1BatchNameResolver;
+
   constructor(private readonly cfg: PlayedWithConfig, private readonly resolveName?: NameResolver) {}
 
+  /** Resolve all D1 fallback names in one batch; results are in the same order as the requests. */
+  setD1BatchNameResolver(resolver: D1BatchNameResolver): void {
+    this.resolveD1Names = resolver;
+    this.d1IndexService?.setD1BatchNameResolver(resolver);
+  }
+
   private minCache: { at: number; bands: Set<number> } | null = null;
+  private d1IndexCache: { mtimeMs: number; manifest: D1IndexManifest | null } | null = null;
+  private d1IndexService: PlayedWithService | null = null;
+
+  /** Published D1 index, reloaded when the builder publishes a new manifest. */
+  private d1IndexManifest(): D1IndexManifest | null {
+    const root = this.cfg.d1PartnerIndexRoot;
+    if (!root) return null;
+    try {
+      const st = fs.statSync(path.join(root, 'manifest.json'));
+      if (!this.d1IndexCache || this.d1IndexCache.mtimeMs !== st.mtimeMs) {
+        this.d1IndexCache = { mtimeMs: st.mtimeMs, manifest: readD1IndexManifest(root) };
+      }
+      const m = this.d1IndexCache.manifest;
+      if (!m) return null;
+      const key = d1IndexFilterKey({
+        hubClause: hubClauseFor('D1'),
+        rosterClause: ROSTER_OK,
+        excludeIds: this.cfg.excludeIds || [],
+      });
+      if (m.filterKey !== key || m.rootCount > this.d1ConfiguredRootCount()) return null;
+      return m;
+    } catch {
+      return null;
+    }
+  }
 
   /** Bands with a minimal-index done marker (either range); re-read at most once a minute. */
   readMinimalBands(now = Date.now()): Set<number> {
@@ -365,8 +417,34 @@ export class PlayedWithService {
   }
 
   /** One request at a time on the shared connection (temp tables). */
+  /** Indexed D1 reads use their own connection and queue, so D1 and D2 builds do not block each other. */
+  private separateD1Service(game?: 'D1' | 'D2'): PlayedWithService | null {
+    if (game !== 'D1' || !this.cfg.d1PartnerIndexRoot || this.isD1Delegate) return null;
+    if (!this.d1IndexService) {
+      this.d1IndexService = new PlayedWithService(this.cfg, this.resolveName);
+      this.d1IndexService.isD1Delegate = true;
+      if (this.resolveD1Names) this.d1IndexService.setD1BatchNameResolver(this.resolveD1Names);
+    }
+    return this.d1IndexService;
+  }
+
+  private isD1Delegate = false;
+
   async getPartners(selfIds: string[], instances: PlayerInstance[], limit = 500, onProgress?: ScanProgressFn, game?: 'D1' | 'D2', sortBy?: string): Promise<PlayedWithResult> {
-    const run = this.queue.then(() => this.getPartnersInner(selfIds, instances, limit, onProgress, undefined, game, sortBy));
+    const separate = this.separateD1Service(game);
+    if (separate) return separate.getPartners(selfIds, instances, limit, onProgress, game, sortBy);
+    const timing = game === 'D1' ? currentD1Timing() : undefined;
+    const capture = game === 'D1' ? currentD1Capture() : undefined;
+    const queuedAt = performance.now();
+    const run = this.queue.then(() => {
+      const exec = () => this.getPartnersInner(selfIds, instances, limit, onProgress, undefined, game, sortBy);
+      const timed = () => {
+        if (!timing) return exec();
+        timing.queueWaitMs += elapsedMs(queuedAt);
+        return withD1Timing(timing, exec);
+      };
+      return capture ? withD1Capture(capture, timed) : timed();
+    });
     this.queue = run.catch(() => undefined);
     return run;
   }
@@ -377,12 +455,38 @@ export class PlayedWithService {
    * Used by the per-account summary build so any subset of accounts can be merged later.
    */
   async scanRosters(selfIds: string[], instances: PlayerInstance[], onProgress?: ScanProgressFn, game?: 'D1' | 'D2'): Promise<{ rows: Array<[string, string, string | null, string | null]>; coverage: PlayedWithCoverage }> {
+    const separate = this.separateD1Service(game);
+    if (separate) return separate.scanRosters(selfIds, instances, onProgress, game);
     const out: { rows?: unknown[][] } = {};
     const run = this.queue.then(() => this.getPartnersInner(selfIds, instances, 1, onProgress, out, game));
     this.queue = run.catch(() => undefined);
     const res = await run;
     const rows = (out.rows || []).map((r) => [String(r[0]), String(r[1]), r[2] == null ? null : String(r[2]), r[3] == null ? null : String(r[3])] as [string, string, string | null, string | null]);
     return { rows, coverage: res.coverage };
+  }
+
+  /** Fill D1 names for a merged incremental summary, with the same rules as a full build. */
+  async fillD1Names(partners: PartnerRow[]): Promise<void> {
+    const separate = this.separateD1Service('D1');
+    if (separate) return separate.fillD1Names(partners);
+    const timing = currentD1Timing();
+    const queuedAt = performance.now();
+    const run = this.queue.then(async () => {
+      const exec = async () => {
+        if (timing) timing.queueWaitMs += elapsedMs(queuedAt);
+        const db = await this.getDb();
+        const t0 = performance.now();
+        await this.fillFromNameTable(db, partners, 'D1');
+        const t1 = performance.now();
+        if (timing) timing.nameTableMs += elapsedMs(t0);
+        await this.fillMissingNames(partners, 100, 'D1');
+        if (timing) timing.nameFallbackMs += elapsedMs(t1);
+        for (const p of partners) if (!p.displayName) { p.displayName = PRIVATE_GUARDIAN; p.nameSource = 'private'; }
+      };
+      return timing ? withD1Timing(timing, exec) : exec();
+    });
+    this.queue = run.catch(() => undefined);
+    await run;
   }
 
   /** Fill names (name-range table, then archive PGCR) for rows that have none. Leaves unresolved rows blank. */
@@ -396,7 +500,16 @@ export class PlayedWithService {
     await run;
   }
 
-  private async getPartnersInner(selfIds: string[], instances: PlayerInstance[], limit: number, onProgress?: ScanProgressFn, rawOut?: { rows?: unknown[][] }, game?: 'D1' | 'D2', sortBy?: string): Promise<PlayedWithResult> {
+  /** Current coverage of each D1 game, without reading roster data. */
+  d1CoveragePlan(mid: string, instances: PlayerInstance[]): { coverage: PlayedWithCoverage; games: Map<string, string> } {
+    const capture: D1Capture = { partners: [], games: new Map() };
+    const r = withD1Capture(capture, () => this.planPartnerReads([mid], instances, 'D1', undefined));
+    return { coverage: r.coverage, games: capture.games };
+  }
+
+  private planPartnerReads(selfIds: string[], instances: PlayerInstance[], game?: 'D1' | 'D2', sortBy?: string) {
+    const timing: D1BuildTiming | undefined = game === 'D1' ? currentD1Timing() : undefined;
+    const planStart = performance.now();
     const durations = new Map<string, number>();
     const sources = new Map<string, Set<string>>();
     for (const i of instances) {
@@ -415,13 +528,35 @@ export class PlayedWithService {
 
     // Per band: files + this player's ids. Each band is read with its own IN-list so DuckDB
     // can skip row groups by min/max (files are sorted by instance_id); a join would scan whole bands.
-    type BandRead = { kind: 'legacy' | 'compact' | 'minimal' | 'd1'; files: string[]; ids: string[] };
     const reads: BandRead[] = [];
     const covered: string[] = [];
+    const singleSelf = selfIds.length === 1 && /^\d{1,19}$/.test(String(selfIds[0])) &&
+      BigInt(selfIds[0]) <= 9223372036854775807n && String(BigInt(selfIds[0])) === String(selfIds[0]);
+    const d1Index = game === 'D1' && singleSelf ? this.d1IndexManifest() : null;
+    const d1Roots = this.d1ConfiguredRoots();
+    // A newly added root can add rows to an existing band. Scan those bands until the index includes that root.
+    const unindexedNewRootBands = new Set<number>();
+    if (d1Index && d1Roots.length > d1Index.rootCount) {
+      for (let ri = d1Index.rootCount; ri < d1Roots.length; ri++) {
+        try {
+          for (const d of fs.readdirSync(path.join(d1Roots[ri], 'pw'))) {
+            const m = /^iid_band=(\d+)$/.exec(d);
+            if (m && d1Index.bands[String(Number(m[1]))] &&
+                bandFiles(path.join(d1Roots[ri], 'pw'), Number(m[1])).length) {
+              unindexedNewRootBands.add(Number(m[1]));
+            }
+          }
+        } catch { /* root not available */ }
+      }
+    }
     const collect = (kind: 'legacy' | 'compact' | 'minimal' | 'd1', root: string, m: Map<number, string[]>) => {
       for (const [band, ids] of m) {
-        const files = kind === 'minimal' ? this.minimalBandFiles(band) : kind === 'd1' ? this.d1BandFiles(band) : bandFiles(root, band);
-        if (files.length) { reads.push({ kind, files, ids }); covered.push(...ids); }
+        const entry = kind === 'd1' && d1Index && !unindexedNewRootBands.has(band)
+          ? d1Index.bands[String(band)] : undefined;
+        const files = entry
+          ? entry.files.map((f) => path.join(d1Roots[f.root], 'pw', `iid_band=${band}`, f.name).replace(/\\/g, '/'))
+          : kind === 'minimal' ? this.minimalBandFiles(band) : kind === 'd1' ? this.d1BandFiles(band) : bandFiles(root, band);
+        if (files.length) { reads.push({ kind, files, ids, band, indexed: !!entry }); covered.push(...ids); }
         else {
           plan.uncovered.push(...ids);
           plan.uncoveredReasons.band_missing = (plan.uncoveredReasons.band_missing || 0) + ids.length;
@@ -432,6 +567,25 @@ export class PlayedWithService {
     collect('compact', this.cfg.compactRoot, plan.compact);
     collect('minimal', '', plan.minimal);
     collect('d1', '', plan.d1);
+    const capture = game === 'D1' ? currentD1Capture() : undefined;
+    if (capture) {
+      for (const r of reads) for (const id of r.ids) capture.games.set(id, `covered:${r.kind}`);
+      for (const id of plan.uncovered) {
+        if (capture.games.has(id)) continue;
+        capture.games.set(id, `uncovered:${plan.uncoveredById?.get(id) || 'band_missing'}`);
+      }
+    }
+    if (timing) {
+      timing.bands += reads.length;
+      for (const r of reads) {
+        if (r.indexed) continue;
+        for (const f of r.files) {
+          timing.bandFiles++;
+          try { timing.fileBytes += fs.statSync(f).size; } catch { /* file disappeared; the read reports it */ }
+        }
+      }
+      timing.bandPlanningMs += elapsedMs(planStart);
+    }
     
     // D1 archive is incomplete (configured billions only); indexComplete must be false when D1 bands are used.
     const indexComplete = plan.d1.size > 0 ? false : plan.uncovered.length === 0;
@@ -447,6 +601,12 @@ export class PlayedWithService {
       d1Bands: plan.d1.size,
       d1CoverageCaveat: plan.d1.size > 0 ? this.d1CoverageNote() : undefined,
     };
+    return { timing, durations, sources, plan, sortMid, reads, covered, d1Index, capture, coverage };
+  }
+
+  private async getPartnersInner(selfIds: string[], instances: PlayerInstance[], limit: number, onProgress?: ScanProgressFn, rawOut?: { rows?: unknown[][] }, game?: 'D1' | 'D2', sortBy?: string): Promise<PlayedWithResult> {
+    const { timing, durations, sources, sortMid, reads, covered, d1Index, capture, coverage } =
+      this.planPartnerReads(selfIds, instances, game, sortBy);
     if (!covered.length) return { partners: [], coverage, totalPartners: 0 };
 
     const tStart = Date.now();
@@ -488,34 +648,152 @@ export class PlayedWithService {
           FROM ${src} WHERE instance_id IN (${inList})${r.kind === 'd1' ? hubClauseFor('D1') : HUB_CLAUSE}
         ) WHERE mid NOT IN (${self}) AND mid <> '0' AND mid <> '' AND NOT hasbot AND ${ROSTER_OK}`;
     };
+    let scanReads = reads;
+    let indexedRows = 0;
+    const indexedReads = reads.filter((r) => r.indexed);
+    if (d1Index && indexedReads.length) {
+      const indexStart = performance.now();
+      onProgress?.({ stage: 'scanning', batchesDone: 0, batchesTotal: 1 });
+      try {
+        const owner = BigInt(selfIds[0]);
+        const bucket = d1IndexBucket(String(owner), d1Index.buckets);
+        const segments = new Map<string, number[]>();
+        for (const r of indexedReads) {
+          const seg = d1Index.bands[String(r.band)].segment;
+          if (!segments.has(seg)) segments.set(seg, []);
+          segments.get(seg)!.push(r.band!);
+        }
+        await db.all('DROP TABLE IF EXISTS pw_idx');
+        await db.all('CREATE TEMP TABLE pw_idx (instance_id BIGINT, period TIMESTAMP, partners BIGINT[])');
+        const indexFiles: string[] = [];
+        for (const [seg, bands] of segments) {
+          const info = d1Index.segments[seg];
+          if (!info) throw new Error('D1 partner index segment missing');
+          const rel = info.files[bucket];
+          if (rel === undefined) throw new Error('D1 partner index bucket missing');
+          if (rel !== null) indexFiles.push(path.join(this.cfg.d1PartnerIndexRoot!, rel).replace(/\\/g, '/'));
+          else bands.length = 0;
+        }
+        await traceD1Reads(db, timing, async () => {
+          for (const [seg, bands] of segments) {
+            if (!bands.length) continue;
+            const rel = d1Index.segments[seg].files[bucket]!;
+            const file = path.join(this.cfg.d1PartnerIndexRoot!, rel).replace(/\\/g, '/');
+            // With several segments, each band is served by exactly one of them.
+            const bandFilter = segments.size > 1
+              ? ` AND CAST(floor(r.instance_id / ${BAND_SIZE}) AS BIGINT) IN (${bands.join(',')})`
+              : '';
+            await db.all(`INSERT INTO pw_idx
+              SELECT r.instance_id, r.period, r.partners
+              FROM read_parquet(${sqlStr(file)}) r
+              WHERE r.owner_id = ${owner}
+                AND r.instance_id IN (SELECT instance_id FROM pw_mine)${bandFilter}`);
+          }
+        });
+        if (timing) {
+          timing.bandReadMs += elapsedMs(indexStart);
+          timing.source = 'index';
+          for (const f of indexFiles) {
+            timing.bandFiles++;
+            try { timing.fileBytes += fs.statSync(f).size; } catch { /* reported by the read */ }
+          }
+        }
+        const collectIndexStart = performance.now();
+        await db.all(`INSERT INTO pw_rows
+          SELECT instance_id, CAST(unnest(partners) AS VARCHAR), CAST(NULL AS VARCHAR),
+                 strftime(period, '%Y-%m-%dT%H:%M:%SZ')
+          FROM pw_idx`);
+        const count = await db.all('SELECT count(*) AS n FROM pw_rows');
+        indexedRows = Number(count[0].n);
+        const missing = await db.all(`
+          SELECT CAST(m.instance_id AS VARCHAR) AS id
+          FROM pw_mine m
+          WHERE NOT EXISTS (SELECT 1 FROM pw_idx i WHERE i.instance_id = m.instance_id)`) as Array<{ id: string }>;
+        const missingSet = new Set(missing.map((r) => String(r.id)));
+        await db.all('DROP TABLE IF EXISTS pw_idx');
+        if (timing) {
+          timing.collectMs += elapsedMs(collectIndexStart);
+          timing.rowsCollected += indexedRows;
+        }
+        scanReads = [];
+        for (const r of reads) {
+          if (!r.indexed) { scanReads.push(r); continue; }
+          // The original scan counts a requested game even if the account is absent from its roster.
+          const ids = r.ids.filter((id) => missingSet.has(String(BigInt(id))));
+          if (ids.length) scanReads.push({ ...r, ids, indexed: false });
+        }
+      } catch (e) {
+        logger.warn('D1 partner index read failed; scanning D1 bands', { error: String(e) });
+        await db.all('DROP TABLE IF EXISTS pw_idx');
+        await db.all('DELETE FROM pw_rows');
+        indexedRows = 0;
+        scanReads = reads.map((r) => ({ ...r, indexed: false }));
+        if (timing) timing.source = 'none';
+      }
+      if (timing) {
+        for (const r of scanReads) {
+          const original = reads.find((x) => x.kind === r.kind && x.band === r.band && x.files === r.files);
+          if (original?.indexed) {
+            for (const f of r.files) {
+              timing.bandFiles++;
+              try { timing.fileBytes += fs.statSync(f).size; } catch { /* reported by the read */ }
+            }
+          }
+        }
+      }
+    }
+
     // Small batches on parallel connections: one big UNION ALL plans every read_parquet serially.
     const batches: BandRead[][] = [];
-    for (let i = 0; i < reads.length; i += 20) batches.push(reads.slice(i, i + 20));
+    for (let i = 0; i < scanReads.length; i += 20) batches.push(scanReads.slice(i, i + 20));
+    // An indexed read is itself one completed unit of scanning work.
+    const indexUnits = d1Index && indexedReads.length ? 1 : 0;
     const conns = await Promise.all(Array.from({ length: Math.min(this.cfg.threads, batches.length) }, () => db.connect()));
     let next = 0;
     let done = 0;
-    onProgress?.({ stage: 'scanning', batchesDone: 0, batchesTotal: batches.length });
+    onProgress?.({ stage: 'scanning', batchesDone: indexUnits, batchesTotal: batches.length + indexUnits });
     const collected: unknown[][] = [];
-    await Promise.all(conns.map(async (c) => {
+    const scanStart = performance.now();
+    await traceD1Reads(db, timing, () => Promise.all(conns.map(async (c) => {
       while (next < batches.length) {
         const b = batches[next++];
         const res = await c.all(b.map(one).join(' UNION ALL '));
         collected.push(res.map((r: Record<string, unknown>) => Object.values(r)));
         done += 1;
-        onProgress?.({ stage: 'scanning', batchesDone: done, batchesTotal: batches.length });
+        onProgress?.({ stage: 'scanning', batchesDone: done + indexUnits, batchesTotal: batches.length + indexUnits });
       }
-    }));
+    })));
     await Promise.all(conns.map((c) => c.close()));
-    onProgress?.({ stage: 'ranking', batchesDone: done, batchesTotal: batches.length });
+    if (timing) {
+      timing.bandReadMs += elapsedMs(scanStart);
+      if (scanReads.length) {
+        timing.source = timing.source === 'index' || timing.source === 'mixed' ? 'mixed' : 'scan';
+      }
+    }
+    onProgress?.({ stage: 'ranking', batchesDone: done + indexUnits, batchesTotal: batches.length + indexUnits });
+    const collectStart = performance.now();
     const flat = collected.flat() as unknown[][];
-    if (rawOut) { rawOut.rows = flat; return { partners: [], coverage }; }
+    if (rawOut) {
+      if (indexedRows > 0) {
+        const indexed = await db.all('SELECT instance_id, membership_id, display_name, period FROM pw_rows');
+        rawOut.rows = [...indexed.map((r: Record<string, unknown>) => Object.values(r)), ...flat];
+      } else rawOut.rows = flat;
+      return { partners: [], coverage };
+    }
     for (let i = 0; i < flat.length; i += 5000) {
       const vals = flat.slice(i, i + 5000).map(([iid, mid, name, per]) =>
         `(${String(iid)}, ${sqlStr(String(mid))}, ${name == null ? 'NULL' : sqlStr(String(name))}, ${per == null ? 'NULL' : sqlStr(String(per))})`);
       if (vals.length) await db.all(`INSERT INTO pw_rows VALUES ${vals.join(',')}`);
     }
     const tRead = Date.now();
-    const lim = Math.max(1, Math.min(5000, Math.floor(limit)));
+    if (timing) {
+      timing.collectMs += elapsedMs(collectStart);
+      timing.rowsCollected += flat.length;
+    }
+    const aggStart = performance.now();
+    const requestedLimit = Math.max(1, Math.min(5000, Math.floor(limit)));
+    // Incremental D1 summaries keep every partner aggregate; the response is still cut to the ceiling.
+    const lim = capture ? 2147483647 : requestedLimit;
     // Account-specific sortBy ranks by that source account's shared games before LIMIT (mergeAccounts parity).
     // total_partners is the distinct count from the same CTE (not limited), so truncated is honest.
     const sql = sortMid ? `
@@ -584,7 +862,24 @@ export class PlayedWithService {
     const totalPartners = rows.length
       ? Number(rows[0].total_partners ?? rows.length)
       : 0;
-    const partners: PartnerRow[] = rows.map((r) => ({
+    if (capture) {
+      for (const r of rows) {
+        if (r.name) {
+          if (!capture.indexNames) capture.indexNames = {};
+          capture.indexNames[String(r.membership_id)] = r.name;
+        }
+      }
+      capture.partners = rows.map((r) => [
+        String(r.membership_id),
+        Number(r.n),
+        Number(r.t || 0),
+        r.first_period || null,
+        r.first_iid || null,
+        r.last_period || null,
+        r.last_iid || null,
+      ]);
+    }
+    const partners: PartnerRow[] = (capture ? rows.slice(0, requestedLimit) : rows).map((r) => ({
       membershipId: String(r.membership_id),
       displayName: r.name || '',
       activitiesTogether: Number(r.n),
@@ -596,8 +891,14 @@ export class PlayedWithService {
     }));
     for (const p of partners) if (p.displayName) p.nameSource = 'index';
     const tAgg = Date.now();
-    await this.fillFromNameTable(db, partners);
-    await this.fillMissingNames(partners);
+    if (timing) timing.aggregationMs += elapsedMs(aggStart);
+    if (capture?.skipNames) return { partners, coverage, totalPartners };
+    const nameTableStart = performance.now();
+    await this.fillFromNameTable(db, partners, game);
+    const fallbackStart = performance.now();
+    if (timing) timing.nameTableMs += elapsedMs(nameTableStart);
+    await this.fillMissingNames(partners, 100, game);
+    if (timing) timing.nameFallbackMs += elapsedMs(fallbackStart);
     for (const p of partners) if (!p.displayName) { p.displayName = PRIVATE_GUARDIAN; p.nameSource = 'private'; }
     logger.info('Played With timing', { bands: reads.length, instances: covered.length, readMs: tRead - tStart, aggMs: tAgg - tRead, namesMs: Date.now() - tAgg, totalPartners });
     return { partners, coverage, totalPartners };
@@ -609,11 +910,15 @@ export class PlayedWithService {
    * game after the table ends) go to the most recently seen name (latest last_seen): it matched Bungie's current
    * name in 9 of 12 spot checks, vs 7 of 12 for latest first_seen.
    */
-  private async fillFromNameTable(db: Database, partners: PartnerRow[]): Promise<void> {
+  private async fillFromNameTable(db: Database, partners: PartnerRow[], game?: 'D1' | 'D2'): Promise<void> {
     if (!this.cfg.nameTable) return;
     const todo = partners.filter((p) => !p.displayName && /^\d+$/.test(p.membershipId));
     if (!todo.length) return;
     const byId = new Map(todo.map((p) => [p.membershipId, p]));
+    if (game === 'D1') {
+      await this.fillD1FromNameTable(db, todo, byId);
+      return;
+    }
     // Bucketed table (directory of b=NN.parquet, bucket = mid % N, each sorted by mid): read only the buckets
     // these partners fall in, so row groups are skipped by mid. A glob over unbucketed parts reads every file.
     const groups = nameTableGroups(this.cfg.nameTable, todo.map((p) => p.membershipId));
@@ -637,13 +942,58 @@ export class PlayedWithService {
     }
   }
 
+  /** D1: one query over only the name buckets these partners use, with the same name-selection rules. */
+  private async fillD1FromNameTable(db: Database, todo: PartnerRow[], byId: Map<string, PartnerRow>): Promise<void> {
+    const groups = nameTableGroups(this.cfg.nameTable!, todo.map((p) => p.membershipId));
+    if (!groups.length) return;
+    const members = groups.flatMap(([, ids]) => ids);
+    const vals = members.map((id) => {
+      const p = byId.get(id)!;
+      const t = p.lastPlayedTogether
+        ? `CAST(${sqlStr(p.lastPlayedTogether.replace('T', ' ').replace('Z', ''))} AS TIMESTAMP)`
+        : 'CAST(NULL AS TIMESTAMP)';
+      return `(CAST(${BigInt(id)} AS BIGINT), ${t})`;
+    });
+    const src = groups.length === 1 ? groups[0][0] : `[${groups.map(([s]) => s).join(',')}]`;
+    const rows = (await db.all(`
+      WITH q(mid, t) AS (SELECT * FROM (VALUES ${vals.join(',')})),
+      h AS (SELECT CAST(mid AS BIGINT) AS mid, name, CAST(first_seen AS TIMESTAMP) AS fs, CAST(last_seen AS TIMESTAMP) AS ls
+            FROM read_parquet(${src}, union_by_name=true)
+            WHERE mid IN (SELECT mid FROM q))
+      SELECT CAST(q.mid AS VARCHAR) AS mid,
+             arg_max(h.name, (CASE WHEN q.t IS NOT NULL AND h.fs <= q.t AND h.ls >= q.t THEN 2
+                                   WHEN q.t IS NOT NULL AND h.fs <= q.t THEN 1 ELSE 0 END) * 10000000000000 + epoch(h.ls)) AS name
+      FROM q JOIN h ON h.mid = q.mid GROUP BY q.mid`)) as Array<{ mid: string; name: string | null }>;
+    for (const r of rows) {
+      const p = byId.get(String(r.mid));
+      if (p && r.name) { p.displayName = r.name; p.nameSource = 'name_table'; }
+    }
+  }
+
   /** 10-16B rows carry no names: look them up from the PGCR of the last shared game (top partners only). */
-  private async fillMissingNames(partners: PartnerRow[], max = 100): Promise<void> {
+  private async fillMissingNames(partners: PartnerRow[], max = 100, game?: 'D1' | 'D2'): Promise<void> {
     if (!this.resolveName) return;
     const todo = partners.filter((p) => !p.displayName && p.lastInstanceId).slice(0, max);
+    const timing = game === 'D1' ? currentD1Timing() : undefined;
+    if (game === 'D1' && this.resolveD1Names && todo.length) {
+      if (timing) timing.nameFallbackLookups += todo.length;
+      try {
+        const names = await this.resolveD1Names(todo.map((p) => ({ instanceId: p.lastInstanceId!, membershipId: p.membershipId })));
+        todo.forEach((p, i) => {
+          const name = names[i];
+          if (name) { p.displayName = name; p.nameSource = 'pgcr'; }
+        });
+        return;
+      } catch (e) {
+        logger.debug('Played With D1 batched name lookup failed', { error: String(e) });
+      }
+    }
     for (const p of todo) {
       try {
-        const name = await this.resolveName(p.lastInstanceId!, p.membershipId);
+        if (timing) timing.nameFallbackLookups++;
+        const name = game === 'D1'
+          ? await this.resolveName(p.lastInstanceId!, p.membershipId, 'D1')
+          : await this.resolveName(p.lastInstanceId!, p.membershipId);
         if (name) { p.displayName = name; p.nameSource = 'pgcr'; }
       } catch (e) {
         logger.debug('Played With name lookup failed', { membershipId: p.membershipId, error: String(e) });
@@ -652,6 +1002,10 @@ export class PlayedWithService {
   }
 
   async close(): Promise<void> {
+    if (this.d1IndexService) {
+      await this.d1IndexService.close();
+      this.d1IndexService = null;
+    }
     if (this.db) await this.db.close();
     this.db = null;
   }

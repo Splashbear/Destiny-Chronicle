@@ -59,10 +59,12 @@ interface FileSystemLog {
   bytes?: string | number;
 }
 
-function parseFileSystemLog(message: string): FileSystemLog | null {
+export function parseFileSystemLog(message: string): FileSystemLog | null {
   // DuckDB writes native paths without escaping them. Root scans expand globs to native paths,
   // so Windows backslashes can make the log invalid JSON or change the decoded path.
-  const raw = /^\{"fs":"[^"]*","path":"([\s\S]*)","op":"([^"]*)"(,[^\r\n]*|\})\s*$/.exec(message);
+  const match = /^\{"fs":"[^"]*","path":"([\s\S]*)","op":"([^"]*)"([,}][\s\S]*)$/.exec(message);
+  const tail = match ? match[3].trimEnd() : '';
+  const raw = match && (tail === '}' || (tail.startsWith(',') && !/[\r\n]/.test(tail))) ? match : null;
   try {
     const parsed = JSON.parse(message) as FileSystemLog | null;
     if (parsed && typeof parsed === 'object') {

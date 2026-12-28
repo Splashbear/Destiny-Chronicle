@@ -13,12 +13,13 @@ import { PlayedWithRebuildMarker } from './services/played-with-rebuild-marker';
 import { createPgcrRouter } from './routes/pgcr.routes';
 import { createDcPgcrRouter } from './routes/dc-pgcr.routes';
 import { createPlayerActivitiesRouter } from './routes/player-activities.routes';
-import { createPlayedWithRouter } from './routes/played-with.routes';
+import { createPlayedWithRouter, recoverD1PlayedWithJobs } from './routes/played-with.routes';
 import { createUsernameSearchRouter } from './routes/username-search.routes';
 import { loadUsernameSearchRoot, UsernameSearchService } from './services/username-search.service';
 import { loadPlayedWithConfig, PlayedWithService } from './services/played-with.service';
 import { SummaryStore } from './services/played-with-summary.store';
 import { PartnerNameRefresher } from './services/partner-name-refresh.service';
+import { createPlayedWithNameResolvers } from './services/played-with-name-resolver';
 import { d1PlayedWithJobs } from './services/d1-played-with-jobs';
 import { installCors } from './http/cors';
 import { freeGiB, getPgcrLimiterStats, installApiGuard, serverStartedAt, SELF_CHECK_TOKEN } from './usage/usage';
@@ -170,33 +171,10 @@ async function startServer(): Promise<void> {
   // Played With (optional): legacy 0-10B + compact 10-16B band indexes, routed by instance id.
   const playedWithConfig = loadPlayedWithConfig();
   if (playedWithConfig) {
-    // NameResolver: check override store first, then archive
-    const nameResolver = async (instanceId: string, membershipId: string) => {
-      // Check override store if available
-      if (overrideStore && overrideStore.exists(instanceId, 'D2')) {
-        try {
-          const pgcr = overrideStore.get(instanceId, 'D2');
-          const response = pgcr?.Response;
-          const entries = response?.entries || [];
-          const hit = entries.find(
-            (e: any) => String(e.player?.destinyUserInfo?.membershipId) === membershipId
-          );
-          if (hit) {
-            const name = String(hit.player?.destinyUserInfo?.displayName || '').trim();
-            if (name) return name;
-          }
-        } catch (error) {
-          logger.warn('Failed to resolve name from override', { instanceId, membershipId, error });
-        }
-      }
-
-      // Fallback to archive
-      const rows = await archiveService.getActivitiesByInstanceId(instanceId, 'D2');
-      const hit = rows.find((r) => String(r.membership_id) === membershipId && r.display_name);
-      return hit ? hit.display_name : null;
-    };
-
+    // NameResolver: check override store first, then archive, always within the same game.
+    const { resolveName: nameResolver, resolveD1Names } = createPlayedWithNameResolvers(archiveService, overrideStore);
     const playedWith = new PlayedWithService(playedWithConfig, nameResolver);
+    playedWith.setD1BatchNameResolver(resolveD1Names);
     const summaryDir = (process.env.PLAYED_WITH_SUMMARY_DIR || '').trim();
     // Live current-name refresh for each page's top partners (PLAYED_WITH_NAME_REFRESH_TOP=0 disables).
     const refreshTop = Number(process.env.PLAYED_WITH_NAME_REFRESH_TOP ?? 25);
@@ -213,6 +191,7 @@ async function startServer(): Promise<void> {
     // Persist D1 Played With results next to D2 summaries (game-qualified D1-<mid>.json.gz).
     if (summaryDir) d1PlayedWithJobs.setPersistDir(summaryDir);
     app.use('/played-with', createPlayedWithRouter(archiveService, playedWith, summaryDir ? new SummaryStore(summaryDir) : null, names));
+    recoverD1PlayedWithJobs();
     logger.info('Played With enabled', {
       legacy: !!playedWithConfig.legacyRoot,
       compact: !!playedWithConfig.compactRoot,

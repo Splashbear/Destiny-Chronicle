@@ -3,6 +3,7 @@ import { ArchiveService } from '../services/archive.service';
 import { PartnerRow, PlayedWithResult, PlayedWithService, PlayerInstance } from '../services/played-with.service';
 import { logger } from '../utils/logger';
 import { isSocialHubActivity } from '../utils/social-hubs';
+import { buildD1Summary } from '../services/d1-played-with-builder';
 import { SummaryStore, summaryKey } from '../services/played-with-summary.store';
 import { PartnerNameRefresher } from '../services/partner-name-refresh.service';
 import { AccountSummary, mergeAccounts, readAccountSummary } from '../services/played-with-account';
@@ -17,6 +18,7 @@ import {
   d1RootsFingerprint,
   type D1PlayedWithCached,
   type D1PlayedWithAccountRow,
+  type D1Job,
 } from '../services/d1-played-with-jobs';
 
 const STALE_MS = Number(process.env.PLAYED_WITH_STALE_MINUTES || 60) * 60_000;
@@ -36,6 +38,13 @@ const CACHE_MS = Number(process.env.PLAYED_WITH_CACHE_MS || 6 * 3600_000);
 const MAX_JOBS = 200;
 
 interface Job { started: number; finished?: number; result?: PlayedWithResult; error?: string; promise: Promise<void> }
+
+let d1Recovery: (() => void) | null = null;
+
+/** Requeue D1 Played With jobs that a previous API process did not finish. */
+export function recoverD1PlayedWithJobs(): void {
+  d1Recovery?.();
+}
 
 export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithService, summaries?: SummaryStore | null, names?: PartnerNameRefresher | null): Router {
   const router = Router();
@@ -224,95 +233,34 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
    * Always fetches at D1_PW_CACHE_CEILING; request limit is applied when serving.
    * Prefer the Played-With-isolated activity reader (own DuckDB / lookup cache) when present.
    */
-  const buildD1Account = async (
+  const buildD1Account = (
     mid: string,
     rootsFp: string,
     caveat: string,
-    jobProgress: { progress: { stage?: string; games?: number } | null },
-    signal: { aborted: boolean }
+    job: D1Job,
+    signal: { aborted: boolean },
+    membershipType?: number | null
   ): Promise<D1PlayedWithCached> => {
-    if (signal.aborted) throw new Error('aborted');
-    jobProgress.progress = { stage: 'loading_games' };
-    const loadActs =
-      typeof (archive as { getPlayerActivitiesForPlayedWith?: typeof archive.getPlayerActivitiesMultiTier })
-        .getPlayerActivitiesForPlayedWith === 'function'
-        ? (archive as { getPlayerActivitiesForPlayedWith: typeof archive.getPlayerActivitiesMultiTier })
-            .getPlayerActivitiesForPlayedWith.bind(archive)
-        : archive.getPlayerActivitiesMultiTier.bind(archive);
-    const r = await loadActs(mid, {
-      limit: 1_000_000,
-      game: 'D1',
-    });
-    if (signal.aborted) throw new Error('aborted');
-    if ((r as { readError?: boolean }).readError && !(r.activities || []).length) {
-      throw new Error('D1 activity read failed');
-    }
-    const seen = new Set<string>();
-    const unique: PlayerInstance[] = [];
-    let membershipType: number | null = null;
-    for (const a of r.activities) {
-      if (isSocialHubActivity(a, 'D1')) continue;
-      const iid = String(a.instance_id || '');
-      if (!iid || iid === '0') continue;
-      const k = `D1|${iid}`;
-      if (seen.has(k)) continue;
-      seen.add(k);
-      const mt = Number((a as { membership_type?: number }).membership_type);
-      if (membershipType == null && Number.isFinite(mt) && mt >= 1 && mt <= 6) membershipType = mt;
-      unique.push({
-        instanceId: iid,
-        durationSeconds: Number(a.duration_seconds) || 0,
-        period: a.period,
-        sourceMembershipId: mid,
-      });
-    }
-    jobProgress.progress = { stage: 'scanning', games: unique.length };
-    const result = await pw!.getPartners(
-      [mid],
-      unique,
-      D1_PW_CACHE_CEILING,
-      undefined,
-      'D1',
-      'total'
-    );
-    if (signal.aborted) throw new Error('aborted');
-    const all = (result.partners || []).filter((p) => p.membershipId && p.membershipId !== '0');
-    const totalPartners = Math.max(Number(result.totalPartners) || 0, all.length);
-    const partners = all.map((p) => {
-      const row = { ...p } as PartnerRow;
-      if (!row.displayName) {
-        row.displayName = PRIVATE_GUARDIAN;
-        row.nameSource = 'private';
-      }
-      return row as unknown as Record<string, unknown>;
-    });
-    const account: D1PlayedWithAccountRow = {
-      id: mid,
-      name: null,
+    const key = d1AccountCacheKey(mid, rootsFp, membershipType);
+    return buildD1Summary({
+      archive,
+      pw,
+      mid,
+      rootsFp,
+      caveat,
+      job,
+      signal,
+      previous: d1PlayedWithJobs.getCached(key),
       membershipType,
-      platform: membershipType != null ? PLATFORM[membershipType] || null : null,
-      game: 'D1',
-      status: 'ready',
-      included: true,
-      // Same unique non-social instance count as top-level `games`.
-      games: unique.length,
-    };
-    return {
-      partners,
-      totalPartners,
-      truncated: totalPartners > partners.length,
-      games: unique.length,
-      account,
-      coverage: {
-        ...(result.coverage || {}),
-        complete: false,
-        d1CoverageCaveat: (result.coverage as { d1CoverageCaveat?: string } | undefined)?.d1CoverageCaveat || caveat,
-      },
-      d1CoverageCaveat:
-        (result.coverage as { d1CoverageCaveat?: string } | undefined)?.d1CoverageCaveat || caveat,
-      builtAt: Date.now(),
-      rootsFingerprint: rootsFp,
-    };
+    });
+  };
+
+  // Requeue D1 jobs interrupted by a restart. Called by the server at startup.
+  d1Recovery = () => {
+    if (!pw || typeof pw.d1PlayedWithAvailable !== 'function' || !pw.d1PlayedWithAvailable()) return;
+    const rootsFp = d1RootsFingerprint(d1ConfiguredRoots());
+    const caveat = typeof pw.d1CoverageNote === 'function' ? pw.d1CoverageNote() : d1CoverageCaveat(0);
+    d1PlayedWithJobs.recover(rootsFp, (mid, type) => (j, signal) => buildD1Account(mid, rootsFp, caveat, j, signal, type));
   };
 
   /**
@@ -368,6 +316,15 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
     const roots = d1ConfiguredRoots();
     const rootsFp = d1RootsFingerprint(roots);
     d1PlayedWithJobs.invalidateIfRootsChanged(rootsFp);
+    // Optional per-account platform: { "<membershipId>": <membershipType> }.
+    const requestedTypes = (req.body as { membershipTypes?: unknown } | undefined)?.membershipTypes;
+    const typeOf = (mid: string): number | null => {
+      if (!requestedTypes || typeof requestedTypes !== 'object' || Array.isArray(requestedTypes)) return null;
+      const t = Number((requestedTypes as Record<string, unknown>)[mid]);
+      return Number.isInteger(t) && t >= 1 && t <= 6 ? t : null;
+    };
+    const keyOf = (mid: string) => d1AccountCacheKey(mid, rootsFp, typeOf(mid));
+    const restartFailures = new Map<string, string>();
 
     // Cap concurrent uncached cold builds at 3; cached accounts are always served
     // immediately so remaining accounts (>3) dequeue and build on subsequent polls.
@@ -375,12 +332,24 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
     const cachedByMid = new Map<string, D1PlayedWithCached>();
     const uncachedIds: string[] = [];
     for (const mid of include) {
-      const hit = d1PlayedWithJobs.getCached(d1AccountCacheKey(mid, rootsFp));
-      if (hit) cachedByMid.set(mid, hit);
-      else uncachedIds.push(mid);
+      const key = keyOf(mid);
+      const hit = d1PlayedWithJobs.getCached(key);
+      if (hit) {
+        cachedByMid.set(mid, hit);
+        // Serve the stored summary now and refresh it in the background.
+        if (d1PlayedWithJobs.isStale(hit, rootsFp)) {
+          d1PlayedWithJobs.refreshJob(key, mid, (j, signal) =>
+            buildD1Account(mid, rootsFp, caveat, j, signal, typeOf(mid))
+          );
+        }
+      } else {
+        const failure = d1PlayedWithJobs.takeRecoveredFailure(mid);
+        if (failure) restartFailures.set(mid, failure);
+        else uncachedIds.push(mid);
+      }
     }
     const activeUncached = uncachedIds.filter((mid) => {
-      const existing = d1PlayedWithJobs.getJob(d1AccountCacheKey(mid, rootsFp));
+      const existing = d1PlayedWithJobs.getJob(keyOf(mid));
       return existing && !existing.finished;
     });
     const remainingSlots = Math.max(0, MAX_COLD_BUILDS - activeUncached.length);
@@ -407,10 +376,10 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
 
     const jobByMid = new Map<string, ReturnType<typeof d1PlayedWithJobs.ensureJob>>();
     const jobs = scanIds.map((mid) => {
-      const key = d1AccountCacheKey(mid, rootsFp);
+      const key = keyOf(mid);
       waiterKeys.push(key);
       const job = d1PlayedWithJobs.ensureJob(key, mid, (j, signal) =>
-        buildD1Account(mid, rootsFp, caveat, j, signal)
+        buildD1Account(mid, rootsFp, caveat, j, signal, typeOf(mid))
       );
       jobByMid.set(mid, job);
       return job;
@@ -434,10 +403,28 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
       const cached =
         cachedByMid.get(mid) ||
         job?.result ||
-        d1PlayedWithJobs.getCached(d1AccountCacheKey(mid, rootsFp));
+        d1PlayedWithJobs.getCached(keyOf(mid));
       if (cached) {
-        accounts.push({ ...cached.account, included: true });
+        const refreshing = d1PlayedWithJobs.getJob(keyOf(mid));
+        const active = !!refreshing && !refreshing.finished;
+        accounts.push({
+          ...cached.account,
+          included: true,
+          ...(active ? { refreshing: true, progress: refreshing!.progress } : {}),
+        });
         ready.push(cached);
+      } else if (restartFailures.has(mid)) {
+        accounts.push({
+          id: mid,
+          name: null,
+          membershipType: null,
+          platform: null,
+          game: 'D1',
+          status: 'error',
+          included: true,
+          games: 0,
+          error: restartFailures.get(mid),
+        });
       } else if (job?.error && job.finished) {
         accounts.push({
           id: mid,
@@ -448,6 +435,9 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
           status: 'error',
           included: true,
           games: 0,
+          error: /Bungie did not return the active D1 characters/.test(job.error)
+            ? 'Bungie did not return the active D1 characters. Try again later.'
+            : 'D1 Played With could not be built. Try again.',
         });
       } else if (job) {
         anyPending = true;
@@ -740,6 +730,12 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
     return res.json({
       d1: { available, coverageNote },
     });
+  });
+
+  /** GET /played-with/d1-jobs — read-only, anonymous status of in-flight and recent D1 jobs. */
+  router.get('/d1-jobs', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ game: 'D1', jobs: d1PlayedWithJobs.publicStatus() });
   });
 
   router.post('/peek', async (req: Request, res: Response) => {

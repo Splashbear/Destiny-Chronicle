@@ -95,7 +95,7 @@ describe('D1PlayedWithJobStore', () => {
   test('new store instance reads persisted disk cache', async () => {
     const key = d1AccountCacheKey('1000000000005', 'roots');
     await store.ensureJob(key, '1000000000005', async () => bag('1000000000005', 'roots', 4, 7)).promise;
-    expect(fs.existsSync(d1DiskCachePath(tmpDir, '1000000000005'))).toBe(true);
+    expect(fs.existsSync(d1DiskCachePath(tmpDir, '1000000000005', 1))).toBe(true);
 
     const store2 = new D1PlayedWithJobStore(tmpDir);
     let builds = 0;
@@ -109,14 +109,18 @@ describe('D1PlayedWithJobStore', () => {
     store2.clear();
   });
 
-  test('roots fingerprint change invalidates memory and disk reuse', async () => {
+  test('roots fingerprint change keeps memory and disk summary for a background refresh', async () => {
     const key = d1AccountCacheKey('1000000000004', 'old');
     await store.ensureJob(key, '1000000000004', async () => bag('1000000000004', 'old', 0, 9)).promise;
     expect(store.getCached(key)?.games).toBe(9);
-    store.invalidateIfRootsChanged('new');
-    expect(store.getCached(key)).toBeUndefined();
-    // Disk file still has old fingerprint — getCached with new key must miss.
-    expect(store.getCached(d1AccountCacheKey('1000000000004', 'new'))).toBeUndefined();
+    store.invalidateIfRootsChanged('old;new');
+    const newKey = d1AccountCacheKey('1000000000004', 'old;new');
+    const kept = store.getCached(newKey);
+    expect(kept?.games).toBe(9);
+    expect(store.isStale(kept!, 'old;new')).toBe(true);
+    const reopened = new D1PlayedWithJobStore(tmpDir);
+    expect(reopened.getCached(newKey)?.games).toBe(9);
+    reopened.clear();
   });
 
   test('concurrent identical keys share one in-flight job', async () => {

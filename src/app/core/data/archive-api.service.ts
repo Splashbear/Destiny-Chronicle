@@ -33,6 +33,7 @@ export interface PlayedWithAccount {
   status: 'ready' | 'building' | 'queued' | string;
   refreshing?: boolean;
   included: boolean;
+  error?: string;
   games?: number;
   bungieGames?: number;
   d1Games?: number;

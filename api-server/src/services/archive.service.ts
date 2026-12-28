@@ -2033,6 +2033,161 @@ export class ArchiveService {
    * Get a single activity by instance ID from the lean activities archive.
    * Returns first entry only (for backward compatibility).
    */
+  /**
+   * D1 display names for (D1 instance, membership) pairs, batched by D1 root.
+   * Reads the lean archive and only each partner's D1 act bucket; never reads D2 reports.
+   * Returns names in request order.
+   */
+  async getD1PartnerNames(
+    requests: Array<{ instanceId: string; membershipId: string }>
+  ): Promise<Array<string | null>> {
+    const out: Array<string | null> = requests.map(() => null);
+    if (!this.isAvailable() || !this.db) return out;
+    const max = 9223372036854775807n;
+    const valid = requests
+      .map((r, i) => ({ instanceId: r.instanceId, membershipId: r.membershipId, i }))
+      .filter((r) => /^\d{1,19}$/.test(r.instanceId) && /^\d{1,19}$/.test(r.membershipId) &&
+        BigInt(r.instanceId) <= max && BigInt(r.membershipId) <= max);
+    if (!valid.length) return out;
+
+    const run = this.pwActDb ? this.pwActDbAll.bind(this) : this.dbAll.bind(this);
+    const lit = (s: string) => `'${s.replace(/\\/g, '/').replace(/'/g, "''")}'`;
+    const found = new Map<string, string>();
+    const keyOf = (iid: unknown, mid: unknown) => `${String(iid)}|${String(mid)}`;
+    const pairKey = (p: { instanceId: string; membershipId: string }) =>
+      keyOf(BigInt(p.instanceId), BigInt(p.membershipId));
+
+    const read = async (files: string[], pairs: typeof valid, lean: boolean): Promise<void> => {
+      if (!files.length || !pairs.length) return;
+      const src = `read_parquet([${files.map(lit).join(',')}], union_by_name=true)`;
+      const cacheKey = `d1names|${files[0]}`;
+      let cols = this.d1NameSchemaCache.get(cacheKey);
+      if (!cols) {
+        const desc = await run(`DESCRIBE SELECT * FROM read_parquet(${lit(files[0])})`);
+        cols = new Set<string>(desc.map((c: { column_name: string }) => String(c.column_name).toLowerCase()));
+        this.d1NameSchemaCache.set(cacheKey, cols);
+      }
+      if (!cols.has('display_name')) return;
+      const values = pairs.map((p) => `(${BigInt(p.instanceId)}, ${BigInt(p.membershipId)})`).join(',');
+      const ids = [...new Set(pairs.map((p) => String(BigInt(p.instanceId))))].join(',');
+      const mids = [...new Set(pairs.map((p) => String(BigInt(p.membershipId))))].join(',');
+      const gameFilter = lean && cols.has('game') ? "AND lower(CAST(a.game AS VARCHAR)) = 'd1'" : '';
+      const rows = await run(`
+        WITH q(instance_id, membership_id) AS (SELECT * FROM (VALUES ${values}))
+        SELECT CAST(a.instance_id AS VARCHAR) AS instance_id,
+               CAST(a.membership_id AS VARCHAR) AS membership_id,
+               min(CAST(a.display_name AS VARCHAR)) AS display_name
+        FROM ${src} a
+        JOIN q ON CAST(a.instance_id AS BIGINT) = q.instance_id
+              AND CAST(a.membership_id AS BIGINT) = q.membership_id
+        WHERE a.instance_id IN (${ids}) AND a.membership_id IN (${mids})
+          AND a.display_name IS NOT NULL AND CAST(a.display_name AS VARCHAR) <> ''
+          ${gameFilter}
+        GROUP BY a.instance_id, a.membership_id`);
+      for (const r of rows) {
+        const k = keyOf(r.instance_id, r.membership_id);
+        if (!found.has(k)) found.set(k, String(r.display_name));
+      }
+    };
+
+    // Give each activity file only its own partners, so DuckDB can prune row groups by membership.
+    // One scan across many files with every partner's ids reads far more data.
+    const readActFiles = async (
+      files: string[],
+      pairs: typeof valid,
+      bucketOf: Map<string, number>
+    ): Promise<void> => {
+      if (!files.length || !pairs.length) return;
+      const cacheKey = `d1names|${files[0]}`;
+      let cols = this.d1NameSchemaCache.get(cacheKey);
+      if (!cols) {
+        const desc = await run(`DESCRIBE SELECT * FROM read_parquet(${lit(files[0])})`);
+        cols = new Set<string>(desc.map((c: { column_name: string }) => String(c.column_name).toLowerCase()));
+        this.d1NameSchemaCache.set(cacheKey, cols);
+      }
+      if (!cols.has('display_name')) return;
+
+      const byBucket = new Map<number, typeof valid>();
+      for (const p of pairs) {
+        const b = bucketOf.get(String(BigInt(p.membershipId)));
+        if (b === undefined) continue;
+        const list = byBucket.get(b);
+        if (list) list.push(p);
+        else byBucket.set(b, [p]);
+      }
+      const queries: string[] = [];
+      for (const f of files) {
+        const match = /mid_bucket=(\d+)[\\/]instances\.parquet$/.exec(f);
+        const list = match ? byBucket.get(Number(match[1])) : undefined;
+        if (!list?.length) continue;
+        const values = list.map((p) => `(${BigInt(p.instanceId)}, ${BigInt(p.membershipId)})`).join(',');
+        const ids = [...new Set(list.map((p) => String(BigInt(p.instanceId))))].join(',');
+        const mids = [...new Set(list.map((p) => String(BigInt(p.membershipId))))].join(',');
+        queries.push(`
+          SELECT CAST(a.instance_id AS VARCHAR) AS instance_id,
+                 CAST(a.membership_id AS VARCHAR) AS membership_id,
+                 min(CAST(a.display_name AS VARCHAR)) AS display_name
+          FROM read_parquet(${lit(f)}) a
+          JOIN (SELECT * FROM (VALUES ${values}) v(instance_id, membership_id)) q
+            ON CAST(a.instance_id AS BIGINT) = q.instance_id
+           AND CAST(a.membership_id AS BIGINT) = q.membership_id
+          WHERE a.membership_id IN (${mids}) AND a.instance_id IN (${ids})
+            AND a.display_name IS NOT NULL AND CAST(a.display_name AS VARCHAR) <> ''
+          GROUP BY a.instance_id, a.membership_id`);
+      }
+      for (let i = 0; i < queries.length; i += 25) {
+        const rows = await run(queries.slice(i, i + 25).join(' UNION ALL '));
+        for (const r of rows) {
+          const k = keyOf(r.instance_id, r.membership_id);
+          if (!found.has(k)) found.set(k, String(r.display_name));
+        }
+      }
+    };
+
+    if (this.leanActivitiesPath) {
+      await read([this.leanActivitiesPath], valid, true);
+    }
+
+    let remaining = valid.filter((p) => !found.has(pairKey(p)));
+    if (remaining.length && this.hasD1Index() && this.enableD1InstanceArchive && this.bucketHashType) {
+      const castType = this.bucketHashType === 'BIGINT' ? 'BIGINT' : 'VARCHAR';
+      const mids = [...new Set(remaining.map((p) => String(BigInt(p.membershipId))))];
+      const bucketRows = await run(`SELECT CAST(mid AS VARCHAR) AS mid,
+          CAST(hash(CAST(mid AS ${castType})) % 256 AS INTEGER) AS bucket
+          FROM (VALUES ${mids.map((m) => `(${m})`).join(',')}) v(mid)`);
+      const bucketOf = new Map<string, number>(
+        bucketRows.map((r: { mid: string; bucket: number }) => [String(r.mid), Number(r.bucket)])
+      );
+      const pathMod = await import('path');
+      const existing = new Set(filterExistingRoots(this.d1IndexRoots, 'D1 index root'));
+
+      for (let ri = 0; ri < this.d1IndexRoots.length && remaining.length; ri++) {
+        const root = this.d1IndexRoots[ri];
+        if (!existing.has(root)) continue;
+        const pairs = remaining.filter((p) =>
+          d1RootIndexesForInstanceId(String(BigInt(p.instanceId)), this.d1IndexRoots.length).includes(ri));
+        const buckets = new Set(
+          pairs.map((p) => bucketOf.get(String(BigInt(p.membershipId)))).filter((b): b is number => b !== undefined)
+        );
+        const files: string[] = [];
+        for (const b of buckets) {
+          const f = pathMod.join(root, 'act', `mid_bucket=${b}`, 'instances.parquet');
+          try {
+            await fs.access(f);
+            files.push(f);
+          } catch { /* sparse bucket */ }
+        }
+        await readActFiles(files, pairs, bucketOf);
+        remaining = remaining.filter((p) => !found.has(pairKey(p)));
+      }
+    }
+
+    for (const p of valid) out[p.i] = found.get(pairKey(p)) || null;
+    return out;
+  }
+
+  private d1NameSchemaCache = new Map<string, Set<string>>();
+
   async getActivityByInstanceId(instanceId: string, game?: 'D1' | 'D2'): Promise<LeanActivity | null> {
     const activities = await this.getActivitiesByInstanceId(instanceId, game);
     return activities.length > 0 ? activities[0] : null;

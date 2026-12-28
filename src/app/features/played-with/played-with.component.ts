@@ -59,12 +59,18 @@ export function formatBuildProgress(
 ): string {
   const n = (x: number) => x.toLocaleString('en-US');
   if (p) {
+    if (p.stage === 'loading_games' && !p.accountsTotal) {
+      return 'Loading game history…';
+    }
     if (p.stage === 'loading_games') {
       return `Loading game history: ${n(p.accountsLoaded)} of ${n(p.accountsTotal)} accounts (${n(p.games)} games found)`;
     }
     if (p.stage === 'scanning' && p.batchesTotal) {
       const pct = Math.floor(((p.batchesDone || 0) / p.batchesTotal) * 100);
       return `Scanning ${n(p.games)} games for fireteam members: ${pct}% (${n(p.batchesDone || 0)} of ${n(p.batchesTotal)} archive batches)`;
+    }
+    if (p.stage === 'scanning' && p.games) {
+      return `Scanning ${n(p.games)} games for fireteam members…`;
     }
     if (p.stage === 'ranking') {
       return `Ranking players you've played with across ${n(p.games)} games…`;
@@ -273,6 +279,10 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
       clearTimeout(this.pollTimer);
       this.pollTimer = null;
     }
+  }
+
+  d1RefreshProgress(progress: PlayedWithBuildProgress | null | undefined): string {
+    return formatBuildProgress('running', null, progress);
   }
 
   formatDuration(seconds: number): string {
@@ -564,11 +574,15 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
         this.cdr.markForCheck();
         return;
       }
+      const waited = Date.now() - this.buildWaitStartedAt;
+      const delay = this.game === 'D1' && !session.statsUnreachable
+        ? (waited < 30_000 ? 2_000 : 5_000)
+        : PlayedWithComponent.POLL_MS;
       this.pollTimer = setTimeout(() => {
         if (token === this.reloadToken) {
           void this.reload();
         }
-      }, PlayedWithComponent.POLL_MS);
+      }, delay);
       return;
     }
 
