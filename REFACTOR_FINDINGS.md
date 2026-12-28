@@ -29,5 +29,5 @@ These failed on the first full Karma run after the missing testing package was r
 
 - File: `src/app/features/breakdown/breakdown-tab.component.html`
 - Line: 17
-- What's wrong: the text-view total shows "—" only while `accountStatsPending` is true. After `loadActivityBreakdown` finishes, `loadingActivityBreakdown` is false and `activityBreakdownTotalTimeSeconds` is 0 until the first `onUnifiedYearView`. If account stats have already settled, the header formats that 0 as "0h 0m".
-- Likely impact: Breakdown can show a settled zero before the year view publishes the activity-time total. The header should stay "—" until that first year view.
+- Status: fixed. The text-view total stays "—" until the first `onUnifiedYearView`, including after account stats have settled and `activityBreakdownTotalTimeSeconds` is still 0.
+- Check: `src/app/components/player-search/breakdown-late-rows.spec.ts` expects `activityBreakdownRows` to stay null until that first year view.

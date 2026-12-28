@@ -96,12 +96,12 @@ describe('D1CharacterStatusService', () => {
 describe('D1 social spaces', () => {
   test('Tower variant 3743955707 and Vestian Outpost 1390160729 are social in any mode', () => {
     for (const h of [3743955707, 1390160729]) {
-      expect(isSocialHubActivity({ mode: 0, activity_hash: h })).toBe(true);
-      expect(isSocialHubActivity({ mode: 2, activity_hash: h })).toBe(true);
+      expect(isSocialHubActivity({ mode: 0, activity_hash: h }, 'D1')).toBe(true);
+      expect(isSocialHubActivity({ mode: 2, activity_hash: h }, 'D1')).toBe(true);
       expect(hubClauseFor('D1')).toContain(String(h));
       expect(hubClauseFor('D2')).not.toContain(String(h));
     }
-    expect(isSocialHubActivity({ mode: 0, activity_hash: 4239017990 })).toBe(false); // A Key Awaits (story)
+    expect(isSocialHubActivity({ mode: 0, activity_hash: 4239017990 }, 'D1')).toBe(false); // A Key Awaits (story)
   });
 });
 

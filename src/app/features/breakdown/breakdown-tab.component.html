@@ -14,7 +14,7 @@
     </div>
     <p *ngIf="ps.loadingActivityBreakdown" class="text-day-dim">Loading activity breakdown…</p>
     <ng-container *ngIf="!ps.loadingActivityBreakdown">
-      <p title="Activity time only — excludes orbit, Tower, and social spaces.">Total in activities <strong>{{ ps.accountStatsPending ? '—' : ps.formatSecondsToHoursMinutes(ps.activityBreakdownTotalTimeSeconds, { atLeast: ps.activityBreakdownTotalTimeAtLeast }) }}</strong></p>
+      <p title="Activity time only — excludes orbit, Tower, and social spaces.">Total in activities <strong>{{ ps.accountStatsPending || ps.activityBreakdownRows == null ? '—' : ps.formatSecondsToHoursMinutes(ps.activityBreakdownTotalTimeSeconds, { atLeast: ps.activityBreakdownTotalTimeAtLeast }) }}</strong></p>
       <ng-container *ngIf="textBars() as bars">
         <div *ngFor="let bar of bars" class="text-brow">
           <span class="text-day-name">{{ bar.label }}</span>

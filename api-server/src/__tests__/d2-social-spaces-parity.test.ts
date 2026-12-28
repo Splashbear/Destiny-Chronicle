@@ -68,8 +68,8 @@ describe('D2 social spaces shared parity', () => {
   test('list covers every social hash named in the API parity brief', () => {
     for (const h of NAMED_BRIEF_HASHES) {
       expect(D2_SOCIAL_ACTIVITY_HASHES.has(h)).toBe(true);
-      expect(isSocialHubActivity({ mode: 0, activity_hash: h })).toBe(true);
-      expect(isSocialHubActivity({ mode: 6, activity_hash: h })).toBe(true);
+      expect(isSocialHubActivity({ mode: 0, activity_hash: h }, 'D2')).toBe(true);
+      expect(isSocialHubActivity({ mode: 6, activity_hash: h }, 'D2')).toBe(true);
       expect(HUB_CLAUSE).toContain(String(h));
     }
     for (const h of shared.d2SocialActivityTypeHashes) {
@@ -95,7 +95,7 @@ describe('fixture account games count matches site #220', () => {
   test('API kept games equal the site #220 count; social time still sums separately', () => {
     const d2 = fixture.rows.filter((r) => r.game === 'D2');
     const siteKept = d2.filter((r) => !siteD2SocialSpace(r.mode, r.def, r.activity_hash));
-    const api = filterSocialHubs(d2);
+    const api = filterSocialHubs(d2, 'D2');
     expect(siteKept).toHaveLength(fixture.siteGamesAfter220);
     expect(api.kept).toHaveLength(fixture.siteGamesAfter220);
     expect(api.kept.map((r) => r.instance_id).sort()).toEqual(siteKept.map((r) => r.instance_id).sort());
@@ -103,7 +103,7 @@ describe('fixture account games count matches site #220', () => {
     let socialSeconds = 0;
     let activitySeconds = 0;
     for (const r of d2) {
-      if (isSocialHubActivity(r)) socialSeconds += r.duration_seconds;
+      if (isSocialHubActivity(r, 'D2')) socialSeconds += r.duration_seconds;
       else activitySeconds += r.duration_seconds;
     }
     expect(activitySeconds).toBe(siteKept.reduce((s, r) => s + r.duration_seconds, 0));
@@ -111,18 +111,19 @@ describe('fixture account games count matches site #220', () => {
   });
 
   test('mode-0 and non-zero-mode Social type rows are excluded; mode 0 alone is kept', () => {
-    expect(isSocialHubActivity({ mode: 0, activity_hash: 1477356389 })).toBe(true);
-    expect(isSocialHubActivity({ mode: 6, activity_hash: 1477356389 })).toBe(true);
-    expect(isSocialHubActivity({ mode: 4, activity_hash: 3737830648 })).toBe(true);
-    expect(isSocialHubActivity({ mode: 0, activity_hash: 1148989311 })).toBe(false);
-    expect(isSocialHubActivity({ mode: 0, activity_hash: 1019949956 })).toBe(false);
-    expect(isSocialHubActivity({ mode: 6, activity_hash: 333 })).toBe(false);
+    expect(isSocialHubActivity({ mode: 0, activity_hash: 1477356389 }, 'D2')).toBe(true);
+    expect(isSocialHubActivity({ mode: 6, activity_hash: 1477356389 }, 'D2')).toBe(true);
+    expect(isSocialHubActivity({ mode: 4, activity_hash: 3737830648 }, 'D2')).toBe(true);
+    expect(isSocialHubActivity({ mode: 0, activity_hash: 1148989311 }, 'D2')).toBe(false);
+    expect(isSocialHubActivity({ mode: 0, activity_hash: 1019949956 }, 'D2')).toBe(false);
+    expect(isSocialHubActivity({ mode: 6, activity_hash: 333 }, 'D2')).toBe(false);
   });
 
   test('D1 fixture row stays on the D1 hash rule', () => {
     const d1 = fixture.rows.find((r) => r.game === 'D1')!;
-    expect(isSocialHubActivity(d1)).toBe(true);
-    expect(isSocialHubActivity({ mode: 0, activity_hash: 4239017990 })).toBe(false);
+    expect(isSocialHubActivity(d1, 'D1')).toBe(true);
+    expect(isSocialHubActivity(d1, 'D2')).toBe(false);
+    expect(isSocialHubActivity({ mode: 0, activity_hash: 4239017990 }, 'D1')).toBe(false);
   });
 
   test('Played With rosterAllowed drops Social type hashes in mode 6', () => {

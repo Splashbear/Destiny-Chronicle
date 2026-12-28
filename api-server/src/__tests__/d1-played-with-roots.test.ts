@@ -198,7 +198,7 @@ describe('D1 Played With roots 5–7 (config-only)', () => {
     expect(ids).not.toContain('0');
     expect(ids).not.toContain(SELF);
     // Social hash still classified
-    expect(isSocialHubActivity({ mode: 0, activity_hash: 2244550959 })).toBe(true);
+    expect(isSocialHubActivity({ mode: 0, activity_hash: 2244550959 }, 'D1')).toBe(true);
   });
 
   test('POST /stats game=D1 with no roots → available:false; with service available:true path', async () => {
