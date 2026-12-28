@@ -40,9 +40,17 @@ function isBucketFile(p: string): boolean {
 }
 
 export async function beginBucketReadTrace(db: Database): Promise<void> {
-  await db.all("CALL enable_logging(level='TRACE', storage_buffer_size=1000000)");
-  await db.all("SET enabled_log_types=['PhysicalOperator','FileSystem']");
-  await db.all('CALL truncate_duckdb_logs()');
+  let started = false;
+  try {
+    await db.all("CALL enable_logging(level='TRACE', storage_buffer_size=1000000)");
+    await db.all("SET enabled_log_types=['PhysicalOperator','FileSystem']");
+    await db.all('CALL truncate_duckdb_logs()');
+    started = true;
+  } finally {
+    if (!started) {
+      await db.all('CALL disable_logging()').catch(() => undefined);
+    }
+  }
 }
 
 export async function endBucketReadTrace(db: Database, traces: Map<string, BucketReadTrace>): Promise<void> {
