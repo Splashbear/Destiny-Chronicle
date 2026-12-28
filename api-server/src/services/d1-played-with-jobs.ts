@@ -53,8 +53,11 @@ export type D1PlayedWithAccountRow = {
   error?: string;
 };
 
+/** Bumped when D1 Played With results must be rebuilt. Old summaries are never served. */
+export const D1_PW_SCHEMA = 2;
+
 export interface D1IncrementalState {
-  version: 1;
+  version: 2;
   /** [instance id, duration seconds, index into coverageKinds] */
   games: Array<[string, number, number]>;
   coverageKinds: string[];
@@ -77,7 +80,19 @@ export type D1PlayedWithCached = {
   /** D1|<membershipType>|<membershipId> */
   accountKey?: string;
   incremental?: D1IncrementalState;
+  /** Current schema. Missing or older values are rejected. */
+  schema?: number;
+  /** Bungie-filled D1 games already merged: [instance id, duration seconds, period]. */
+  bungieFilled?: Array<[string, number, string]>;
+  /** D1 PGCRs that failed and should be retried on the next refresh. */
+  bungieMissing?: string[];
 };
+
+export function isCurrentD1Summary(summary: D1PlayedWithCached | null | undefined): boolean {
+  if (!summary || summary.schema !== D1_PW_SCHEMA) return false;
+  if (summary.incremental && summary.incremental.version !== 2) return false;
+  return true;
+}
 
 export type D1Job = {
   key: string;
@@ -124,7 +139,7 @@ export function d1RootsFingerprint(roots: string[]): string {
 /** In-memory / job key — no limit. */
 export function d1AccountCacheKey(membershipId: string, rootsFingerprint: string, membershipType?: number | null): string {
   const platform = membershipType != null && membershipType >= 1 && membershipType <= 6 ? `:${membershipType}` : '';
-  return `D1|${membershipId}${platform}|${rootsFingerprint}`;
+  return `D1|${membershipId}${platform}|s${D1_PW_SCHEMA}|${rootsFingerprint}`;
 }
 
 export function d1StoredAccountKey(membershipId: string, membershipType: number | null | undefined): string {
@@ -148,9 +163,9 @@ export function d1SummaryDir(): string {
 
 function parseKey(key: string): { mid: string | null; type: number | null; fp: string } {
   const parts = key.split('|');
-  if (parts.length < 3) return { mid: null, type: null, fp: '' };
+  if (parts.length < 4 || parts[2] !== `s${D1_PW_SCHEMA}`) return { mid: null, type: null, fp: '' };
   const [mid, type] = parts[1].split(':');
-  return { mid: mid || null, type: type ? Number(type) : null, fp: parts.slice(2).join('|') };
+  return { mid: mid || null, type: type ? Number(type) : null, fp: parts.slice(3).join('|') };
 }
 
 function signature(file: string): string | null {
@@ -180,6 +195,14 @@ export function locateD1Summary(
       }
     } catch { /* no summary for this platform */ }
   }
+  // Old filename is only a candidate when no platform-specific summary exists. It is still rejected unless it has the current schema.
+  if (!best && type == null) {
+    const legacy = path.join(dir, 'summaries', 'acct', `D1-${mid}.json.gz`);
+    try {
+      const st = fs.statSync(legacy);
+      best = { file: legacy, signature: `${st.mtimeMs}:${st.size}:${st.ino}`, mtime: st.mtimeMs };
+    } catch { /* no legacy summary */ }
+  }
   return best ? { file: best.file, signature: best.signature } : null;
 }
 
@@ -193,6 +216,7 @@ export function readD1Summary(
   try {
     const s = JSON.parse(zlib.gunzipSync(fs.readFileSync(found.file)).toString('utf8')) as D1PlayedWithCached;
     if (!s || !Array.isArray(s.partners) || s.account?.id !== mid || s.account?.game !== 'D1') return undefined;
+    if (!isCurrentD1Summary(s)) return undefined;
     if (s.accountKey !== d1StoredAccountKey(mid, s.account.membershipType)) return undefined;
     if (type != null && s.account.membershipType !== type) return undefined;
     return s;
@@ -205,6 +229,7 @@ export function writeD1Summary(dir: string, result: D1PlayedWithCached): void {
   const mid = result.account?.id;
   if (!dir || !mid) return;
   result.accountKey = d1StoredAccountKey(mid, result.account.membershipType);
+  result.schema = D1_PW_SCHEMA;
   const p = d1DiskCachePath(dir, mid, result.account.membershipType || 0);
   fs.mkdirSync(path.dirname(p), { recursive: true });
   const tmp = `${p}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
@@ -302,7 +327,7 @@ export class D1PlayedWithJobStore {
 
   private memoryKey(key: string): string {
     const p = parseKey(key);
-    return `D1|${p.type ?? '*'}|${p.mid}`;
+    return `D1|s${D1_PW_SCHEMA}|${p.type ?? '*'}|${p.mid}`;
   }
 
   /** Stored summary, including one that is due for a refresh. */
@@ -311,6 +336,7 @@ export class D1PlayedWithJobStore {
     if (!p.mid) return undefined;
     const mk = this.memoryKey(key);
     const hit = this.cache.get(mk);
+    if (hit && !isCurrentD1Summary(hit.value)) this.cache.delete(mk);
     if (this.persistDir) {
       // The background worker may have written a newer summary.
       const disk = locateD1Summary(this.persistDir, p.mid, p.type);
@@ -320,9 +346,12 @@ export class D1PlayedWithJobStore {
           this.remember(mk, { value: fromDisk, file: disk.file, signature: disk.signature });
           return fromDisk;
         }
+        // An invalid disk file is never served. A current in-memory summary can still be used.
+        if (hit && hit.file === disk.file) this.cache.delete(mk);
       }
     }
-    return hit?.value;
+    const current = this.cache.get(mk)?.value;
+    return isCurrentD1Summary(current) ? current : undefined;
   }
 
   isStale(cached: D1PlayedWithCached, rootsFingerprint: string, now = Date.now()): boolean {
@@ -530,6 +559,8 @@ export class D1PlayedWithJobStore {
     const mid = result.account?.id;
     let file: string | null = null;
     let sig: string | null = null;
+    if (result.schema == null) result.schema = D1_PW_SCHEMA;
+    if (!isCurrentD1Summary(result)) throw new Error('D1 Played With summary schema is out of date');
     if (this.persistDir && mid) {
       try {
         writeD1Summary(this.persistDir, result);

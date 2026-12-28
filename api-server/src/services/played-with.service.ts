@@ -160,10 +160,13 @@ export function planBands(
     const n = Number(id);
     if (!Number.isFinite(n) || n <= 0) { miss(id, 'invalid'); continue; }
     const band = Math.floor(n / BAND_SIZE);
-    // D1 range: up to 1B (one root) or 2B (two+ roots); only when game=D1 explicitly requested
-    if (game === 'D1' && n > 0 && n <= d1Max && d1RootCount > 0) {
-      push(plan.d1, band, id);
-    } else if (n < cfg.compactMaxIid && minimalBands.has(band)) {
+    // D1 never falls through to D2 minimal, legacy, or compact roots. Games outside D1 roots stay uncovered.
+    if (game === 'D1') {
+      if (n > 0 && n <= d1Max && d1RootCount > 0) push(plan.d1, band, id);
+      else miss(id, n > d1Max ? 'above_d1_archive' : 'no_d1_root');
+      continue;
+    }
+    if (n < cfg.compactMaxIid && minimalBands.has(band)) {
       push(plan.minimal, band, id);
     } else if (n < cfg.splitIid) {
       if (cfg.legacyRoot) push(plan.legacy, band, id); else miss(id, 'no_legacy_root');
@@ -213,6 +216,9 @@ export interface PlayedWithCoverage {
   minimalBands: number;
   d1Bands: number;
   d1CoverageCaveat?: string;
+  bungie?: string;
+  bungieGames?: number;
+  bungieMissing?: number;
 }
 
 export interface PlayedWithResult {
@@ -563,10 +569,15 @@ export class PlayedWithService {
         }
       }
     };
-    collect('legacy', this.cfg.legacyRoot, plan.legacy);
-    collect('compact', this.cfg.compactRoot, plan.compact);
-    collect('minimal', '', plan.minimal);
-    collect('d1', '', plan.d1);
+    if (game === 'D1') {
+      // D1 reads only D1 roots. Never open D2 minimal, legacy, or compact files.
+      collect('d1', '', plan.d1);
+    } else {
+      collect('legacy', this.cfg.legacyRoot, plan.legacy);
+      collect('compact', this.cfg.compactRoot, plan.compact);
+      collect('minimal', '', plan.minimal);
+      collect('d1', '', plan.d1);
+    }
     const capture = game === 'D1' ? currentD1Capture() : undefined;
     if (capture) {
       for (const r of reads) for (const id of r.ids) capture.games.set(id, `covered:${r.kind}`);
@@ -639,6 +650,10 @@ export class PlayedWithService {
       const legacy = r.kind === 'legacy'; // minimal and d1 read like compact: numeric ids, TIMESTAMP period
       const per = legacy ? PERIOD_LEGACY : PERIOD_COMPACT;
       const name = legacy ? `NULLIF(display_name, '')` : 'CAST(NULL AS VARCHAR)';
+      // D1 queries must use the D1 hub rule and must not read a D2 roster file.
+      if (game === 'D1' && r.kind !== 'd1') {
+        throw new Error('D1 Played With cannot read D2 roster data');
+      }
       // Roster rows are one per character (PGCR entries). Window over the whole roster (self included).
       // membership_id '0' rows in the archive are never partners.
       return `SELECT iid, mid, nm, per FROM (

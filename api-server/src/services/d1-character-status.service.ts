@@ -58,7 +58,7 @@ export class D1CharacterStatusService {
   private readonly now: () => number;
   private readonly retryDelayMs: number;
   private cache: CacheFile | null = null;
-  private inflight = new Map<string, Promise<Set<string> | null>>();
+  private inflight = new Map<string, Promise<{ membershipType: number; characterIds: string[] } | null>>();
   private writeChain: Promise<void> = Promise.resolve();
 
   constructor(opts: D1CharacterStatusOptions) {
@@ -147,6 +147,15 @@ export class D1CharacterStatusService {
    * membershipType: 1/2 when known from the rows; otherwise both D1 platforms are tried.
    */
   async getCurrentCharacterIds(membershipId: string, membershipType?: number | null): Promise<Set<string> | null> {
+    const account = await this.getCurrentAccount(membershipId, membershipType);
+    return account ? new Set(account.characterIds) : null;
+  }
+
+  /** Active D1 characters and the platform that owns them. Null when Bungie cannot confirm the account. */
+  async getCurrentAccount(
+    membershipId: string,
+    membershipType?: number | null
+  ): Promise<{ membershipType: number; characterIds: string[] } | null> {
     if (!/^\d+$/.test(String(membershipId))) return null;
     const types = membershipType && D1_MEMBERSHIP_TYPES.includes(membershipType) ? [membershipType] : D1_MEMBERSHIP_TYPES;
     // A D1 Played With build retries transient errors; keep it separate from ordinary lookups.
@@ -158,15 +167,18 @@ export class D1CharacterStatusService {
     return p;
   }
 
-  private async resolve(membershipId: string, types: number[]): Promise<Set<string> | null> {
+  private async resolve(
+    membershipId: string,
+    types: number[]
+  ): Promise<{ membershipType: number; characterIds: string[] } | null> {
     const c = await this.load();
     for (const ty of types) {
       const e = c.entries[d1CharacterCacheKey(ty, membershipId)];
-      if (this.fresh(e)) return new Set(e!.characterIds);
+      if (this.fresh(e)) return { membershipType: ty, characterIds: e!.characterIds };
     }
     if (!this.apiKey) {
       const stale = types.map(ty => c.entries[d1CharacterCacheKey(ty, membershipId)]).find(Boolean);
-      if (stale) return new Set(stale.characterIds);
+      if (stale) return { membershipType: stale.membershipType, characterIds: stale.characterIds };
       logger.warn('D1 character filter skipped: no Bungie API key and no cache');
       return null;
     }
@@ -187,7 +199,7 @@ export class D1CharacterStatusService {
           game: 'D1', membershipType: ty, membershipId, characterIds: ids, fetchedAt: new Date(this.now()).toISOString(),
         };
         await this.persist();
-        return new Set(ids);
+        return { membershipType: ty, characterIds: ids };
       } catch (error) {
         lastError = error;
       }
@@ -195,7 +207,7 @@ export class D1CharacterStatusService {
     const stale = types.map(ty => c.entries[d1CharacterCacheKey(ty, membershipId)]).find(Boolean);
     if (stale) {
       logger.warn('D1 character refresh failed; using stale cache', { error: String(lastError) });
-      return new Set(stale.characterIds);
+      return { membershipType: stale.membershipType, characterIds: stale.characterIds };
     }
     const timing = currentD1Timing();
     if (timing && lastError) timing.characterFilterUnavailable = true;
