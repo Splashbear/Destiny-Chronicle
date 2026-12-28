@@ -5,7 +5,7 @@
 ## Overview
 Destiny Chronicle is an activity history and Post Game Carnage Report (PGCR) journal for Destiny 1 and Destiny 2. It answers one question: "I wonder what I was doing in Destiny on this date, back in X year?" Pick a date and revisit everything you played on it, across every year, character and platform.
 
-I have about .01% coding skill. The app was built using Cursor AI agents and took about 6 months. This is a niche project for a specific desire of mine, but hopefully it's helpful for others.
+I have about .01% coding skill. The app was built using Cursor AI agents and took about 6 months intially, though it's been worked on for almost a year and a half. This is a niche project for a specific desire of mine, but hopefully it's helpful for others.
 
 ## Features
 - **On This Day**: Every activity you played on a chosen date, grouped by year, across Destiny 1 and Destiny 2. Destiny 1 and Destiny 2 accounts are always kept separate, never merged.
