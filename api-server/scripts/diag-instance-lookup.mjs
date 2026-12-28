@@ -55,6 +55,7 @@ if (!archive.isAvailable()) {
 
 await archive.refreshGapRootRanges();
 const indexes = archive.describeGapRootIndexes();
+archive.enableInstanceLookupDiagnostics();
 let timing = null;
 logger.debug = (message, ...args) => {
   if (message === 'Archive instance lookup timing') timing = args[0] ?? null;
@@ -62,12 +63,26 @@ logger.debug = (message, ...args) => {
 logger.setLevel('debug');
 const started = Date.now();
 const rows = await archive.getActivitiesByInstanceId(instanceId, gameArg);
+const wallMs = Date.now() - started;
+logger.setLevel('error');
+
+let bucketFiles = [];
+let bucketDiagnosticsError;
+try {
+  bucketFiles = await archive.getInstanceLookupDiagnostics(instanceId);
+} catch {
+  // DuckDB errors can contain filesystem paths; keep diagnostic output free of them.
+  bucketDiagnosticsError = 'Could not read bucket row-group diagnostics';
+  process.exitCode = 1;
+}
 
 console.log(JSON.stringify({
   instanceId,
   game: gameArg,
   rowCount: rows.length,
-  wallMs: Date.now() - started,
+  wallMs,
   indexes,
   timing,
+  bucketFiles,
+  ...(bucketDiagnosticsError ? { bucketDiagnosticsError } : {}),
 }, null, 2));

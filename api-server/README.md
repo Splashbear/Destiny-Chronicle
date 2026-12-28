@@ -365,6 +365,8 @@ npm run diag:instance-lookup -- <instanceId> D2
 
 The command runs one archive lookup with no request timeout and prints the step breakdown. `rows` is the number of rows returned by that step. Set `PGCR_LOG_LEVEL=debug` on the API to write the same breakdown to the log. A timed-out lookup includes the step that was still running, with the milliseconds elapsed so far. The debug line includes the instance id and no membership ids.
 
+The command also prints `bucketFiles`, one entry per bucket file the lookup touched: the number of row groups, the row groups containing the instance with their `instance_id` minimum and maximum, the number of row groups read, and the filesystem bytes read (including parquet footers). These measurements are collected only by the diagnostic command.
+
 ## Troubleshooting
 
 ### "Archive not available"
