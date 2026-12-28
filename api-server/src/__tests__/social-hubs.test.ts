@@ -5,6 +5,7 @@ import {
   isLegacySocialHubActivity,
   isSocialHubActivity,
 } from '../utils/social-hubs';
+import { socialRuleChanged } from '../utils/played-with-social-rebuild';
 
 describe('W6 social hub filter', () => {
   test('mode 40 is always a hub', () => {
@@ -66,7 +67,15 @@ describe('W6 social hub filter', () => {
     // Xûr's Treasure Hoard is a social space and never counts, including mode 0.
     expect(D2_SOCIAL_ACTIVITY_HASHES.has(2565561509)).toBe(true);
     expect(isSocialHubActivity({ mode: 0, activity_hash: 2565561509 }, 'D2')).toBe(true);
-    expect(isLegacySocialHubActivity({ mode: 0, activity_hash: 2565561509 }, 'D2')).toBe(true);
+    expect(isLegacySocialHubActivity({ mode: 0, activity_hash: 2565561509 })).toBe(true);
+  });
+
+  test('legacy detector flags a D1 hub and a D2 hub with no game passed', () => {
+    // 2330516073 is a D1 Tower hash. 3737830648 is a D2 Tower hash.
+    expect(isLegacySocialHubActivity({ mode: 2, activity_hash: 2330516073 })).toBe(true);
+    expect(isLegacySocialHubActivity({ mode: 0, activity_hash: 3737830648 })).toBe(true);
+    // Old merged rule treated a D1 social hash as social even on a D2 row.
+    expect(socialRuleChanged({ mode: 2, activity_hash: 2330516073, game: 'D2' })).toBe(true);
   });
 
   test('a social hash from the other game is not a hub', () => {

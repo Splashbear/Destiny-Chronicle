@@ -82,7 +82,7 @@ export function isD1SocialExactName(name: string | null | undefined): boolean {
  * Old API rule (pre-#220 parity): mode 40, D1 social hash/name, or mode 0 with a
  * short known hub hash list. Used only to detect summaries the new rule changes.
  */
-const LEGACY_D2_MODE0_HUB_HASHES: ReadonlySet<number> = new Set([
+const LEGACY_MODE0_HUB_HASHES: ReadonlySet<number> = new Set([
   3737830648, // Tower
   2728138991, // Tower (variant)
   1771176108, // The Last City
@@ -92,21 +92,18 @@ const LEGACY_D2_MODE0_HUB_HASHES: ReadonlySet<number> = new Set([
   330545737, // The Farm
   3053411168, // Last City: Eliksni Quarter
   1202765834, // blank social-mode def
+  ...D1_SOCIAL_ACTIVITY_HASHES_LIST,
 ]);
 
-export function isLegacySocialHubActivity(row: SocialHubLike, game: SocialGame): boolean {
+/** Historical-only merged D1+D2 rule for socialRuleChanged; never used for live filtering. */
+export function isLegacySocialHubActivity(row: SocialHubLike): boolean {
   const hash = Number(row.activity_hash ?? row.activityHash ?? NaN);
+  if (Number.isFinite(hash) && D1_SOCIAL_ACTIVITY_HASHES.has(hash)) return true;
   const mode = Number(row.mode ?? NaN);
-  if (game === 'D1') {
-    if (Number.isFinite(hash) && D1_SOCIAL_ACTIVITY_HASHES.has(hash)) return true;
-    if (mode === 40) return true;
-    if (row.activityName != null && isD1SocialExactName(row.activityName)) return true;
-    if (mode !== 0) return false;
-    return Number.isFinite(hash) && D1_SOCIAL_ACTIVITY_HASHES.has(hash);
-  }
   if (mode === 40) return true;
+  if (row.activityName != null && isD1SocialExactName(row.activityName)) return true;
   if (mode !== 0) return false;
-  return Number.isFinite(hash) && LEGACY_D2_MODE0_HUB_HASHES.has(hash);
+  return Number.isFinite(hash) && LEGACY_MODE0_HUB_HASHES.has(hash);
 }
 
 /**

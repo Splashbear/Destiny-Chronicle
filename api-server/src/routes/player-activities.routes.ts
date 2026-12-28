@@ -43,21 +43,47 @@ function applySocialHubFilter(
   const { kept: unique, removed } = dedupeActivitiesByInstance(activities);
   if (removed > 0) notes.push(`removed ${removed} duplicate rows (same instance_id)`);
   activities = unique;
+  // LeanActivity.game is required. Drop only rows that still lack a usable game.
+  // When the request names a game, drop rows whose game is set and does not match.
+  const requestGame = game === 'D1' || game === 'D2' ? game : undefined;
+  const usable: LeanActivity[] = [];
+  let missingGame = 0;
+  let mismatchedGame = 0;
+  for (const row of activities) {
+    if (row.game !== 'D1' && row.game !== 'D2') {
+      missingGame++;
+      continue;
+    }
+    if (requestGame && row.game !== requestGame) {
+      mismatchedGame++;
+      continue;
+    }
+    usable.push(row);
+  }
+  if (missingGame > 0) {
+    logger.warn('Dropped activity rows missing game', { missingGame });
+    notes.push(`dropped ${missingGame} rows missing game`);
+  }
+  if (mismatchedGame > 0) {
+    logger.warn('Dropped activity rows whose game did not match the request', {
+      mismatchedGame,
+      requestGame,
+    });
+    notes.push(`dropped ${mismatchedGame} rows whose game did not match ${requestGame}`);
+  }
+  activities = usable;
   if (includeHubs) {
     return { activities: activities.slice(0, limit), notes };
   }
   // Request game when the caller named one. Otherwise each archive row carries its own game.
   const kept: LeanActivity[] = [];
   let excluded = 0;
-  if (game === 'D1' || game === 'D2') {
-    const filtered = filterSocialHubs(activities, game);
+  if (requestGame) {
+    const filtered = filterSocialHubs(activities, requestGame);
     kept.push(...filtered.kept);
     excluded = filtered.excluded;
   } else {
     for (const row of activities) {
-      if (row.game !== 'D1' && row.game !== 'D2') {
-        throw new Error('Activity row is missing game');
-      }
       if (isSocialHubActivity(row, row.game)) excluded++;
       else kept.push(row);
     }

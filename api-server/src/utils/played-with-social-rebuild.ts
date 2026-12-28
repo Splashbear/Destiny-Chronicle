@@ -19,8 +19,8 @@ const TREASURE_HOARD_HASH = 2565561509;
 export function socialRuleChanged(row: SocialHubLike): boolean {
   const hash = Number(row.activity_hash ?? row.activityHash ?? NaN);
   if (hash === TREASURE_HOARD_HASH) return true;
-  // Played With summary rebuild is D2 only. Both rules are judged as D2.
-  return isSocialHubActivity(row, 'D2') !== isLegacySocialHubActivity(row, 'D2');
+  // Played With summary rebuild is D2 only. Current rule is judged as D2; legacy stays merged.
+  return isSocialHubActivity(row, 'D2') !== isLegacySocialHubActivity(row);
 }
 
 export function accountAffectedBySocialParity(rows: SocialHubLike[]): boolean {
