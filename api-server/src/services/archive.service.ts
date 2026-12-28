@@ -31,6 +31,14 @@ import {
   type RootRangeCacheEntry,
 } from '../utils/root-range-cache';
 import {
+  beginBucketReadTrace,
+  describeBucketReads,
+  endBucketReadTrace,
+  isDiagnosticBucketQuery,
+  type BucketReadDiagnostic,
+  type BucketReadTrace,
+} from '../utils/instance-lookup-diagnostics';
+import {
   instanceIndexBand,
   listInstanceIndexBandFiles,
   loadInstanceIndex,
@@ -448,6 +456,28 @@ export class ArchiveService {
             if (!this.instanceDb) {
               throw new Error('Instance DuckDB is not initialized');
             }
+            const traces = this.instanceLookupDiagnostics;
+            if (traces && isDiagnosticBucketQuery(sql, params)) {
+              const db = this.instanceDb;
+              let tracing = false;
+              try {
+                await beginBucketReadTrace(db);
+                tracing = true;
+              } catch {
+                this.instanceLookupDiagnosticsFailed = true;
+              }
+              try {
+                return await db.all(sql, ...params);
+              } finally {
+                if (tracing) {
+                  try {
+                    await endBucketReadTrace(db, traces);
+                  } catch {
+                    this.instanceLookupDiagnosticsFailed = true;
+                  }
+                }
+              }
+            }
             return this.instanceDb.all(sql, ...params);
           },
           {
@@ -524,6 +554,24 @@ export class ArchiveService {
       rowCount: timing.rowCount,
       instanceDbReplaced: timing.instanceDbReplaced,
     };
+  }
+
+  private instanceLookupDiagnostics: Map<string, BucketReadTrace> | null = null;
+  private instanceLookupDiagnosticsFailed = false;
+
+  /** Enable per-bucket read tracing. Used only by the read-only diagnostic command. */
+  enableInstanceLookupDiagnostics(): void {
+    this.instanceLookupDiagnostics = new Map();
+    this.instanceLookupDiagnosticsFailed = false;
+  }
+
+  /** Per-bucket row-group report for the traced lookup. Reads parquet files only. */
+  async getInstanceLookupDiagnostics(instanceId: string): Promise<BucketReadDiagnostic[]> {
+    if (!this.instanceLookupDiagnostics) return [];
+    if (this.instanceLookupDiagnosticsFailed) {
+      throw new Error('Could not record archive bucket reads');
+    }
+    return describeBucketReads(this.instanceLookupDiagnostics.values(), instanceId);
   }
 
   /** Basename and index state of each configured gap root. No filesystem paths. */
@@ -1613,14 +1661,15 @@ export class ArchiveService {
     fromSql: string,
     fromParams: unknown[],
     instanceId: string,
-    membershipIds?: string[]
+    membershipIds?: string[],
+    indexedBuckets?: Array<{ file: string; membershipIds: string[] }>
   ): Promise<any[]> {
     const cols = await this.describeParquetColumns(sample, { via: 'instance' });
     const selectCols = this.buildLeanActivitySelect(cols);
     const types = this.cachedInstanceColumnTypes(sample);
     let memberPredicate = '';
+    const midType = (types.get('membership_id') || '').toUpperCase();
     if (membershipIds?.length && membershipIds.every((m) => /^\d+$/.test(m))) {
-      const midType = (types.get('membership_id') || '').toUpperCase();
       if (INTEGER_COLUMN_TYPES.has(midType)) {
         memberPredicate = ` AND membership_id IN (${membershipIds.join(', ')})`;
       } else if (midType === 'VARCHAR') {
@@ -1632,6 +1681,56 @@ export class ArchiveService {
       FROM ${fromSql}
       WHERE ${instanceIdPredicate(types)}${memberPredicate}
     `;
+
+    // Bucket files are ordered by membership_id, while every row group spans a wide range of
+    // instance ids. DuckDB treats a multi-value IN list as an optional filter and does not prune
+    // row groups with it. Read each bucket for only the memberships the index recorded there.
+    if (
+      indexedBuckets?.length &&
+      memberPredicate &&
+      membershipIds &&
+      membershipIds.length > 1
+    ) {
+      const literal = (m: string) => (midType === 'VARCHAR' ? `'${m}'` : m);
+      const quote = (p: string) => `'${p.replace(/\\/g, '/').replace(/'/g, "''")}'`;
+      const pairCount = indexedBuckets.reduce((n, b) => n + b.membershipIds.length, 0);
+      const branches: string[] = [];
+      const addBranch = (file: string, predicate: string) => {
+        branches.push(`
+      SELECT ${selectCols}
+      FROM read_parquet([${quote(file)}], hive_partitioning = true, union_by_name = true)
+      WHERE ${instanceIdPredicate(types)}${memberPredicate} AND ${predicate}`);
+      };
+      for (const bucket of indexedBuckets) {
+        if (bucket.membershipIds.length === 1 || pairCount <= 24) {
+          for (const m of bucket.membershipIds) {
+            addBranch(bucket.file, `membership_id = ${literal(m)}`);
+          }
+        } else {
+          // Large rosters: one branch per bucket keeps planning cheap.
+          addBranch(
+            bucket.file,
+            `membership_id IN (SELECT unnest([${bucket.membershipIds.map(literal).join(', ')}]))`
+          );
+        }
+      }
+      try {
+        return await this.instanceDbAll(
+          branches.join('\n      UNION ALL'),
+          ...branches.map(() => instanceId)
+        );
+      } catch (err) {
+        if (err instanceof InstanceLookupCancelled || this.instanceLookupCtx.getStore()?.cancelled) {
+          throw err;
+        }
+        // A bucket whose schema differs from the sample may need the original unified read.
+        const message = err instanceof Error ? err.message : String(err);
+        if (!/binder error|conversion error|catalog error|mismatch type|type mismatch/i.test(message)) {
+          throw err;
+        }
+        logger.debug('Per-bucket instance lookup could not use separate schemas; reading buckets together');
+      }
+    }
     return this.instanceDbAll(sql, ...fromParams, instanceId);
   }
 
@@ -1705,13 +1804,29 @@ export class ArchiveService {
       band,
       path: 'index',
     });
-    const rows = await this.readGapInstanceRows(
+    const membersByBucket = new Map<number, Set<string>>(buckets.map((b) => [b, new Set<string>()]));
+    for (const m of members) {
+      membersByBucket.get(Number(m.mid_bucket))?.add(String(m.membership_id));
+    }
+    const indexedBuckets = buckets.map((b, i) => ({
+      file: bucketFiles[i],
+      membershipIds: [...(membersByBucket.get(b) ?? [])],
+    }));
+    const membershipIds: string[] = [...new Set<string>(members.map((m: { membership_id: unknown }) => String(m.membership_id)))];
+    const fromSql = `read_parquet([${bucketFiles.map(quote).join(', ')}], hive_partitioning = true, union_by_name = true)`;
+    let rows = await this.readGapInstanceRows(
       sample,
-      `read_parquet([${bucketFiles.map(quote).join(', ')}], hive_partitioning = true, union_by_name = true)`,
+      fromSql,
       [],
       instanceId,
-      [...new Set(members.map((m: any) => String(m.membership_id)))]
+      membershipIds,
+      indexedBuckets
     );
+    // If the per-bucket read returned fewer rows than the index lists, repeat the original unified
+    // read so an unusual bucket layout cannot drop rows.
+    if (membershipIds.length > 1 && rows.length > 0 && rows.length < members.length) {
+      rows = await this.readGapInstanceRows(sample, fromSql, [], instanceId, membershipIds);
+    }
     this.noteLookupStep({
       step: 'indexQuery',
       ms: Date.now() - queryStarted,
