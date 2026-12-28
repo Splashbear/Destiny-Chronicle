@@ -510,6 +510,8 @@ export class ArchiveService {
       const memLimit = process.env.PGCR_DUCKDB_MEMORY || '8GB';
       await db.all(`SET threads=${threads}`);
       await db.all(`SET memory_limit='${memLimit.replace(/'/g, '')}'`);
+      // Every instance DuckDB, including replacements after a reset, is created here.
+      await db.all('SET parquet_metadata_cache=true');
     } catch (error) {
       await db.close().catch(() => undefined);
       throw error;
@@ -737,12 +739,20 @@ export class ArchiveService {
     if (this.instanceDbReset) return this.instanceDbReset;
     let promise!: Promise<void>;
     promise = (async () => {
-      logger.warn('Resetting instance DuckDB after lookup cancel', { reason });
+      const archiveChanged = reason === 'archive-changed';
+      if (archiveChanged) {
+        logger.info('Resetting instance DuckDB after archive change', { reason });
+      } else {
+        logger.warn('Resetting instance DuckDB after lookup cancel', { reason });
+      }
       const oldDb = this.instanceDb;
-      try {
-        oldDb?.get_ddb_internal()?.interrupt();
-      } catch {
-        /* interrupt best-effort */
+      const oldQueue = this.enqueueInstanceDb;
+      if (!archiveChanged) {
+        try {
+          oldDb?.get_ddb_internal()?.interrupt();
+        } catch {
+          /* interrupt best-effort */
+        }
       }
       let fresh: Database | null = null;
       for (let attempt = 1; attempt <= 2 && !fresh; attempt++) {
@@ -755,9 +765,17 @@ export class ArchiveService {
       if (fresh) {
         this.instanceDb = fresh;
         this.instanceDbGeneration++;
+        this.instanceDbArchiveResetPending = false;
         this.enqueueInstanceDb = createAsyncQueue();
         this.instanceDbRetryAfter = 0;
-        if (oldDb) {
+        if (oldDb && archiveChanged) {
+          // Let queries already running on the old database finish before closing it.
+          void oldQueue(async () => undefined)
+            .then(() => this.waitForAbandonedInstanceQueries())
+            .then(() => {
+              this.closeInstanceDbQuietly(oldDb);
+            });
+        } else if (oldDb) {
           // Closing a DuckDB while its timed-out statement is still running can
           // leave that statement unresolved. Wait until the abandoned query ends.
           void this.waitForAbandonedInstanceQueries().then(() => {
@@ -779,11 +797,36 @@ export class ArchiveService {
     return promise;
   }
 
+  private instanceDbArchiveResetPending = false;
+  private missingFingerprintRoots = new Set<string>();
+
+  /** Replace the instance DuckDB to drop cached Parquet metadata after an archive change. */
+  private async resetInstanceDbForArchiveChange(): Promise<void> {
+    this.instanceDbArchiveResetPending = true;
+    // A reset that started before this change may have been followed by reads on its new database.
+    if (this.instanceDbReset) await this.instanceDbReset;
+    if (!this.instanceDb) {
+      // The next lazy creation builds a fresh database with the cache setting.
+      this.instanceDbArchiveResetPending = false;
+      return;
+    }
+    await this.resetInstanceDuckDb('archive-changed');
+  }
+
   /** Make sure a usable instance DuckDB exists, creating one if a past failure left none. */
   private async ensureInstanceDb(): Promise<void> {
     const started = Date.now();
     this.beginLookupStep({ step: 'instanceDbReady' });
     if (this.instanceDbReset) await this.instanceDbReset;
+    if (this.instanceDbArchiveResetPending && this.instanceDb) {
+      if (Date.now() < this.instanceDbRetryAfter) {
+        throw new Error('Instance DuckDB unavailable (recent create failure; retrying shortly)');
+      }
+      await this.resetInstanceDuckDb('archive-changed');
+      if (this.instanceDbArchiveResetPending) {
+        throw new Error('Instance DuckDB unavailable after archive change');
+      }
+    }
     this.noteLookupStep({ step: 'instanceDbReady', ms: Date.now() - started });
     if (this.instanceDb) return;
     if (Date.now() < this.instanceDbRetryAfter) {
@@ -1515,8 +1558,24 @@ export class ArchiveService {
    * (footers only, no data scan). Runs on its own small DuckDB so it never queues behind or in front
    * of a visitor's lookup. Never throws; a root that cannot be read stays "unknown" (always queried).
    */
+  private gapRootFingerprintCheck: Promise<void> | null = null;
+  private finishGapRootFingerprintCheck: (() => void) | null = null;
+
   refreshGapRootRanges(): Promise<void> {
     if (this.gapRootRangeProbe) return this.gapRootRangeProbe;
+    let finish!: () => void;
+    const check = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const done = () => {
+      finish();
+      if (this.gapRootFingerprintCheck === check) {
+        this.gapRootFingerprintCheck = null;
+        this.finishGapRootFingerprintCheck = null;
+      }
+    };
+    this.gapRootFingerprintCheck = check;
+    this.finishGapRootFingerprintCheck = done;
     const probe: Promise<void> = this.runGapRootRangeRefresh()
       .catch((error) => {
         logger.warn('Gap root range refresh failed; ranges stay as they were', {
@@ -1524,6 +1583,7 @@ export class ArchiveService {
         });
       })
       .finally(() => {
+        done();
         if (this.gapRootRangeProbe === probe) this.gapRootRangeProbe = null;
       });
     this.gapRootRangeProbe = probe;
@@ -1540,12 +1600,29 @@ export class ArchiveService {
     const roots = filterExistingRoots(this.configuredGapRoots(), 'Gap index root');
     const cache = await loadRootRangeCache(this.rootRangeCachePath);
     const needProbe: Array<{ root: string; fingerprint: string }> = [];
+    let archiveChanged = false;
+
+    // A configured root whose directory disappeared is omitted from the existing roots.
+    for (const root of [...this.rootFingerprints.keys()]) {
+      if (!roots.includes(root)) {
+        archiveChanged = true;
+        this.clearInstanceMissCache();
+        this.missingFingerprintRoots.add(root);
+        this.rootFingerprints.delete(root);
+        this.gapRootRanges.delete(root);
+        this.gapRootIndexes.delete(root);
+      }
+    }
 
     for (const root of roots) {
       const fingerprint = await fingerprintRoot(root);
       if (!fingerprint) {
         // Cannot identify the root: nothing about it can be trusted, so it stays unknown.
-        if (this.rootFingerprints.has(root)) this.clearInstanceMissCache();
+        if (this.rootFingerprints.has(root)) {
+          this.clearInstanceMissCache();
+          archiveChanged = true;
+          this.missingFingerprintRoots.add(root);
+        }
         this.rootFingerprints.delete(root);
         this.gapRootRanges.delete(root);
         this.gapRootIndexes.delete(root);
@@ -1553,6 +1630,10 @@ export class ArchiveService {
       }
       if (this.rootFingerprints.get(root) !== fingerprint) {
         // New or changed root: previously derived range/index no longer apply.
+        if (this.rootFingerprints.has(root) || this.missingFingerprintRoots.has(root)) {
+          archiveChanged = true;
+        }
+        this.missingFingerprintRoots.delete(root);
         this.rootFingerprints.set(root, fingerprint);
         this.gapRootRanges.delete(root);
         this.rootProbeBackoffUntil.delete(root);
@@ -1567,10 +1648,13 @@ export class ArchiveService {
           needProbe.push({ root, fingerprint });
         }
       }
-      await this.refreshRootIndexState(root, fingerprint);
+      if (await this.refreshRootIndexState(root, fingerprint)) archiveChanged = true;
     }
+    // One fresh instance database per refresh, only when a root or its index actually changed.
+    if (archiveChanged) await this.resetInstanceDbForArchiveChange();
     // Ranges and indexes are usable now; the slow probe below must not delay the next recheck.
     this.gapRootRangesAt = Date.now();
+    this.finishGapRootFingerprintCheck?.();
     if (!needProbe.length) return;
 
     let probeDb: Database | null = null;
@@ -1614,8 +1698,10 @@ export class ArchiveService {
   }
 
   /** Track whether a root's pre-built instance index can be trusted right now. */
-  private async refreshRootIndexState(root: string, fingerprint: string): Promise<void> {
+  /** Returns true when a previously loaded index was rebuilt, removed, or replaced. */
+  private async refreshRootIndexState(root: string, fingerprint: string): Promise<boolean> {
     const state = await loadInstanceIndex(root, fingerprint);
+    const previous = this.gapRootIndexes.get(root);
     if (state.status === 'valid') {
       if (!this.gapRootIndexes.has(root)) {
         this.clearInstanceMissCache();
@@ -1626,7 +1712,7 @@ export class ArchiveService {
         });
       }
       this.gapRootIndexes.set(root, { manifest: state.manifest, bands: state.bands });
-      return;
+      return !!previous && JSON.stringify(previous.manifest) !== JSON.stringify(state.manifest);
     }
     this.gapRootIndexes.delete(root);
     if (state.status === 'stale') {
@@ -1639,6 +1725,7 @@ export class ArchiveService {
         });
       }
     }
+    return !!previous;
   }
 
   /**
@@ -1754,6 +1841,8 @@ export class ArchiveService {
     const provenAbsent = async (): Promise<any[] | null> => {
       if ((await fingerprintRoot(root)) === index.manifest.fingerprint) return [];
       this.gapRootIndexes.delete(root);
+      // The fallback root scan must not use metadata cached before this change.
+      await this.resetInstanceDbForArchiveChange();
       return null;
     };
 
@@ -1844,6 +1933,9 @@ export class ArchiveService {
     const pathMod = await import('path');
     const existingRoots = filterExistingRoots(this.configuredGapRoots(), 'Gap index root');
     this.maybeRefreshGapRootRanges();
+    // Wait only for the fingerprint check, so a changed root is read through a fresh database.
+    if (this.gapRootFingerprintCheck) await this.gapRootFingerprintCheck;
+    if (this.instanceDbArchiveResetPending) await this.ensureInstanceDb();
     // Only roots whose known range can hold this id, best match first; unknown roots always stay.
     const id = parseInstanceId(instanceId);
     const gapRoots = id === null ? existingRoots : orderRootsForInstance(existingRoots, this.gapRootRanges, id);

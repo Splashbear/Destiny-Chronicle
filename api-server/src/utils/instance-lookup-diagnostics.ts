@@ -53,7 +53,31 @@ export async function beginBucketReadTrace(db: Database): Promise<void> {
   }
 }
 
+interface FileSystemLog {
+  path?: string;
+  op?: string;
+  bytes?: string | number;
+}
+
+function parseFileSystemLog(message: string): FileSystemLog | null {
+  // DuckDB writes native paths without escaping them. Root scans expand globs to native paths,
+  // so Windows backslashes can make the log invalid JSON or change the decoded path.
+  const raw = /^\{"fs":"[^"]*","path":"([\s\S]*)","op":"([^"]*)"(,[^\r\n]*|\})\s*$/.exec(message);
+  try {
+    const parsed = JSON.parse(message) as FileSystemLog | null;
+    if (parsed && typeof parsed === 'object') {
+      if (!raw || parsed.path === raw[1]) return parsed;
+    }
+  } catch {
+    // Recover the raw path below.
+  }
+  if (!raw) return null;
+  const bytes = /"bytes"\s*:\s*"?(\d+)"?/.exec(raw[3])?.[1];
+  return { path: raw[1], op: raw[2], bytes };
+}
+
 export async function endBucketReadTrace(db: Database, traces: Map<string, BucketReadTrace>): Promise<void> {
+  let unreadable = false;
   try {
     const logs = await db.all(
       "SELECT type, message FROM duckdb_logs WHERE type IN ('PhysicalOperator','FileSystem')"
@@ -70,7 +94,11 @@ export async function endBucketReadTrace(db: Database, traces: Map<string, Bucke
     };
     for (const log of logs as Array<{ type: string; message: string }>) {
       if (log.type === 'FileSystem') {
-        const entry = JSON.parse(log.message) as { path?: string; op?: string; bytes?: string | number };
+        const entry = parseFileSystemLog(log.message);
+        if (!entry) {
+          unreadable = true;
+          continue;
+        }
         if (!entry.path) continue;
         const trace = get(entry.path);
         if (trace && entry.op === 'READ') trace.bytesRead += Number(entry.bytes ?? 0);
@@ -88,6 +116,7 @@ export async function endBucketReadTrace(db: Database, traces: Map<string, Bucke
     await db.all('CALL disable_logging()').catch(() => undefined);
     await db.all('CALL truncate_duckdb_logs()').catch(() => undefined);
   }
+  if (unreadable) throw new Error('Could not record archive bucket reads');
 }
 
 interface RowGroup {
