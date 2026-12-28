@@ -510,6 +510,8 @@ export class ArchiveService {
       const memLimit = process.env.PGCR_DUCKDB_MEMORY || '8GB';
       await db.all(`SET threads=${threads}`);
       await db.all(`SET memory_limit='${memLimit.replace(/'/g, '')}'`);
+      // Every instance DuckDB, including replacements after a reset, is created here.
+      await db.all('SET parquet_metadata_cache=true');
     } catch (error) {
       await db.close().catch(() => undefined);
       throw error;
