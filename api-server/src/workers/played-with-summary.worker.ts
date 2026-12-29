@@ -16,7 +16,7 @@ import { loadPlayedWithConfig, PartnerRow, PlayedWithConfig, PlayedWithService, 
 import { pickNext, SummaryStore, QueueItem, BuildProgress } from '../services/played-with-summary.store';
 import { AccountSummary, AccountSummaryBuilder, readAccountSummary, writeAccountSummary } from '../services/played-with-account';
 import { accountInfo, BungieLite, fetchMissing, historyAbove, PostArchiveStore } from '../services/post-archive';
-import { D2_PW_RULES, decideSlimD2, d2PlayerCap, distinctPlayers } from '../services/d2-roster-caps';
+import { D2_PENDING_CAP_MAX_ATTEMPTS, D2_PENDING_CAP_RETRY_MS, D2_PW_RULES, decideSlimD2, d2PlayerCap, distinctPlayers } from '../services/d2-roster-caps';
 import { ensureSlimTimes } from '../services/d2-roster-times';
 import { isSocialHubActivity } from '../utils/social-hubs';
 import { D1IndexMaintenance, openD1Worker, readD1Seeds } from './d1-played-with.worker';
@@ -114,14 +114,45 @@ export async function buildAccount(
   const hasV2 = !!(prev && prev.v === 2);
   const rebuildCheck = hasV2 ? needsArchiveRebuild(prev, cfg.compactMaxIid) : null;
   const rulesStale = !!(prev && prev.d2Rules !== D2_PW_RULES);
-  const forceFullRebuild = opts?.forceFullRebuild === true || rulesStale || !!(prev?.d2PendingCaps && prev.d2PendingCaps.length);
+  const forceFullRebuild = opts?.forceFullRebuild === true || rulesStale;
+  const old = prev ? AccountSummaryBuilder.fromSummary(prev) : null;
+  let pendingCaps = [...(prev?.d2PendingCaps || [])];
+  let pendingTries = { ...(prev?.d2PendingCapTries || {}) };
   const isArchiveRebuild = !!(rebuildCheck && rebuildCheck.rebuild) || (hasV2 && forceFullRebuild);
   if (hasV2 && !isArchiveRebuild) {
-    b = AccountSummaryBuilder.fromSummary(prev);
+    b = old!;
     ({ coverage, archiveMaxIid, archiveGames, d1Games } = prev);
     // Preserve the marker recorded when the archive was actually scanned.
     archiveBuiltMaxIidExclusive = prev.archiveBuiltMaxIidExclusive as number;
     base.accountsLoaded = 1; base.games = prev.games;
+    const due = pendingCaps.filter((iid) => {
+      const tried = pendingTries[iid];
+      if (tried && tried.attempts >= D2_PENDING_CAP_MAX_ATTEMPTS) return false;
+      if (tried?.lastTriedAt && Date.now() - Date.parse(tried.lastTriedAt) < D2_PENDING_CAP_RETRY_MS) return false;
+      return true;
+    });
+    if (due.length) {
+      const loaded = await loadAccountGames(id, opts?.apiBase);
+      const wanted = new Set(due);
+      const scan = await svc.scanRosters([id], loaded.instances.filter((game) => wanted.has(game.instanceId)), undefined, 'D2');
+      const still = new Set(scan.pendingCaps || []);
+      const byGame = new Map<string, Array<{ mid: string; name: string | null }>>();
+      for (const [iid, mid, nm] of scan.rows) {
+        const list = byGame.get(iid) || [];
+        list.push({ mid, name: nm });
+        byGame.set(iid, list);
+      }
+      const nowIso = new Date().toISOString();
+      for (const iid of due) {
+        const tried = pendingTries[iid] || { attempts: 0, lastTriedAt: '' };
+        pendingTries[iid] = { attempts: tried.attempts + 1, lastTriedAt: nowIso };
+        if (still.has(iid)) continue;
+        b.replacePartners(iid, byGame.get(iid) || []);
+        delete pendingTries[iid];
+      }
+      pendingCaps = pendingCaps.filter((iid) => !due.includes(iid) || still.has(iid));
+      coverage = { ...(coverage || {}), d2PendingCaps: pendingCaps };
+    }
   } else {
     if (forceFullRebuild) {
       log('forced full rebuild', { key: id, reason: 'd2-social-parity' });
@@ -137,14 +168,21 @@ export async function buildAccount(
     for (const i of loaded.instances) b.addGame(i.instanceId, i.durationSeconds, i.period ? new Date(i.period).toISOString().replace(/\.\d{3}Z$/, 'Z') : '');
     for (const [iid, mid, nm, per] of scan.rows) b.addRow(iid, mid, nm, per);
     // Times still missing: keep partners the previous summary already credited for that game.
-    if (prev) {
-      const old = AccountSummaryBuilder.fromSummary(prev);
+    if (old) {
       for (const iid of scan.pendingCaps || []) {
         if (!b.hasGame(iid)) continue;
         for (const p of old.partnersOf(iid)) b.addRow(iid, p.mid, p.name);
       }
     }
-    coverage = { ...(scan.coverage || {}), d2PendingCaps: scan.pendingCaps || [] };
+    pendingCaps = scan.pendingCaps || [];
+    const triedAt = new Date().toISOString();
+    const nextTries: Record<string, { attempts: number; lastTriedAt: string }> = {};
+    for (const iid of pendingCaps) {
+      const prevTry = rulesStale ? undefined : pendingTries[iid];
+      nextTries[iid] = { attempts: (prevTry?.attempts || 0) + 1, lastTriedAt: triedAt };
+    }
+    pendingTries = nextTries;
+    coverage = { ...(scan.coverage || {}), d2PendingCaps: pendingCaps };
     archiveMaxIid = String(loaded.maxIid); archiveGames = loaded.instances.length; d1Games = loaded.d1Games;
     archiveBuiltMaxIidExclusive = cfg.compactMaxIid;
   }
@@ -182,8 +220,7 @@ export async function buildAccount(
         if (decision.kind === 'pending') {
           // Keep the account's own game and any partners already credited. Retry times later.
           if (!b.hasGame(iid)) { bungieGames++; b.addGame(iid, histById.get(iid)?.durationSeconds || 0, slim.p); }
-          if (prev) {
-            const old = AccountSummaryBuilder.fromSummary(prev);
+          if (old) {
             for (const p of old.partnersOf(iid)) b.addRow(iid, p.mid, p.name, slim.p);
           }
           failed.add(iid);
@@ -231,9 +268,8 @@ export async function buildAccount(
     membershipType: mType, name, builtAt: prev?.builtAt || now, checkedAt: now, archiveMaxIid, archiveBuiltMaxIidExclusive, bungieTopIid,
     archiveGames, bungieGames, d1Games, bungieMissing: [...missing],
     d2Rules: D2_PW_RULES,
-    d2PendingCaps: Array.isArray((coverage as { d2PendingCaps?: string[] })?.d2PendingCaps)
-      ? (coverage as { d2PendingCaps: string[] }).d2PendingCaps
-      : (prev?.d2PendingCaps || []),
+    d2PendingCaps: pendingCaps,
+    d2PendingCapTries: pendingTries,
     coverage: { ...coverage, archiveMaxIidExclusive: cfg.compactMaxIid, bungie: bungieStatus, bungieGames, bungieMissing: missing.size, d1Games, d1Counted: false },
   });
   writeAccountSummary(dir, s);
@@ -249,7 +285,7 @@ async function processOne(store: SummaryStore, deps: BuildDeps, it: QueueItem): 
     if (force || Date.now() - lastWrite >= 2000) { lastWrite = Date.now(); store.writeQueue(q); }
   };
   const prev = readAccountSummary(deps.dir, cur.key);
-  const incremental = !!(prev && prev.v === 2 && prev.d2Rules === D2_PW_RULES && !(prev.d2PendingCaps && prev.d2PendingCaps.length) && !needsArchiveRebuild(prev, deps.cfg.compactMaxIid).rebuild);
+  const incremental = !!(prev && prev.v === 2 && prev.d2Rules === D2_PW_RULES && !needsArchiveRebuild(prev, deps.cfg.compactMaxIid).rebuild);
   cur.status = 'running'; cur.attempts += 1; store.writeQueue(q);
   try {
     const s = await buildAccount(deps, cur, setProgress);

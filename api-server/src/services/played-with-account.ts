@@ -37,6 +37,8 @@ export interface AccountSummary {
   d2Rules?: number;
   /** Over-cap raid/dungeon games whose player times were unavailable. Retried on refresh. */
   d2PendingCaps?: string[];
+  /** Attempt count and last try time for each pending cap game. */
+  d2PendingCapTries?: Record<string, { attempts: number; lastTriedAt: string }>;
   coverage: unknown;
   /** Partner table: membership id + best name (blank = unknown so far). */
   pids: string[];

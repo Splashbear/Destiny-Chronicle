@@ -480,24 +480,26 @@ export class PlayedWithService {
   async scanRosters(selfIds: string[], instances: PlayerInstance[], onProgress?: ScanProgressFn, game?: 'D1' | 'D2'): Promise<{ rows: Array<[string, string, string | null, string | null]>; coverage: PlayedWithCoverage; pendingCaps?: string[] }> {
     const separate = this.separateD1Service(game);
     if (separate) return separate.scanRosters(selfIds, instances, onProgress, game);
-    const out: { rows?: unknown[][] } = {};
-    this.d2PendingCaps = [];
+    const out: { rows?: unknown[][]; pendingCaps?: string[] } = {};
     const run = this.queue.then(() => this.getPartnersInner(selfIds, instances, 1, onProgress, out, game));
     this.queue = run.catch(() => undefined);
     const res = await run;
     const rows = (out.rows || []).map((r) => [String(r[0]), String(r[1]), r[2] == null ? null : String(r[2]), r[3] == null ? null : String(r[3])] as [string, string, string | null, string | null]);
-    return { rows, coverage: res.coverage, pendingCaps: game === 'D1' ? undefined : [...this.d2PendingCaps] };
+    return { rows, coverage: res.coverage, pendingCaps: game === 'D1' ? undefined : [...(out.pendingCaps || [])] };
   }
-
-  /** Over-cap D2 raid/dungeon games whose player times were not available on the last scan. */
-  d2PendingCaps: string[] = [];
 
   /**
    * Apply the shared D2 distinct-player rule. Within the cap, every partner stays.
    * Over the cap, times decide a farm drop or which partners count. Missing times stay pending.
+   * Lookup passes allowBungie false so a miss stays pending and does not call Bungie.
    */
-  private async applyD2RosterCaps(db: Database, flat: unknown[][], selfIds: string[]): Promise<unknown[][]> {
-    this.d2PendingCaps = [];
+  private async applyD2RosterCaps(
+    db: Database,
+    flat: unknown[][],
+    selfIds: string[],
+    allowBungie: boolean
+  ): Promise<{ rows: unknown[][]; pending: string[] }> {
+    const pending: string[] = [];
     const byGame = new Map<string, unknown[][]>();
     for (const row of flat) {
       const iid = String(row[0]);
@@ -525,7 +527,7 @@ export class PlayedWithService {
     }
     let seconds = new Map<string, Record<string, number> | null>();
     if (over.length) {
-      const key = (process.env.BUNGIE_API_KEY || '').trim();
+      const key = allowBungie ? (process.env.BUNGIE_API_KEY || '').trim() : '';
       try {
         seconds = await resolveD2PlayerSeconds(db, over, { bungie: key ? new BungieLite(key) : null });
       } catch {
@@ -546,7 +548,7 @@ export class PlayedWithService {
         seconds: seconds.get(iid),
       });
       if (decision.kind === 'pending') {
-        this.d2PendingCaps.push(iid);
+        pending.push(iid);
         continue;
       }
       if (decision.kind === 'drop') continue;
@@ -557,7 +559,7 @@ export class PlayedWithService {
         kept.push(row.slice(0, 4));
       }
     }
-    return kept;
+    return { rows: kept, pending };
   }
 
   /** Fill D1 names for a merged incremental summary, with the same rules as a full build. */
@@ -704,7 +706,7 @@ export class PlayedWithService {
     return { timing, durations, sources, plan, sortMid, reads, covered, d1Index, capture, coverage };
   }
 
-  private async getPartnersInner(selfIds: string[], instances: PlayerInstance[], limit: number, onProgress?: ScanProgressFn, rawOut?: { rows?: unknown[][] }, game?: 'D1' | 'D2', sortBy?: string): Promise<PlayedWithResult> {
+  private async getPartnersInner(selfIds: string[], instances: PlayerInstance[], limit: number, onProgress?: ScanProgressFn, rawOut?: { rows?: unknown[][]; pendingCaps?: string[] }, game?: 'D1' | 'D2', sortBy?: string): Promise<PlayedWithResult> {
     const { timing, durations, sources, sortMid, reads, covered, d1Index, capture, coverage } =
       this.planPartnerReads(selfIds, instances, game, sortBy);
     if (!covered.length) return { partners: [], coverage, totalPartners: 0 };
@@ -883,7 +885,12 @@ export class PlayedWithService {
     onProgress?.({ stage: 'ranking', batchesDone: done + indexUnits, batchesTotal: batches.length + indexUnits });
     const collectStart = performance.now();
     let flat = collected.flat() as unknown[][];
-    if (game !== 'D1') flat = await this.applyD2RosterCaps(db, flat, selfIds);
+    if (game !== 'D1') {
+      // Summary scans may fill missing times from Bungie. User-facing lookup stays on cache and archive.
+      const capped = await this.applyD2RosterCaps(db, flat, selfIds, !!rawOut);
+      flat = capped.rows;
+      if (rawOut) rawOut.pendingCaps = capped.pending;
+    }
     if (rawOut) {
       if (indexedRows > 0) {
         const indexed = await db.all('SELECT instance_id, membership_id, display_name, period FROM pw_rows');

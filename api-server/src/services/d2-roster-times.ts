@@ -67,7 +67,12 @@ async function mapPool<T>(items: T[], parallel: number, fn: (item: T) => Promise
   }));
 }
 
-/** Read duration_seconds from detail roots. Filter exact membership and instance, batch by bucket, dedupe roots. */
+/**
+ * Read per-player seconds from detail roots.
+ * instances.parquet duration_seconds is Bungie timePlayedSeconds for that character entry, not activity duration.
+ * Checked on raid 4814738914: all 19 entries matched timePlayedSeconds, while activityDurationSeconds was 15120 on every entry.
+ * Filter exact membership and instance, batch by bucket, dedupe roots.
+ */
 export async function readArchivePlayerSeconds(
   db: Database,
   games: D2TimeGame[]

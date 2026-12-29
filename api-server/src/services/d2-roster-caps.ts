@@ -20,6 +20,10 @@ export const D2_PW_RULES = 1;
 /** A player at exactly this many seconds counts as present. */
 export const D2_PRESENT_SECONDS = 300;
 
+/** Pending over-cap games retry at most this many times, and not again inside the retry window. */
+export const D2_PENDING_CAP_MAX_ATTEMPTS = 5;
+export const D2_PENDING_CAP_RETRY_MS = 6 * 3600_000;
+
 export type D2RosterDecision =
   | { kind: 'drop' }
   | { kind: 'keep'; partners: 'all' | Set<string> }
