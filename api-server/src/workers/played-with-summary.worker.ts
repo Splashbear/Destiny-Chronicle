@@ -15,7 +15,9 @@ import path from 'path';
 import { loadPlayedWithConfig, PartnerRow, PlayedWithConfig, PlayedWithService, PlayerInstance, KNOWN_BOT_IDS } from '../services/played-with.service';
 import { pickNext, SummaryStore, QueueItem, BuildProgress } from '../services/played-with-summary.store';
 import { AccountSummary, AccountSummaryBuilder, readAccountSummary, writeAccountSummary } from '../services/played-with-account';
-import { accountInfo, BungieLite, fetchMissing, historyAbove, PostArchiveStore, rosterAllowed } from '../services/post-archive';
+import { accountInfo, BungieLite, fetchMissing, historyAbove, PostArchiveStore } from '../services/post-archive';
+import { D2_PW_RULES, decideSlimD2, d2PlayerCap, distinctPlayers } from '../services/d2-roster-caps';
+import { ensureSlimTimes } from '../services/d2-roster-times';
 import { isSocialHubActivity } from '../utils/social-hubs';
 import { D1IndexMaintenance, openD1Worker, readD1Seeds } from './d1-played-with.worker';
 
@@ -111,7 +113,8 @@ export async function buildAccount(
   let archiveBuiltMaxIidExclusive: number;
   const hasV2 = !!(prev && prev.v === 2);
   const rebuildCheck = hasV2 ? needsArchiveRebuild(prev, cfg.compactMaxIid) : null;
-  const forceFullRebuild = opts?.forceFullRebuild === true;
+  const rulesStale = !!(prev && prev.d2Rules !== D2_PW_RULES);
+  const forceFullRebuild = opts?.forceFullRebuild === true || rulesStale || !!(prev?.d2PendingCaps && prev.d2PendingCaps.length);
   const isArchiveRebuild = !!(rebuildCheck && rebuildCheck.rebuild) || (hasV2 && forceFullRebuild);
   if (hasV2 && !isArchiveRebuild) {
     b = AccountSummaryBuilder.fromSummary(prev);
@@ -133,7 +136,16 @@ export async function buildAccount(
     b = new AccountSummaryBuilder(id);
     for (const i of loaded.instances) b.addGame(i.instanceId, i.durationSeconds, i.period ? new Date(i.period).toISOString().replace(/\.\d{3}Z$/, 'Z') : '');
     for (const [iid, mid, nm, per] of scan.rows) b.addRow(iid, mid, nm, per);
-    coverage = scan.coverage; archiveMaxIid = String(loaded.maxIid); archiveGames = loaded.instances.length; d1Games = loaded.d1Games;
+    // Times still missing: keep partners the previous summary already credited for that game.
+    if (prev) {
+      const old = AccountSummaryBuilder.fromSummary(prev);
+      for (const iid of scan.pendingCaps || []) {
+        if (!b.hasGame(iid)) continue;
+        for (const p of old.partnersOf(iid)) b.addRow(iid, p.mid, p.name);
+      }
+    }
+    coverage = { ...(scan.coverage || {}), d2PendingCaps: scan.pendingCaps || [] };
+    archiveMaxIid = String(loaded.maxIid); archiveGames = loaded.instances.length; d1Games = loaded.d1Games;
     archiveBuiltMaxIidExclusive = cfg.compactMaxIid;
   }
 
@@ -159,10 +171,43 @@ export async function buildAccount(
       const histById = new Map(hist.map((h) => [h.instanceId, h]));
       for (const iid of ids) {
         const g = post.get(iid); if (!g) continue;
-        if (!rosterAllowed(g, bots)) { failed.delete(iid); continue; }
+        let slim = g;
+        const players = distinctPlayers(slim.r.map(([mid]) => mid));
+        const cap = d2PlayerCap(slim.m, slim.p);
+        if (cap != null && players.length > cap && !slim.t) {
+          try { slim = await ensureSlimTimes(bungie, post, slim); }
+          catch { failed.add(iid); }
+        }
+        const decision = decideSlimD2(slim, bots);
+        if (decision.kind === 'pending') {
+          // Keep the account's own game and any partners already credited. Retry times later.
+          if (!b.hasGame(iid)) { bungieGames++; b.addGame(iid, histById.get(iid)?.durationSeconds || 0, slim.p); }
+          if (prev) {
+            const old = AccountSummaryBuilder.fromSummary(prev);
+            for (const p of old.partnersOf(iid)) b.addRow(iid, p.mid, p.name, slim.p);
+          }
+          failed.add(iid);
+          continue;
+        }
+        if (decision.kind === 'drop') {
+          // Bot and social games stay out. A farm lobby still counts as the account's own game.
+          const botOrHub = slim.r.some(([mid]) => bots.has(mid)) || isSocialHubActivity({ mode: slim.m, activity_hash: slim.h }, 'D2');
+          if (!botOrHub) {
+            if (!b.hasGame(iid)) bungieGames++;
+            b.addGame(iid, histById.get(iid)?.durationSeconds || 0, slim.p);
+          }
+          failed.delete(iid);
+          continue;
+        }
         if (!b.hasGame(iid)) bungieGames++;
-        b.addGame(iid, histById.get(iid)?.durationSeconds || 0, g.p);
-        for (const [mid, nm] of g.r) b.addRow(iid, mid, nm, g.p);
+        b.addGame(iid, histById.get(iid)?.durationSeconds || 0, slim.p);
+        const seen = new Set<string>();
+        for (const [mid, nm] of slim.r) {
+          if (seen.has(mid)) continue;
+          seen.add(mid);
+          if (decision.partners !== 'all' && !decision.partners.has(mid)) continue;
+          b.addRow(iid, mid, nm, slim.p);
+        }
         if (BigInt(iid) > BigInt(bungieTopIid)) bungieTopIid = iid;
       }
       for (const h of hist) if (BigInt(h.instanceId) > BigInt(bungieTopIid) && !failed.has(h.instanceId)) bungieTopIid = h.instanceId;
@@ -185,6 +230,10 @@ export async function buildAccount(
   const s = b.freeze({
     membershipType: mType, name, builtAt: prev?.builtAt || now, checkedAt: now, archiveMaxIid, archiveBuiltMaxIidExclusive, bungieTopIid,
     archiveGames, bungieGames, d1Games, bungieMissing: [...missing],
+    d2Rules: D2_PW_RULES,
+    d2PendingCaps: Array.isArray((coverage as { d2PendingCaps?: string[] })?.d2PendingCaps)
+      ? (coverage as { d2PendingCaps: string[] }).d2PendingCaps
+      : (prev?.d2PendingCaps || []),
     coverage: { ...coverage, archiveMaxIidExclusive: cfg.compactMaxIid, bungie: bungieStatus, bungieGames, bungieMissing: missing.size, d1Games, d1Counted: false },
   });
   writeAccountSummary(dir, s);
@@ -200,7 +249,7 @@ async function processOne(store: SummaryStore, deps: BuildDeps, it: QueueItem): 
     if (force || Date.now() - lastWrite >= 2000) { lastWrite = Date.now(); store.writeQueue(q); }
   };
   const prev = readAccountSummary(deps.dir, cur.key);
-  const incremental = !!(prev && prev.v === 2 && !needsArchiveRebuild(prev, deps.cfg.compactMaxIid).rebuild);
+  const incremental = !!(prev && prev.v === 2 && prev.d2Rules === D2_PW_RULES && !(prev.d2PendingCaps && prev.d2PendingCaps.length) && !needsArchiveRebuild(prev, deps.cfg.compactMaxIid).rebuild);
   cur.status = 'running'; cur.attempts += 1; store.writeQueue(q);
   try {
     const s = await buildAccount(deps, cur, setProgress);

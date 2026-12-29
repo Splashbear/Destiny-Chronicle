@@ -8,6 +8,7 @@ import { loadConfig } from '../utils/config';
 import { SummaryStore, summaryKey } from '../services/played-with-summary.store';
 import { PartnerNameRefresher } from '../services/partner-name-refresh.service';
 import { AccountSummary, mergeAccounts, readAccountSummary } from '../services/played-with-account';
+import { D2_PW_RULES } from '../services/d2-roster-caps';
 import { PRIVATE_GUARDIAN } from '../services/played-with.service';
 import { d1CoverageCaveat } from '../utils/d1-roots';
 import { buildPlayedWithRosters } from '../services/played-with-rosters';
@@ -117,9 +118,10 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
       if (s) {
         sums.set(id, s);
         const due = Date.now() - Date.parse(s.checkedAt) > STALE_MS;
-        if (due && Date.now() - (refreshAsked.get(id) || 0) > STALE_MS) { refreshAsked.set(id, Date.now()); toRefresh.push(id); }
+        const rulesStale = s.d2Rules !== D2_PW_RULES;
+        if ((due || rulesStale) && Date.now() - (refreshAsked.get(id) || 0) > STALE_MS) { refreshAsked.set(id, Date.now()); toRefresh.push(id); }
         return { id, name: s.name || null, membershipType: s.membershipType ?? null, platform: PLATFORM[s.membershipType || 0] || null, game: 'D2', status: 'ready',
-          refreshing: st.status === 'running' || (st.status === 'pending' && due), games: s.games, archiveGames: s.archiveGames, bungieGames: s.bungieGames, d1Games: s.d1Games,
+          refreshing: st.status === 'running' || (st.status === 'pending' && (due || rulesStale)), games: s.games, archiveGames: s.archiveGames, bungieGames: s.bungieGames, d1Games: s.d1Games,
           builtAt: s.builtAt, checkedAt: s.checkedAt, included: include.includes(id), bungie: (s.coverage as any)?.bungie ?? null };
       }
       // Queue says "done" from a pre-v2 (legacy combined) build, but summaries/acct/<id>.json.gz

@@ -267,9 +267,9 @@ describe('Played With roster caps + bots', () => {
     fs.mkdirSync(L, { recursive: true });
     const db = await Database.create(':memory:');
     const q = (p: string) => p.replace(/\\/g, '/');
-    // 8100000001: raid outside window, 19 rows (6 players x 3 chars + 1) -> dropped
-    // 8100000002: raid outside window, 18 rows -> kept
-    // 8100000003: glitch-window raid, 30 rows -> kept; 8100000004: glitch-window raid, 37 rows -> dropped
+    // 8100000001: raid outside window, 19 distinct players and no times -> not credited yet
+    // 8100000002: raid outside window, 18 distinct players -> kept
+    // 8100000003: glitch-window raid, 30 distinct players -> kept; 8100000004: glitch raid, 37 players, no times -> not credited yet
     // 8100000005: strike with a bot -> dropped; 8100000006: 25-row non-raid -> kept (no cap)
     await db.all(`COPY (
       SELECT 8100000001::BIGINT AS instance_id, CAST(CASE WHEN i=0 THEN 1 ELSE 100+i END AS VARCHAR) AS membership_id, 'n' AS display_name, '2022-01-01T00:00:00Z' AS period, 4::SMALLINT AS mode, 1::UINTEGER AS activity_hash FROM range(19) t(i)
@@ -287,7 +287,7 @@ describe('Played With roster caps + bots', () => {
   });
   afterAll(() => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* handles */ } });
 
-  test('drops >18-row raids, keeps glitch raids up to 36 rows, skips bot games, no cap on other modes', async () => {
+  test('caps raids and dungeons by distinct players, skips bot games, no cap on other modes', async () => {
     const svc = new PlayedWithService({
       legacyRoot: path.join(tmp, 'legacy', 'by_iid_1m'), compactRoot: '', compactDoneDir: '',
       splitIid: 10_000_000_000, compactMaxIid: 16_000_000_000, threads: 1, memoryLimit: '512MB', excludeIds: ['999'],

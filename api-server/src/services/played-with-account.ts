@@ -33,6 +33,10 @@ export interface AccountSummary {
   d1Games: number;
   /** Post-archive games whose PGCR could not be fetched yet (retried on the next refresh). */
   bungieMissing: string[];
+  /** D2 roster-cap rules version. Missing or older values rebuild once. */
+  d2Rules?: number;
+  /** Over-cap raid/dungeon games whose player times were unavailable. Retried on refresh. */
+  d2PendingCaps?: string[];
   coverage: unknown;
   /** Partner table: membership id + best name (blank = unknown so far). */
   pids: string[];
@@ -88,6 +92,18 @@ export class AccountSummaryBuilder {
     g[3].add(i);
   }
   hasGame(iid: string) { return this.games.has(iid); }
+  /** Replace one game's credited partners. Used when a pending cap is resolved later. */
+  replacePartners(iid: string, partners: Array<{ mid: string; name: string | null }>): void {
+    const g = this.games.get(iid);
+    if (!g) return;
+    g[3].clear();
+    for (const p of partners) this.addRow(iid, p.mid, p.name, g[2]);
+  }
+  partnersOf(iid: string): Array<{ mid: string; name: string | null }> {
+    const g = this.games.get(iid);
+    if (!g) return [];
+    return [...g[3]].map((i) => ({ mid: this.pids[i], name: this.pnames[i] || null }));
+  }
   /** Partners by games together, for choosing which ones to name. */
   partnerCounts(): Array<{ i: number; mid: string; n: number; named: boolean; lastIid: string; lastPeriod: string }> {
     const n = new Array(this.pids.length).fill(0); const last: Array<[string, string]> = new Array(this.pids.length).fill(['', '']);

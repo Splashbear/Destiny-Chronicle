@@ -17,6 +17,9 @@ import {
   filterExistingRoots,
   parseRootList,
 } from '../utils/d1-roots';
+import { d2PlayerCap, decideD2Roster, distinctPlayers } from './d2-roster-caps';
+import { resolveD2PlayerSeconds, type D2TimeGame } from './d2-roster-times';
+import { BungieLite } from './post-archive';
 
 /**
  * Played With reader over two band layouts (both `<root>/iid_band=N/*.parquet`, N = instance_id / 1e6):
@@ -271,14 +274,28 @@ export const HUB_CLAUSE = hubClauseFor('D2');
  * Dungeons are 3-player: more than 9 rows (3 x 3) is skipped; in the glitch window the cap is 18 (6 x 3).
  * Other activity types are not capped here (they only lose games that contain an excluded bot).
  */
-export const RAID_MODE = 4;
-export const RAID_ROW_CAP = 18;
-export const GLITCH_RAID_ROW_CAP = 36;
-export const DUNGEON_MODE = 82;
-export const DUNGEON_ROW_CAP = 9; // 3 players x 3 characters
-export const GLITCH_DUNGEON_ROW_CAP = 18; // glitch window: 6 players x 3 characters
-export const GLITCH_FROM = '2021-02-26';
-export const GLITCH_TO_EXCL = '2021-03-17';
+export {
+  RAID_MODE,
+  RAID_ROW_CAP,
+  GLITCH_RAID_ROW_CAP,
+  DUNGEON_MODE,
+  DUNGEON_ROW_CAP,
+  GLITCH_DUNGEON_ROW_CAP,
+  GLITCH_FROM,
+  GLITCH_TO_EXCL,
+} from './d2-roster-caps';
+import {
+  DUNGEON_MODE,
+  DUNGEON_ROW_CAP,
+  GLITCH_DUNGEON_ROW_CAP,
+  GLITCH_FROM,
+  GLITCH_RAID_ROW_CAP,
+  GLITCH_TO_EXCL,
+  RAID_MODE,
+  RAID_ROW_CAP,
+} from './d2-roster-caps';
+
+/** D1 partner-index filter. Row counts, unchanged, so the published D1 index stays valid. */
 export const ROSTER_OK = `NOT (COALESCE(md, -1) = ${RAID_MODE} AND nrows > CASE WHEN per >= '${GLITCH_FROM}' AND per < '${GLITCH_TO_EXCL}' THEN ${GLITCH_RAID_ROW_CAP} ELSE ${RAID_ROW_CAP} END)
   AND NOT (COALESCE(md, -1) = ${DUNGEON_MODE} AND nrows > CASE WHEN per >= '${GLITCH_FROM}' AND per < '${GLITCH_TO_EXCL}' THEN ${GLITCH_DUNGEON_ROW_CAP} ELSE ${DUNGEON_ROW_CAP} END)`;
 
@@ -460,15 +477,87 @@ export class PlayedWithService {
    * raid/dungeon caps, self excluded). Rows are [instanceId, membershipId, displayName|null, period].
    * Used by the per-account summary build so any subset of accounts can be merged later.
    */
-  async scanRosters(selfIds: string[], instances: PlayerInstance[], onProgress?: ScanProgressFn, game?: 'D1' | 'D2'): Promise<{ rows: Array<[string, string, string | null, string | null]>; coverage: PlayedWithCoverage }> {
+  async scanRosters(selfIds: string[], instances: PlayerInstance[], onProgress?: ScanProgressFn, game?: 'D1' | 'D2'): Promise<{ rows: Array<[string, string, string | null, string | null]>; coverage: PlayedWithCoverage; pendingCaps?: string[] }> {
     const separate = this.separateD1Service(game);
     if (separate) return separate.scanRosters(selfIds, instances, onProgress, game);
     const out: { rows?: unknown[][] } = {};
+    this.d2PendingCaps = [];
     const run = this.queue.then(() => this.getPartnersInner(selfIds, instances, 1, onProgress, out, game));
     this.queue = run.catch(() => undefined);
     const res = await run;
     const rows = (out.rows || []).map((r) => [String(r[0]), String(r[1]), r[2] == null ? null : String(r[2]), r[3] == null ? null : String(r[3])] as [string, string, string | null, string | null]);
-    return { rows, coverage: res.coverage };
+    return { rows, coverage: res.coverage, pendingCaps: game === 'D1' ? undefined : [...this.d2PendingCaps] };
+  }
+
+  /** Over-cap D2 raid/dungeon games whose player times were not available on the last scan. */
+  d2PendingCaps: string[] = [];
+
+  /**
+   * Apply the shared D2 distinct-player rule. Within the cap, every partner stays.
+   * Over the cap, times decide a farm drop or which partners count. Missing times stay pending.
+   */
+  private async applyD2RosterCaps(db: Database, flat: unknown[][], selfIds: string[]): Promise<unknown[][]> {
+    this.d2PendingCaps = [];
+    const byGame = new Map<string, unknown[][]>();
+    for (const row of flat) {
+      const iid = String(row[0]);
+      const list = byGame.get(iid) || [];
+      list.push(row);
+      byGame.set(iid, list);
+    }
+    const over: D2TimeGame[] = [];
+    for (const [iid, rows] of byGame) {
+      const mode = Number(rows[0]?.[4]);
+      const period = String(rows[0]?.[3] || '');
+      const cap = d2PlayerCap(mode, period);
+      const nplayers = Number(rows[0]?.[5]) || 0;
+      if (cap == null || nplayers <= cap) continue;
+      const names: Record<string, string> = {};
+      for (const row of rows) if (row[2]) names[String(row[1])] = String(row[2]);
+      over.push({
+        instanceId: iid,
+        period,
+        mode,
+        hash: Number(rows[0]?.[6]) || 0,
+        playerIds: distinctPlayers(rows.map((r) => String(r[1]))),
+        names,
+      });
+    }
+    let seconds = new Map<string, Record<string, number> | null>();
+    if (over.length) {
+      const key = (process.env.BUNGIE_API_KEY || '').trim();
+      try {
+        seconds = await resolveD2PlayerSeconds(db, over, { bungie: key ? new BungieLite(key) : null });
+      } catch {
+        seconds = new Map(over.map((g) => [g.instanceId, null]));
+      }
+    }
+    const bots = new Set(this.cfg.excludeIds || []);
+    const kept: unknown[][] = [];
+    for (const [iid, rows] of byGame) {
+      const mode = Number(rows[0]?.[4]);
+      const period = String(rows[0]?.[3] || '');
+      const decision = decideD2Roster({
+        mode,
+        hash: Number(rows[0]?.[6]) || 0,
+        period,
+        playerIds: distinctPlayers(rows.map((r) => String(r[1]))),
+        botIds: bots,
+        seconds: seconds.get(iid),
+      });
+      if (decision.kind === 'pending') {
+        this.d2PendingCaps.push(iid);
+        continue;
+      }
+      if (decision.kind === 'drop') continue;
+      const self = new Set(selfIds.map(String));
+      for (const row of rows) {
+        if (self.has(String(row[1]))) continue;
+        if (decision.partners !== 'all' && !decision.partners.has(String(row[1]))) continue;
+        kept.push(row.slice(0, 4));
+      }
+    }
+    return kept;
   }
 
   /** Fill D1 names for a merged incremental summary, with the same rules as a full build. */
@@ -656,12 +745,18 @@ export class PlayedWithService {
       }
       // Roster rows are one per character (PGCR entries). Window over the whole roster (self included).
       // membership_id '0' rows in the archive are never partners.
-      return `SELECT iid, mid, nm, per FROM (
+      // D1 keeps the original row-count cap. D2 counts distinct players and leaves over-cap
+      // raid/dungeon rows for the shared time rule after the scan.
+      const rosterFilter = game === 'D1' ? `AND ${ROSTER_OK}` : '';
+      const extra = game === 'D1' ? '' : ', md, nplayers, activity_hash';
+      return `SELECT iid, mid, nm, per${extra} FROM (
           SELECT CAST(instance_id AS BIGINT) AS iid, CAST(membership_id AS VARCHAR) AS mid, ${name} AS nm, ${per} AS per,
-                 mode AS md, count(*) OVER (PARTITION BY instance_id) AS nrows,
+                 mode AS md, activity_hash,
+                 count(*) OVER (PARTITION BY instance_id) AS nrows,
+                 count(DISTINCT CASE WHEN CAST(membership_id AS VARCHAR) NOT IN ('0', '') THEN CAST(membership_id AS VARCHAR) END) OVER (PARTITION BY instance_id) AS nplayers,
                  bool_or(CAST(membership_id AS VARCHAR) IN (${bots})) OVER (PARTITION BY instance_id) AS hasbot
           FROM ${src} WHERE instance_id IN (${inList})${r.kind === 'd1' ? hubClauseFor('D1') : HUB_CLAUSE}
-        ) WHERE mid NOT IN (${self}) AND mid <> '0' AND mid <> '' AND NOT hasbot AND ${ROSTER_OK}`;
+        ) WHERE ${game === 'D1' ? `mid NOT IN (${self}) AND ` : ''}mid <> '0' AND mid <> '' AND NOT hasbot ${rosterFilter}`;
     };
     let scanReads = reads;
     let indexedRows = 0;
@@ -787,7 +882,8 @@ export class PlayedWithService {
     }
     onProgress?.({ stage: 'ranking', batchesDone: done + indexUnits, batchesTotal: batches.length + indexUnits });
     const collectStart = performance.now();
-    const flat = collected.flat() as unknown[][];
+    let flat = collected.flat() as unknown[][];
+    if (game !== 'D1') flat = await this.applyD2RosterCaps(db, flat, selfIds);
     if (rawOut) {
       if (indexedRows > 0) {
         const indexed = await db.all('SELECT instance_id, membership_id, display_name, period FROM pw_rows');

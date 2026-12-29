@@ -67,16 +67,19 @@ describe('per-account Played With merge', () => {
 });
 
 describe('post-archive Bungie rosters', () => {
-  const g = (m: number, rows: number, p = '2026-10-11T00:00:00Z', h = 1): SlimPgcr => ({ i: '1', p, m, h, r: Array.from({ length: rows }, (_, i) => [String(i), ''] as [string, string]) });
+  const g = (m: number, rows: number, p = '2026-10-11T00:00:00Z', h = 1): SlimPgcr => ({ i: '1', p, m, h, r: Array.from({ length: rows }, (_, i) => [String(i + 1), ''] as [string, string]) });
   test('raid / dungeon roster caps incl. glitch window, bots, social hubs', () => {
     const bots = new Set(['bot']);
     expect(rosterAllowed(g(4, 18), bots)).toBe(true);
-    expect(rosterAllowed(g(4, 19), bots)).toBe(false);
+    expect(rosterAllowed(g(4, 19), bots)).toBe(false); // over the distinct-player cap until times are known
     expect(rosterAllowed(g(4, 36, '2021-03-01T00:00:00Z'), bots)).toBe(true);
     expect(rosterAllowed(g(4, 37, '2021-03-01T00:00:00Z'), bots)).toBe(false);
     expect(rosterAllowed(g(82, 9), bots)).toBe(true);
     expect(rosterAllowed(g(82, 10), bots)).toBe(false);
     expect(rosterAllowed(g(82, 18, '2021-03-16T23:00:00Z'), bots)).toBe(true);
+    const swapped: SlimPgcr = { i: '1', p: '2026-10-11T00:00:00Z', m: 4, h: 1, r: [] };
+    for (let p = 0; p < 7; p++) for (let c = 0; c < 3; c++) swapped.r.push([String(p + 1), '']);
+    expect(rosterAllowed(swapped, bots)).toBe(true); // 7 players, 21 character rows
     expect(rosterAllowed(g(40, 3), bots)).toBe(false);
     expect(rosterAllowed(g(0, 3, undefined, 3737830648), bots)).toBe(false);
     expect(rosterAllowed({ ...g(5, 3), r: [['bot', ''], ['a', '']] }, bots)).toBe(false);

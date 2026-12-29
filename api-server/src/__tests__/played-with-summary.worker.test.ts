@@ -52,6 +52,7 @@ function makeSummary(
     d1Games: 0,
     bungieMissing: [],
     coverage: { complete: true, archiveMaxIidExclusive: OLD_MAX, bungie: 'ok' },
+    d2Rules: 1,
   });
   return { ...base, ...overrides };
 }

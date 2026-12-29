@@ -2,10 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
 import { isSocialHubActivity } from '../utils/social-hubs';
-import {
-  DUNGEON_MODE, DUNGEON_ROW_CAP, GLITCH_DUNGEON_ROW_CAP, GLITCH_FROM, GLITCH_RAID_ROW_CAP, GLITCH_TO_EXCL,
-  RAID_MODE, RAID_ROW_CAP,
-} from './played-with.service';
+import { decideSlimD2, rosterAllowed as d2RosterAllowed } from './d2-roster-caps';
 
 /**
  * Games newer than the archive (instance id >= PLAYED_WITH_COMPACT_MAX_IID) filled from Bungie.
@@ -13,27 +10,27 @@ import {
  * is fetched once:  <root>/<iid / 1e6>/<iid>.json.gz  =  { i, p, m, h, r: [[membershipId, name], ...] }
  * (one roster row per character entry, as in the archive). Nothing is ever deleted here.
  */
-export interface SlimPgcr { i: string; p: string; m: number; h: number; r: Array<[string, string]> }
+export interface SlimPgcr {
+  i: string; p: string; m: number; h: number; r: Array<[string, string]>;
+  /** Optional per-player seconds, summed across that player's character entries. */
+  t?: Record<string, number>;
+}
 export interface HistoryGame { instanceId: string; period: string; mode: number; hash: number; durationSeconds: number }
 
 const iso = (p: string) => new Date(p).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
-/** Same rules as the archive scan: bots, social hubs, raid 18 / dungeon 9 roster rows (36 / 18 in the glitch window). */
+/** Same D2 rules as the archive scan: bots, social hubs, distinct-player caps, then the 300s rule. */
 export function rosterAllowed(g: SlimPgcr, botIds: ReadonlySet<string>): boolean {
-  if (isSocialHubActivity({ mode: g.m, activity_hash: g.h }, 'D2')) return false;
-  if (g.r.some(([mid]) => botIds.has(mid))) return false;
-  const day = g.p.slice(0, 10);
-  const glitch = day >= GLITCH_FROM && day < GLITCH_TO_EXCL;
-  if (g.m === RAID_MODE && g.r.length > (glitch ? GLITCH_RAID_ROW_CAP : RAID_ROW_CAP)) return false;
-  if (g.m === DUNGEON_MODE && g.r.length > (glitch ? GLITCH_DUNGEON_ROW_CAP : DUNGEON_ROW_CAP)) return false;
-  return true;
+  return d2RosterAllowed(g, botIds);
 }
+
+export { decideSlimD2 };
 
 /** Bungie PGCR response -> slim roster. Names are Bungie names (Name#1234) when set, else the platform name. */
 export function slimFromBungie(instanceId: string, data: any): SlimPgcr {
   const r = data?.Response ?? data;
   const entries: any[] = r?.entries || [];
-  return {
+  const slim: SlimPgcr = {
     i: String(instanceId),
     p: iso(r?.period),
     m: Number(r?.activityDetails?.mode) || 0,
@@ -46,6 +43,22 @@ export function slimFromBungie(instanceId: string, data: any): SlimPgcr {
       return [String(u.membershipId), name] as [string, string];
     }),
   };
+  const times = bungiePlayerSeconds(entries);
+  if (times) slim.t = times;
+  return slim;
+}
+
+/** Per-player timePlayedSeconds, summed across character entries. Null when any entry lacks a real time. */
+function bungiePlayerSeconds(entries: any[]): Record<string, number> | null {
+  const sums = new Map<string, number>();
+  for (const e of entries) {
+    const id = String(e?.player?.destinyUserInfo?.membershipId ?? '').trim();
+    if (!id || id === '0') continue;
+    const raw = e?.values?.timePlayedSeconds?.basic?.value;
+    if (raw == null || !Number.isFinite(Number(raw))) return null;
+    sums.set(id, (sums.get(id) || 0) + Number(raw));
+  }
+  return sums.size ? Object.fromEntries(sums) : null;
 }
 
 export class PostArchiveStore {
