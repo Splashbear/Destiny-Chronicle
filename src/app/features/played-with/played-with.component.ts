@@ -51,7 +51,7 @@ import { SharedChronicleCardComponent } from './shared-chronicle-card.component'
  */
 /**
  * Honest progress line from the server's real counts. Returns '' when the server reported none.
- * Stages: queued (position) → loading games per account → scanning archive batches → ranking.
+ * Stages: queued (position) → loading games per account → scanning archive batches → player times in crowded games → ranking.
  */
 export function formatBuildProgress(
   status: string | undefined,
@@ -72,6 +72,9 @@ export function formatBuildProgress(
     }
     if (p.stage === 'scanning' && p.games) {
       return `Scanning ${n(p.games)} games for fireteam members…`;
+    }
+    if (p.stage === 'cap_times') {
+      return `Checking player times in crowded games: ${n(p.batchesDone || 0)} of ${n(p.batchesTotal || 0)}`;
     }
     if (p.stage === 'ranking') {
       return `Ranking players you've played with across ${n(p.games)} games…`;

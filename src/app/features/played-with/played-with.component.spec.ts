@@ -447,6 +447,8 @@ describe('formatBuildProgress', () => {
       .toBe('Loading game history: 2 of 4 accounts (12,345 games found)');
     expect(formatBuildProgress('running', null, { stage: 'scanning', accountsLoaded: 4, accountsTotal: 4, games: 27215, batchesDone: 10, batchesTotal: 40 }))
       .toBe('Scanning 27,215 games for fireteam members: 25% (10 of 40 archive batches)');
+    expect(formatBuildProgress('running', null, { stage: 'cap_times', accountsLoaded: 1, accountsTotal: 1, games: 27215, batchesDone: 3, batchesTotal: 12 }))
+      .toBe('Checking player times in crowded games: 3 of 12');
     expect(formatBuildProgress('running', null, { stage: 'ranking', accountsLoaded: 4, accountsTotal: 4, games: 27215 }))
       .toContain('27,215 games');
   });

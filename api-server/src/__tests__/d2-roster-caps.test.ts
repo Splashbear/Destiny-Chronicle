@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { Database } from 'duckdb-async';
-import { decideD2Roster, decideSlimD2, D2_PW_RULES } from '../services/d2-roster-caps';
+import { decideD2Roster, decideSlimD2, D2_MAX_LOBBY_PLAYERS, D2_PW_RULES, needsPlayerTimes } from '../services/d2-roster-caps';
 import { readArchivePlayerSeconds } from '../services/d2-roster-times';
 import { PlayedWithService } from '../services/played-with.service';
 import { PostArchiveStore, slimFromBungie, SlimPgcr } from '../services/post-archive';
@@ -32,24 +32,43 @@ describe('D2 roster cap rules', () => {
   });
 
   test('a long rotating session credits partners at or above 300s, including swapped time', () => {
-    const times = seconds(19, (id) => (id === 19 ? 120 : id === 18 ? 150 : 400));
-    times['18'] = 150 + 150; // two character entries, 300s total
+    const times = seconds(14, (id) => (id === 14 ? 120 : 400));
+    times['13'] = 150 + 150; // two character entries, 300s total
     const decision = decideD2Roster({
-      mode: 4, hash: 1, period: '2022-01-01T00:00:00Z', playerIds: roster(19), botIds: bots, seconds: times,
+      mode: 82, hash: 1, period: '2022-01-01T00:00:00Z', playerIds: roster(14), botIds: bots, seconds: times,
     });
     expect(decision.kind).toBe('keep');
     if (decision.kind !== 'keep' || decision.partners === 'all') throw new Error('expected a partial credit');
-    expect(decision.partners.has('18')).toBe(true);
+    expect(decision.partners.has('13')).toBe(true);
     expect(decision.partners.has('2')).toBe(true);
-    expect(decision.partners.has('19')).toBe(false);
+    expect(decision.partners.has('14')).toBe(false);
   });
 
   test('a quick-hop farm lobby is dropped when fewer than half the players reached 300s', () => {
-    const times = seconds(34, (id) => (id <= 5 ? 300 : 40));
+    const times = seconds(15, (id) => (id <= 7 ? 300 : 40));
     const decision = decideD2Roster({
-      mode: 4, hash: 1, period: '2022-01-01T00:00:00Z', playerIds: roster(34), botIds: bots, seconds: times,
+      mode: 82, hash: 1, period: '2022-01-01T00:00:00Z', playerIds: roster(15), botIds: bots, seconds: times,
     });
     expect(decision).toEqual({ kind: 'drop' });
+  });
+
+  test('more than 15 distinct players is dropped even when everyone stayed, and needs no times', () => {
+    expect(D2_MAX_LOBBY_PLAYERS).toBe(15);
+    for (const mode of [4, 82]) {
+      for (const period of ['2022-01-01T00:00:00Z', '2021-03-01T00:00:00Z']) {
+        const args = { mode, hash: 1, period, botIds: bots };
+        expect(decideD2Roster({ ...args, playerIds: roster(16), seconds: seconds(16, 9000) })).toEqual({ kind: 'drop' });
+        expect(decideD2Roster({ ...args, playerIds: roster(684) })).toEqual({ kind: 'drop' });
+        expect(needsPlayerTimes(mode, period, 16)).toBe(false);
+      }
+    }
+    expect(needsPlayerTimes(82, '2022-01-01T00:00:00Z', 9)).toBe(false);
+    expect(needsPlayerTimes(82, '2022-01-01T00:00:00Z', 10)).toBe(true);
+    expect(needsPlayerTimes(82, '2022-01-01T00:00:00Z', 15)).toBe(true);
+    // Characters are not players: 15 players on 3 characters each stay under the limit.
+    expect(decideD2Roster({ mode: 4, hash: 1, period: '2022-01-01T00:00:00Z', playerIds: roster(15, 3), botIds: bots })).toEqual({ kind: 'keep', partners: 'all' });
+    // Other modes have no limit.
+    expect(decideD2Roster({ mode: 5, hash: 1, period: '2022-01-01T00:00:00Z', playerIds: roster(40), botIds: bots })).toEqual({ kind: 'keep', partners: 'all' });
   });
 
   test('a bot game is still dropped', () => {
@@ -60,13 +79,13 @@ describe('D2 roster cap rules', () => {
   });
 
   test('archive roster rows and a Bungie slim PGCR make the same decision', () => {
-    const times = seconds(19, (id) => (id === 19 ? 90 : 600));
+    const times = seconds(14, (id) => (id === 14 ? 90 : 600));
     const archive = decideD2Roster({
-      mode: 4, hash: 1, period: '2022-01-01T00:00:00Z', playerIds: roster(19), botIds: bots, seconds: times,
+      mode: 82, hash: 1, period: '2022-01-01T00:00:00Z', playerIds: roster(14), botIds: bots, seconds: times,
     });
     const slim: SlimPgcr = {
-      i: '9', p: '2022-01-01T00:00:00Z', m: 4, h: 1,
-      r: roster(19).map((id) => [id, ''] as [string, string]),
+      i: '9', p: '2022-01-01T00:00:00Z', m: 82, h: 1,
+      r: roster(14).map((id) => [id, ''] as [string, string]),
       t: times,
     };
     expect(decideSlimD2(slim, bots)).toEqual(archive);
@@ -184,8 +203,8 @@ describe('D2 roster caps in the archive scan and summary rebuild', () => {
     process.env.PLAYED_WITH_POST_ARCHIVE_DIR = path.join(tmp, 'post');
     try {
       const byFile = new Map<string, string[]>();
-      for (let p = 1; p <= 19; p++) {
-        const played = p === 19 ? 90 : 600;
+      for (let p = 1; p <= 14; p++) {
+        const played = p === 14 ? 90 : 600;
         const sql = `SELECT '8200000001' AS instance_id, '${p}' AS membership_id, '${p}' AS character_id, ${played}::INTEGER AS duration_seconds, 900::INTEGER AS activity_duration_seconds`;
         const bucketRows = await db.all(`SELECT (hash(CAST('${p}' AS VARCHAR)) % 256) AS bucket`);
         const file = path.join(gap, `mid_bucket=${Number(bucketRows[0].bucket)}`, 'instances.parquet').replace(/\\/g, '/');
@@ -198,19 +217,19 @@ describe('D2 roster caps in the archive scan and summary rebuild', () => {
         await db.all(`COPY (${parts.join(' UNION ALL ')}) TO '${file}' (FORMAT parquet)`);
       }
       const archived = await readArchivePlayerSeconds(db, [{
-        instanceId: '8200000001', period: '2022-01-01T00:00:00Z', mode: 4, hash: 1,
-        playerIds: roster(19),
+        instanceId: '8200000001', period: '2022-01-01T00:00:00Z', mode: 82, hash: 1,
+        playerIds: roster(14),
       }]);
       const times = archived.get('8200000001');
       expect(times?.['2']).toBe(600);
-      expect(times?.['19']).toBe(90);
+      expect(times?.['14']).toBe(90);
       const decision = decideD2Roster({
-        mode: 4, hash: 1, period: '2022-01-01T00:00:00Z', playerIds: roster(19), botIds: bots, seconds: times,
+        mode: 82, hash: 1, period: '2022-01-01T00:00:00Z', playerIds: roster(14), botIds: bots, seconds: times,
       });
       expect(decision.kind).toBe('keep');
       if (decision.kind !== 'keep' || decision.partners === 'all') throw new Error('expected played-time credit');
       expect(decision.partners.has('2')).toBe(true);
-      expect(decision.partners.has('19')).toBe(false);
+      expect(decision.partners.has('14')).toBe(false);
     } finally {
       await db.close();
       if (savedGap === undefined) delete process.env.GAP_INDEX_ROOT; else process.env.GAP_INDEX_ROOT = savedGap;
@@ -227,8 +246,8 @@ describe('D2 roster caps in the archive scan and summary rebuild', () => {
     fs.mkdirSync(band, { recursive: true });
     const db = await Database.create(':memory:');
     const rows: string[] = [];
-    for (let p = 1; p <= 19; p++) {
-      rows.push(`SELECT 8200000001::BIGINT AS instance_id, '${p}' AS membership_id, 'n' AS display_name, '2022-01-01T00:00:00Z' AS period, 4::SMALLINT AS mode, 1::UINTEGER AS activity_hash`);
+    for (let p = 1; p <= 14; p++) {
+      rows.push(`SELECT 8200000001::BIGINT AS instance_id, '${p}' AS membership_id, 'n' AS display_name, '2022-01-01T00:00:00Z' AS period, 82::SMALLINT AS mode, 1::UINTEGER AS activity_hash`);
     }
     await db.all(`COPY (${rows.join(' UNION ALL ')}) TO '${path.join(band, 'instances.parquet').replace(/\\/g, '/')}' (FORMAT parquet)`);
     await db.close();

@@ -15,7 +15,14 @@ export const GLITCH_FROM = '2021-02-26';
 export const GLITCH_TO_EXCL = '2021-03-17';
 
 /** Bumped when D2 Played With roster rules change. Old summaries rebuild once. */
-export const D2_PW_RULES = 1;
+export const D2_PW_RULES = 2;
+
+/**
+ * A raid or dungeon with more distinct players than this is a farm or a bugged lobby (some reports list hundreds).
+ * Its partners are dropped without looking up any times. Applies in the glitch window too.
+ * This is below the raid cap of 18, so raids never need times: up to 15 players keep every partner, 16 or more keep none.
+ */
+export const D2_MAX_LOBBY_PLAYERS = 15;
 
 /** A player at exactly this many seconds counts as present. */
 export const D2_PRESENT_SECONDS = 300;
@@ -65,6 +72,12 @@ export function d2PlayerCap(mode: number, period: string): number | null {
   return null;
 }
 
+/** True when only per-player times can decide this roster: over the cap, but not past the lobby limit. */
+export function needsPlayerTimes(mode: number, period: string, players: number): boolean {
+  const cap = d2PlayerCap(mode, period);
+  return cap != null && players > cap && players <= D2_MAX_LOBBY_PLAYERS;
+}
+
 /**
  * Sum each player's seconds across character entries.
  * Missing or non-finite values stay missing; they are never treated as 0.
@@ -106,6 +119,7 @@ export function decideD2Roster(args: {
   const players = distinctPlayers(args.playerIds);
   if (players.some((id) => args.botIds.has(id))) return { kind: 'drop' };
   const cap = d2PlayerCap(args.mode, args.period);
+  if (cap != null && players.length > D2_MAX_LOBBY_PLAYERS) return { kind: 'drop' };
   if (cap == null || players.length <= cap) return { kind: 'keep', partners: 'all' };
   if (!secondsComplete(players, args.seconds)) return { kind: 'pending' };
   const present = players.filter((id) => args.seconds![id] >= D2_PRESENT_SECONDS);

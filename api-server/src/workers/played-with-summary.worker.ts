@@ -10,15 +10,16 @@
  *      default <summary dir>\..\pgcr_post_archive), PLAYED_WITH_BUNGIE_PARALLEL (default 10).
  *      Over-cap raid/dungeon player times come from the API's detail archive. The API records those roots in
  *      PLAYED_WITH_SUMMARY_DIR at startup, so this process needs no GAP_INDEX_* settings. Bungie fills the rest.
+ *      That step has a time limit per build; games left over stay pending and are retried.
  * Logs only which account was processed (id, games, partners, ms, Bungie calls). No visitor data exists here.
  */
 import path from 'path';
-import { loadPlayedWithConfig, PartnerRow, PlayedWithConfig, PlayedWithService, PlayerInstance, KNOWN_BOT_IDS } from '../services/played-with.service';
+import { loadPlayedWithConfig, PartnerRow, PlayedWithConfig, PlayedWithService, PlayerInstance, ScanProgressFn, KNOWN_BOT_IDS } from '../services/played-with.service';
 import { pickNext, SummaryStore, QueueItem, BuildProgress } from '../services/played-with-summary.store';
 import { AccountSummary, AccountSummaryBuilder, pendingCapCount, readAccountSummary, writeAccountSummary } from '../services/played-with-account';
 import { accountInfo, bungieKey, BungieLite, fetchMissing, historyAbove, PostArchiveStore } from '../services/post-archive';
-import { D2_PW_RULES, decideSlimD2, d2PlayerCap, distinctPlayers, pendingCapDue } from '../services/d2-roster-caps';
-import { ensureSlimTimes } from '../services/d2-roster-times';
+import { D2_PW_RULES, decideSlimD2, pendingCapDue } from '../services/d2-roster-caps';
+import { D2_CAP_TIME_BUDGET_MS, fetchBungieTimes } from '../services/d2-roster-times';
 import { isSocialHubActivity } from '../utils/social-hubs';
 import { D1IndexMaintenance, openD1Worker, readD1Seeds } from './d1-played-with.worker';
 
@@ -115,6 +116,9 @@ export async function buildAccount(
   const old = prev ? AccountSummaryBuilder.fromSummary(prev) : null;
   let pendingCaps = [...(prev?.d2PendingCaps || [])];
   let pendingTries = { ...(prev?.d2PendingCapTries || {}) };
+  // One time limit covers every over-cap time lookup in this build, archive games and newer games together.
+  let capTimeLeft = cfg.capTimeBudgetMs ?? D2_CAP_TIME_BUDGET_MS;
+  const scanProgress: ScanProgressFn = (p) => progress({ ...base, ...p }, p.stage === 'ranking' || (p.stage === 'cap_times' && p.batchesDone === 0));
   const isArchiveRebuild = !!(rebuildCheck && rebuildCheck.rebuild) || (hasV2 && forceFullRebuild);
   if (hasV2 && !isArchiveRebuild) {
     b = old!;
@@ -125,7 +129,8 @@ export async function buildAccount(
     const due = pendingCaps.filter((iid) => pendingCapDue(pendingTries[iid]));
     if (due.length) {
       // The games are already in the summary with their own time. Only the rosters are read again.
-      const scan = await svc.scanRosters([id], due.map((instanceId) => ({ instanceId, durationSeconds: 0 })), undefined, 'D2', { bungie });
+      const scan = await svc.scanRosters([id], due.map((instanceId) => ({ instanceId, durationSeconds: 0 })), scanProgress, 'D2', { bungie });
+      capTimeLeft -= scan.capTimeMs || 0;
       // Only a real decision replaces partners. A game that could not be read stays pending.
       const decided = new Set(scan.decidedGames || []);
       const byGame = new Map<string, Array<{ mid: string; name: string | null }>>();
@@ -154,7 +159,8 @@ export async function buildAccount(
     const loaded = await loadAccountGames(id, opts?.apiBase);
     base.accountsLoaded = 1; base.games = loaded.instances.length;
     progress({ stage: 'loading_games', ...base }, true);
-    const scan = await svc.scanRosters([id], loaded.instances, (p) => progress({ ...base, ...p }, p.stage === 'ranking'), 'D2', { bungie });
+    const scan = await svc.scanRosters([id], loaded.instances, scanProgress, 'D2', { bungie });
+    capTimeLeft -= scan.capTimeMs || 0;
     b = new AccountSummaryBuilder(id);
     for (const i of loaded.instances) b.addGame(i.instanceId, i.durationSeconds, i.period ? new Date(i.period).toISOString().replace(/\.\d{3}Z$/, 'Z') : '');
     for (const [iid, mid, nm, per] of scan.rows) b.addRow(iid, mid, nm, per);
@@ -198,15 +204,19 @@ export async function buildAccount(
       progress({ stage: 'bungie_pgcrs', ...base, bungieGames: hist.length, pgcrsDone: 0, pgcrsTotal: ids.length }, true);
       const failed = new Set(await fetchMissing(bungie, post, ids, PARALLEL, (d, t) => progress({ stage: 'bungie_pgcrs', ...base, bungieGames: hist.length, pgcrsDone: d, pgcrsTotal: t })));
       const histById = new Map(hist.map((h) => [h.instanceId, h]));
+      // Reports cached before times were stored: ask once more, only for games that times would decide.
+      const untimed = ids.filter((iid) => {
+        const g = post.get(iid);
+        return !!g && !g.t && decideSlimD2(g, bots).kind === 'pending';
+      });
+      if (untimed.length && capTimeLeft > 0) {
+        let timed = 0;
+        const report = () => scanProgress({ stage: 'cap_times', batchesDone: timed, batchesTotal: untimed.length });
+        report();
+        await fetchBungieTimes(bungie, post, untimed, Date.now() + capTimeLeft, (slim) => { if (slim.t) timed++; report(); });
+      }
       for (const iid of ids) {
-        const g = post.get(iid); if (!g) continue;
-        let slim = g;
-        const players = distinctPlayers(slim.r.map(([mid]) => mid));
-        const cap = d2PlayerCap(slim.m, slim.p);
-        if (cap != null && players.length > cap && !slim.t) {
-          try { slim = await ensureSlimTimes(bungie, post, slim); }
-          catch { failed.add(iid); }
-        }
+        const slim = post.get(iid); if (!slim) continue;
         const decision = decideSlimD2(slim, bots);
         if (decision.kind === 'pending') {
           // Keep the account's own game and any partners already credited. Retry times later.
@@ -260,6 +270,10 @@ export async function buildAccount(
     const slim = post.get(iid);
     if (slim && decideSlimD2(slim, bots).kind === 'pending') pendingAll.add(iid);
   }
+  // `complete` is false while any game waits on player times. The archive's own answer is kept beside it, so the
+  // refresh that resolves the last pending game can set it back.
+  const archiveComplete = coverage?.archiveComplete ?? coverage?.complete;
+  const complete = pendingAll.size ? false : archiveComplete;
   // Keep prev.builtAt for consistency with existing incremental behavior; checkedAt records this run.
   const s = b.freeze({
     membershipType: mType, name, builtAt: prev?.builtAt || now, checkedAt: now, archiveMaxIid, archiveBuiltMaxIidExclusive, bungieTopIid,
@@ -267,7 +281,7 @@ export async function buildAccount(
     d2Rules: D2_PW_RULES,
     d2PendingCaps: pendingCaps,
     d2PendingCapTries: pendingTries,
-    coverage: { ...coverage, archiveMaxIidExclusive: cfg.compactMaxIid, bungie: bungieStatus, bungieGames, bungieMissing: missing.size, d2PendingCaps: pendingAll.size, d1Games, d1Counted: false },
+    coverage: { ...coverage, complete, archiveComplete, archiveMaxIidExclusive: cfg.compactMaxIid, bungie: bungieStatus, bungieGames, bungieMissing: missing.size, d2PendingCaps: pendingAll.size, d1Games, d1Counted: false },
   });
   writeAccountSummary(dir, s);
   return s;

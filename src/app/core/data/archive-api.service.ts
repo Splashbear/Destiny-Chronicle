@@ -92,7 +92,7 @@ export interface PlayedWithRostersResult {
 }
 
 export interface PlayedWithBuildProgress {
-  stage: 'loading_games' | 'scanning' | 'ranking' | 'bungie_history' | 'bungie_pgcrs';
+  stage: 'loading_games' | 'scanning' | 'cap_times' | 'ranking' | 'bungie_history' | 'bungie_pgcrs';
   accountsLoaded: number;
   accountsTotal: number;
   games: number;

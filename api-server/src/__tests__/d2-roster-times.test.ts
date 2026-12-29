@@ -9,27 +9,30 @@ import { AccountSummary, readAccountSummary, writeAccountSummary } from '../serv
 import { SummaryStore } from '../services/played-with-summary.store';
 import { PlayedWithService } from '../services/played-with.service';
 import { BungieLite, PostArchiveStore, SlimPgcr } from '../services/post-archive';
-import { d2DetailRoots, publishD2DetailRoots, readArchivePlayerSeconds } from '../services/d2-roster-times';
+import { d2DetailRoots, publishD2DetailRoots, readArchivePlayerSeconds, resolveD2PlayerSeconds, rootsForInstance } from '../services/d2-roster-times';
 import { D2_PENDING_CAP_MAX_ATTEMPTS } from '../services/d2-roster-caps';
 import { buildAccount } from '../workers/played-with-summary.worker';
 
 const BASE = 4611686018440547980n;
 const mid = (n: number) => String(BASE + BigInt(n));
 const SELF = mid(0);
-const LONG = '4814738914';
-const FARM = '5369414282';
+const LONG = '4800000001';
+const FARM = '5300000002';
 const PERIOD = '2022-01-01T00:00:00Z';
 const ENV_KEYS = [
   'GAP_INDEX_ROOT', 'GAP_INDEX_SORTED_ROOT', 'GAP_INDEX_EXTRA_ROOTS', 'PLAYED_WITH_SUMMARY_DIR',
   'PLAYED_WITH_POST_ARCHIVE_DIR', 'BUNGIE_API_KEY', 'BUNGIE_API_KEY_FILE',
 ];
 
-type Game = { iid: string; seconds: number[] };
-/** 19 players, two of them under 300 s, one at exactly 300 s. */
-const longSession: Game = { iid: LONG, seconds: Array.from({ length: 19 }, (_, i) => (i === 17 ? 299 : i === 18 ? 40 : i === 16 ? 300 : 9000)) };
-/** 34 players, 10 of them at 300 s or more. */
-const farmLobby: Game = { iid: FARM, seconds: Array.from({ length: 34 }, (_, i) => (i < 10 ? 400 : 30)) };
-const longPartners = Array.from({ length: 16 }, (_, i) => mid(i + 1)).sort();
+type Game = { iid: string; seconds: number[]; mode?: number };
+/** Dungeon with 14 players, two of them under 300 s, one at exactly 300 s. */
+const longSession: Game = { iid: LONG, seconds: Array.from({ length: 14 }, (_, i) => (i === 12 ? 299 : i === 13 ? 40 : i === 11 ? 300 : 9000)) };
+/** Dungeon with 15 players, 7 of them at 300 s or more. */
+const farmLobby: Game = { iid: FARM, seconds: Array.from({ length: 15 }, (_, i) => (i < 7 ? 400 : 30)) };
+const longPartners = Array.from({ length: 11 }, (_, i) => mid(i + 1)).sort();
+const timeGame = (g: Game) => ({ instanceId: g.iid, period: PERIOD, mode: 82, hash: 1, playerIds: g.seconds.map((_, i) => mid(i)) });
+const B = 1_000_000_000n;
+const range = (min: bigint, max: bigint) => ({ min, max });
 
 const slash = (p: string) => p.replace(/\\/g, '/');
 
@@ -38,7 +41,7 @@ async function writeBands(root: string, games: Game[]): Promise<void> {
   for (const g of games) {
     const dir = path.join(root, `iid_band=${Math.floor(Number(g.iid) / 1e6)}`);
     fs.mkdirSync(dir, { recursive: true });
-    const rows = g.seconds.map((_, i) => `('${g.iid}', '${mid(i)}', 'n${i}', '${PERIOD}', 4, 1)`).join(',');
+    const rows = g.seconds.map((_, i) => `('${g.iid}', '${mid(i)}', 'n${i}', '${PERIOD}', ${g.mode ?? 82}, 1)`).join(',');
     await db.all(`COPY (SELECT * FROM (VALUES ${rows}) t(instance_id, membership_id, display_name, period, mode, activity_hash)) TO '${slash(path.join(dir, 'instances.parquet'))}' (FORMAT parquet)`);
   }
   await db.close();
@@ -70,7 +73,7 @@ const pgcr = (g: Game) => ({
   ErrorCode: 1,
   Response: {
     period: PERIOD,
-    activityDetails: { mode: 4, directorActivityHash: 1 },
+    activityDetails: { mode: 82, directorActivityHash: 1 },
     entries: g.seconds.map((s, i) => ({
       player: { destinyUserInfo: { membershipId: mid(i) } },
       values: { timePlayedSeconds: { basic: { value: s } }, activityDurationSeconds: { basic: { value: 15120 } } },
@@ -101,7 +104,7 @@ describe('D2 over-cap player times', () => {
         if (!g) return { ok: false, status: 404, json: async () => ({ ErrorCode: 1653, ErrorStatus: 'DestinyPGCRNotFound' }) };
         return { ok: true, status: 200, json: async () => pgcr(g) };
       }
-      const activities = url.includes('game=D1') ? [] : [LONG, FARM].map((instanceId) => ({ game: 'D2', instanceId, durationSeconds: 900, period: PERIOD, mode: 4, activityHash: 1 }));
+      const activities = url.includes('game=D1') ? [] : [LONG, FARM].map((instanceId) => ({ game: 'D2', instanceId, durationSeconds: 900, period: PERIOD, mode: 82, activityHash: 1 }));
       return { ok: true, status: 200, json: async () => ({ activities, partialInstanceIds: [] }) };
     }) as any);
   });
@@ -114,10 +117,10 @@ describe('D2 over-cap player times', () => {
     try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* Windows handle */ }
   });
 
-  const service = () => {
+  const service = (capTimeBudgetMs?: number) => {
     svc = new PlayedWithService({
       legacyRoot: bandRoot, compactRoot: '', compactDoneDir: '', splitIid: 10_000_000_000,
-      compactMaxIid: 16_000_000_000, threads: 1, memoryLimit: '512MB', excludeIds: [],
+      compactMaxIid: 16_000_000_000, threads: 1, memoryLimit: '512MB', excludeIds: [], capTimeBudgetMs,
     });
     return svc;
   };
@@ -135,7 +138,7 @@ describe('D2 over-cap player times', () => {
     try {
       const [{ t, n }] = await db.all(`SELECT hash('${SELF}'::VARCHAR) % 256 AS t, hash('${SELF}'::BIGINT) % 256 AS n`);
       expect([Number(t), Number(n)]).toEqual([111, 78]); // stored bucket of this account is 111
-      const times = await readArchivePlayerSeconds(db, [{ instanceId: LONG, period: PERIOD, mode: 4, hash: 1, playerIds: longSession.seconds.map((_, i) => mid(i)) }]);
+      const times = await readArchivePlayerSeconds(db, [timeGame(longSession)]);
       expect(times.get(LONG)).toEqual(Object.fromEntries(longSession.seconds.map((s, i) => [mid(i), s])));
     } finally { await db.close(); }
   });
@@ -148,7 +151,7 @@ describe('D2 over-cap player times', () => {
     process.env.GAP_INDEX_EXTRA_ROOTS = b;
     const db = await Database.create(':memory:');
     try {
-      const times = await readArchivePlayerSeconds(db, [{ instanceId: LONG, period: PERIOD, mode: 4, hash: 1, playerIds: longSession.seconds.map((_, i) => mid(i)) }]);
+      const times = await readArchivePlayerSeconds(db, [timeGame(longSession)]);
       expect(times.get(LONG)?.[mid(1)]).toBe(9000);
     } finally { await db.close(); }
   });
@@ -157,8 +160,8 @@ describe('D2 over-cap player times', () => {
     const gap = path.join(tmp, 'gap');
     await writeBands(bandRoot, [longSession, farmLobby]);
     await writeDetail(gap, [longSession, farmLobby]);
-    publishD2DetailRoots(summaryDir, ['', gap]);
-    expect(d2DetailRoots()).toEqual([path.resolve(gap)]);
+    publishD2DetailRoots(summaryDir, ['', gap], new Map([[gap, range(1n, 10n * B)]]));
+    expect(d2DetailRoots()).toEqual([{ root: path.resolve(gap), range: range(1n, 10n * B) }]);
 
     const s = await build(service());
     expect(bungieUrls).toEqual([]);
@@ -190,6 +193,123 @@ describe('D2 over-cap player times', () => {
     const calls = bungieUrls.length;
     await svc!.scanRosters([SELF], instances, undefined, 'D2');
     expect(bungieUrls.length).toBe(calls);
+  });
+
+  /** Detail files opened, in order, by any DuckDB connection made after this call. */
+  const watchReads = () => {
+    const files: string[] = [];
+    const real = Database.prototype.all;
+    const spy = jest.spyOn(Database.prototype, 'all').mockImplementation(function (this: Database, sql: string, ...args: any[]) {
+      if (/mid_bucket=/.test(sql)) files.push([...new Set([...sql.matchAll(/read_parquet\('([^']+)'\)/g)].map((m) => m[1]))].join('|'));
+      return real.call(this, sql, ...args);
+    });
+    return { files, stop: () => spy.mockRestore() };
+  };
+
+  test('a game is read only from the root whose range holds its id', async () => {
+    const low = path.join(tmp, 'low'); const mid16 = path.join(tmp, 'r10_16'); const hi = path.join(tmp, 'r16_17');
+    const game: Game = { ...longSession, iid: '16595694196' };
+    for (const r of [low, mid16, hi]) await writeDetail(r, [game]); // every root could answer, only one may be asked
+    publishD2DetailRoots(summaryDir, [low, mid16, hi], new Map([
+      [low, range(1n, 10n * B - 1n)], [mid16, range(10n * B, 16n * B - 1n)], [hi, range(16n * B, 17n * B - 1n)],
+    ]));
+    const reads = watchReads();
+    try {
+      const times = await resolveD2PlayerSeconds([timeGame(game)], { store: post });
+      expect(times.get(game.iid)?.[mid(11)]).toBe(300);
+      expect(reads.files.length).toBeGreaterThan(0);
+      expect(reads.files.every((f) => f.startsWith(slash(path.resolve(hi))))).toBe(true);
+
+      // Outside every known range: nothing is opened.
+      reads.files.length = 0;
+      const none = await resolveD2PlayerSeconds([timeGame({ ...game, iid: '18000000001' })], { store: post });
+      expect(none.get('18000000001')).toBeNull();
+      expect(reads.files).toEqual([]);
+    } finally { reads.stop(); }
+  });
+
+  test('root choice: narrowest known range first, and an unproven root only when no known range fits', () => {
+    const roots = [
+      { root: 'wide', range: range(1n, 17n * B) }, { root: 'narrow', range: range(16n * B, 17n * B) }, { root: 'unknown', range: null },
+    ];
+    expect(rootsForInstance('16500000000', roots)).toEqual(['narrow', 'wide']);
+    expect(rootsForInstance('5000000000', roots)).toEqual(['wide']);
+    expect(rootsForInstance('18000000000', roots)).toEqual(['unknown']);
+    expect(rootsForInstance('nope', roots)).toEqual([]);
+  });
+
+  test('games sharing players are read together: one query per bucket file', async () => {
+    const gap = path.join(tmp, 'gap');
+    const games = [0, 1, 2, 3].map((n) => ({ ...longSession, iid: String(4800000001 + n) }));
+    await writeDetail(gap, games);
+    publishD2DetailRoots(summaryDir, [gap], new Map([[gap, range(1n, 10n * B)]]));
+    const reads = watchReads();
+    try {
+      const progress: Array<[number, number]> = [];
+      const times = await resolveD2PlayerSeconds(games.map(timeGame), { store: post, onProgress: (d, t) => progress.push([d, t]) });
+      for (const g of games) expect(times.get(g.iid)).toEqual(Object.fromEntries(g.seconds.map((s, i) => [mid(i), s])));
+      expect(new Set(reads.files).size).toBe(reads.files.length);
+      expect(reads.files.length).toBeLessThanOrEqual(longSession.seconds.length);
+      expect(progress[0]).toEqual([0, 4]);
+      expect(progress[progress.length - 1]).toEqual([4, 4]);
+
+      // Cached for every later account and refresh.
+      reads.files.length = 0;
+      await resolveD2PlayerSeconds(games.map(timeGame), { store: post });
+      expect(reads.files).toEqual([]);
+    } finally { reads.stop(); }
+  });
+
+  test('16 or more players: partners dropped with no time lookup, the game still counts', async () => {
+    const gap = path.join(tmp, 'gap');
+    const raid: Game = { iid: LONG, mode: 4, seconds: Array.from({ length: 16 }, () => 9000) };
+    const mega: Game = { iid: FARM, mode: 82, seconds: Array.from({ length: 60 }, () => 9000) };
+    await writeBands(bandRoot, [raid, mega]);
+    await writeDetail(gap, [raid, mega]);
+    publishD2DetailRoots(summaryDir, [gap], new Map([[gap, range(1n, 10n * B)]]));
+    process.env.BUNGIE_API_KEY = 'test-key';
+    const reads = watchReads();
+    try {
+      const s = await build(service(), new BungieLite('k'));
+      expect(reads.files).toEqual([]);
+      expect(bungieUrls).toEqual([]);
+      expect(s.d2PendingCaps).toEqual([]);
+      expect(s.games).toBe(2);
+      expect(s.pids).toEqual([]);
+    } finally { reads.stop(); }
+  });
+
+  test('a build with no time left finishes with the games pending, and a later refresh resolves them', async () => {
+    const gap = path.join(tmp, 'gap');
+    await writeBands(bandRoot, [longSession, farmLobby]);
+    await writeDetail(gap, [longSession, farmLobby]);
+    publishD2DetailRoots(summaryDir, [gap], new Map([[gap, range(1n, 10n * B)]]));
+    const stages: string[] = [];
+    const first = await buildAccount(
+      { svc: service(0), cfg: { compactMaxIid: 16_000_000_000, excludeIds: [], capTimeBudgetMs: 0 } as any, dir: summaryDir, bungie: null, post },
+      { key: SELF, membershipType: 3 }, (p) => { if (stages[stages.length - 1] !== p.stage) stages.push(p.stage); }
+    );
+    expect(stages).toEqual(['loading_games', 'scanning', 'cap_times', 'ranking']);
+    expect(first.d2PendingCaps?.slice().sort()).toEqual([LONG, FARM].sort());
+    expect((first.coverage as any).d2PendingCaps).toBe(2);
+    expect((first.coverage as any).complete).toBe(false);
+    expect(first.games).toBe(2);
+
+    await svc!.close();
+    writeAccountSummary(summaryDir, { ...first, d2PendingCapTries: {} });
+    const done = await build(service());
+    expect(done.d2PendingCaps).toEqual([]);
+    expect((done.coverage as any).complete).toBe(true);
+    expect(partnersIn(done, LONG)).toEqual(longPartners);
+    expect(partnersIn(done, FARM)).toEqual([]);
+  });
+
+  test('a source that never answers cannot hold a build past its time limit', async () => {
+    const stuck = { calls: 0, get: () => new Promise(() => undefined) } as unknown as BungieLite;
+    const t0 = Date.now();
+    const times = await resolveD2PlayerSeconds([timeGame(longSession)], { store: post, bungie: stuck, budgetMs: 300 });
+    expect(times.get(LONG)).toBeNull();
+    expect(Date.now() - t0).toBeLessThan(3000);
   });
 
   test('lookup reports pending games as incomplete and never calls Bungie', async () => {
@@ -234,7 +354,7 @@ describe('D2 over-cap player times', () => {
 
       // Due again, with times available: resolved, with partners replaced.
       bungieGames = [longSession, farmLobby];
-      const stale = mid(18);
+      const stale = mid(13);
       const withOld = { ...stored, d2PendingCapTries: tries('2020-01-01T00:00:00Z'), pids: [stale], pnames: ['Old'], g: stored.g.map(([i, d, p]) => [i, d, p, [0]] as [string, number, string, number[]]) };
       writeAccountSummary(summaryDir, withOld);
       const realScan = svc!.scanRosters.bind(svc);
@@ -267,7 +387,7 @@ describe('D2 over-cap player times', () => {
   test('a pending game newer than the archive is counted, then replaced on keep and cleared on a farm drop', async () => {
     const KEEP = '16500000001'; const DROP = '16500000002';
     const slim = (g: Game, iid: string, timed: boolean): SlimPgcr => ({
-      i: iid, p: PERIOD, m: 4, h: 1, r: g.seconds.map((_, i) => [mid(i), ''] as [string, string]),
+      i: iid, p: PERIOD, m: 82, h: 1, r: g.seconds.map((_, i) => [mid(i), ''] as [string, string]),
       ...(timed ? { t: Object.fromEntries(g.seconds.map((s, i) => [mid(i), s])) } : {}),
     });
     post.put(slim(longSession, KEEP, false));
@@ -283,12 +403,12 @@ describe('D2 over-cap player times', () => {
     } as unknown as BungieLite;
     const first = await build(none);
     writeAccountSummary(summaryDir, {
-      ...first, bungieMissing: [KEEP, DROP], pids: [mid(18)], pnames: ['Old'],
+      ...first, bungieMissing: [KEEP, DROP], pids: [mid(13)], pnames: ['Old'],
       g: [...first.g, [KEEP, 900, PERIOD, [0]], [DROP, 900, PERIOD, [0]]],
     });
     const waiting = await build(none, bungie);
     expect((waiting.coverage as any).d2PendingCaps).toBe(2);
-    expect(partnersIn(waiting, KEEP)).toEqual([mid(18)]);
+    expect(partnersIn(waiting, KEEP)).toEqual([mid(13)]);
 
     post.put(slim(longSession, KEEP, true));
     post.put(slim(farmLobby, DROP, true));

@@ -1,3 +1,4 @@
+import { D2_PW_RULES } from '../services/d2-roster-caps';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -52,7 +53,7 @@ function makeSummary(
     d1Games: 0,
     bungieMissing: [],
     coverage: { complete: true, archiveMaxIidExclusive: OLD_MAX, bungie: 'ok' },
-    d2Rules: 1,
+    d2Rules: D2_PW_RULES,
   });
   return { ...base, ...overrides };
 }

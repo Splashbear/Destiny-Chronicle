@@ -39,10 +39,11 @@ export interface QueueItem {
   progress?: BuildProgress;
 }
 export interface BuildProgress {
-  stage: 'loading_games' | 'scanning' | 'ranking' | 'bungie_history' | 'bungie_pgcrs';
+  stage: 'loading_games' | 'scanning' | 'cap_times' | 'ranking' | 'bungie_history' | 'bungie_pgcrs';
   accountsLoaded: number;
   accountsTotal: number;
   games: number;
+  /** Archive batches while scanning; over-cap games with known player times during cap_times. */
   batchesDone?: number;
   batchesTotal?: number;
   /** Bungie step: games newer than the archive found / PGCRs fetched of those missing. */
