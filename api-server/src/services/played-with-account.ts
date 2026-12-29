@@ -67,6 +67,12 @@ export function readAccountSummary(dir: string, id: string): AccountSummary | nu
   } catch { return null; }
 }
 
+/** Over-cap games in this summary still waiting for player times (archive games and games filled from Bungie). */
+export function pendingCapCount(s: AccountSummary): number {
+  const stored = (s.coverage as { d2PendingCaps?: unknown } | null | undefined)?.d2PendingCaps;
+  return typeof stored === 'number' ? stored : (s.d2PendingCaps || []).length;
+}
+
 /** Builder: add rosters game by game (archive rows and Bungie rows alike), then freeze. */
 export class AccountSummaryBuilder {
   private idx = new Map<string, number>();
@@ -114,8 +120,14 @@ export class AccountSummaryBuilder {
   }
   setName(i: number, name: string) { if (name) this.pnames[i] = name; }
   freeze(meta: Omit<AccountSummary, 'v' | 'id' | 'pids' | 'pnames' | 'g' | 'games'>): AccountSummary {
-    const g = [...this.games.values()].map(([iid, d, p, s]) => [iid, d, p, [...s]] as [string, number, string, number[]]);
-    return { v: 2, id: this.id, ...meta, games: g.length, pids: this.pids, pnames: this.pnames, g };
+    // A replaced roster can leave a partner with no games. Drop those so the partner count stays right.
+    const used = new Set<number>();
+    for (const [, , , ps] of this.games.values()) for (const i of ps) used.add(i);
+    const at = new Map<number, number>();
+    this.pids.forEach((_, i) => { if (used.has(i)) at.set(i, at.size); });
+    const g = [...this.games.values()].map(([iid, d, p, s]) => [iid, d, p, [...s].map((i) => at.get(i)!)] as [string, number, string, number[]]);
+    const live = (list: string[]) => list.filter((_, i) => used.has(i));
+    return { v: 2, id: this.id, ...meta, games: g.length, pids: live(this.pids), pnames: live(this.pnames), g };
   }
 }
 

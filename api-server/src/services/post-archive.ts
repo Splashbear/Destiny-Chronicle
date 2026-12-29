@@ -77,6 +77,13 @@ export class PostArchiveStore {
 
 type FetchFn = (url: string, init?: any) => Promise<{ ok: boolean; status: number; json(): Promise<any> }>;
 
+/** Bungie key for background builds: BUNGIE_API_KEY, else the contents of BUNGIE_API_KEY_FILE. */
+export function bungieKey(env: NodeJS.ProcessEnv = process.env): string {
+  const k = (env.BUNGIE_API_KEY || '').trim(); if (k) return k;
+  const f = (env.BUNGIE_API_KEY_FILE || '').trim();
+  try { return f ? fs.readFileSync(f, 'utf8').trim() : ''; } catch { return ''; }
+}
+
 /** Minimal Bungie client for the worker: API key header, retry with backoff on throttling / 5xx. */
 export class BungieLite {
   calls = 0;

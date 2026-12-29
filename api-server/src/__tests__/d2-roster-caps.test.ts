@@ -187,14 +187,12 @@ describe('D2 roster caps in the archive scan and summary rebuild', () => {
       for (let p = 1; p <= 19; p++) {
         const played = p === 19 ? 90 : 600;
         const sql = `SELECT '8200000001' AS instance_id, '${p}' AS membership_id, '${p}' AS character_id, ${played}::INTEGER AS duration_seconds, 900::INTEGER AS activity_duration_seconds`;
-        for (const cast of ['BIGINT', 'VARCHAR'] as const) {
-          const bucketRows = await db.all(`SELECT (hash(CAST('${p}' AS ${cast})) % 256) AS bucket`);
-          const file = path.join(gap, `mid_bucket=${Number(bucketRows[0].bucket)}`, 'instances.parquet').replace(/\\/g, '/');
-          fs.mkdirSync(path.dirname(file), { recursive: true });
-          const list = byFile.get(file) || [];
-          list.push(sql);
-          byFile.set(file, list);
-        }
+        const bucketRows = await db.all(`SELECT (hash(CAST('${p}' AS VARCHAR)) % 256) AS bucket`);
+        const file = path.join(gap, `mid_bucket=${Number(bucketRows[0].bucket)}`, 'instances.parquet').replace(/\\/g, '/');
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        const list = byFile.get(file) || [];
+        list.push(sql);
+        byFile.set(file, list);
       }
       for (const [file, parts] of byFile) {
         await db.all(`COPY (${parts.join(' UNION ALL ')}) TO '${file}' (FORMAT parquet)`);
@@ -273,7 +271,7 @@ describe('D2 roster caps in the archive scan and summary rebuild', () => {
     }
   });
 
-  test('pending cap games retry only those instance ids and stop after the attempt cap', async () => {
+  test('pending cap games retry only those instance ids and slow down, still flagged, after the attempt cap', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd2pending-'));
     const post = new PostArchiveStore(fs.mkdtempSync(path.join(os.tmpdir(), 'd2pending-post-')));
     const id = '1';
@@ -295,7 +293,7 @@ describe('D2 roster caps in the archive scan and summary rebuild', () => {
     const svc = {
       scanRosters: async (_ids: string[], instances: Array<{ instanceId: string }>) => {
         scanned.push(instances.map((game) => game.instanceId));
-        return { rows: [['8200000001', '4', 'New', '2022-01-01T00:00:00Z']], coverage: { complete: true }, pendingCaps: [] };
+        return { rows: [['8200000001', '4', 'New', '2022-01-01T00:00:00Z']], coverage: { complete: true }, pendingCaps: [], decidedGames: ['8200000001'] };
       },
       fillNames: async () => undefined,
     };
@@ -330,7 +328,7 @@ describe('D2 roster caps in the archive scan and summary rebuild', () => {
       writeAccountSummary(dir, {
         ...refreshed,
         d2PendingCaps: ['8200000001'],
-        d2PendingCapTries: { '8200000001': { attempts: 5, lastTriedAt: '2020-01-01T00:00:00Z' } },
+        d2PendingCapTries: { '8200000001': { attempts: 5, lastTriedAt: new Date(Date.now() - 24 * 3600_000).toISOString() } },
       });
       scanned.length = 0;
       const capped = await buildAccount(

@@ -14,6 +14,9 @@ multi-minute band scan. Played With stays hidden on the site; this only fills th
   An item left `running` by a crash is retried (max 3 attempts, then `failed`; a new lookup re-queues it).
 - **Logs:** `worker.log`, JSON lines with the account key, games, partners and ms. No visitor data.
 - **Needs:** the archive API (`PLAYED_WITH_SUMMARY_API`) up for activity lists, and the index drives mounted.
+- **Over-cap raid/dungeon times:** the API writes its detail roots to `PLAYED_WITH_SUMMARY_DIR/d2-detail-roots.json`
+  at startup and the worker reads them there, so the worker needs no `GAP_INDEX_*` lines. Restart the API before the
+  worker when deploying. Without that file the worker asks Bungie, using `BUNGIE_API_KEY` or `BUNGIE_API_KEY_FILE`.
 - **D2 social parity rebuild:** after deploying the #220 social hash rule, restart this worker so live
   roster scans use the new filter. Then **stop the worker** before
   `node scripts/rebuild-played-with-d2-social.mjs --apply`, and start it again after the rebuild finishes.

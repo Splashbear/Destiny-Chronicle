@@ -20,9 +20,19 @@ export const D2_PW_RULES = 1;
 /** A player at exactly this many seconds counts as present. */
 export const D2_PRESENT_SECONDS = 300;
 
-/** Pending over-cap games retry at most this many times, and not again inside the retry window. */
+/**
+ * Pending over-cap games retry once per retry window. After this many attempts they stay flagged as pending
+ * and retry on the slow window instead, so a long outage cannot leave them unresolved forever.
+ */
 export const D2_PENDING_CAP_MAX_ATTEMPTS = 5;
 export const D2_PENDING_CAP_RETRY_MS = 6 * 3600_000;
+export const D2_PENDING_CAP_SLOW_RETRY_MS = 7 * 24 * 3600_000;
+
+export function pendingCapDue(tried: { attempts: number; lastTriedAt: string } | undefined, now = Date.now()): boolean {
+  const last = tried?.lastTriedAt ? Date.parse(tried.lastTriedAt) : NaN;
+  if (!tried || !Number.isFinite(last)) return true;
+  return now - last >= (tried.attempts >= D2_PENDING_CAP_MAX_ATTEMPTS ? D2_PENDING_CAP_SLOW_RETRY_MS : D2_PENDING_CAP_RETRY_MS);
+}
 
 export type D2RosterDecision =
   | { kind: 'drop' }
