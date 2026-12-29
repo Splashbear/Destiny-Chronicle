@@ -7,6 +7,7 @@ import {
   PlayedWithService,
   PlayerInstance,
   PRIVATE_GUARDIAN,
+  type ScanProgressFn,
 } from './played-with.service';
 import { isSocialHubActivity } from '../utils/social-hubs';
 import {
@@ -217,7 +218,7 @@ async function buildInner(opts: D1BuildOptions): Promise<D1PlayedWithCached> {
   }
 
   job.progress = { stage: 'scanning', games: unique.length };
-  const onProgress = (p: { stage: 'scanning' | 'ranking'; batchesDone: number; batchesTotal: number }) => {
+  const onProgress = (p: Parameters<ScanProgressFn>[0]) => {
     job.progress = { stage: p.stage, games: unique.length, batchesDone: p.batchesDone, batchesTotal: p.batchesTotal };
   };
 

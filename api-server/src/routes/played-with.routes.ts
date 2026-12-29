@@ -7,7 +7,8 @@ import { buildD1Summary, compareD1PartnerTies, d1FillFromArchive } from '../serv
 import { loadConfig } from '../utils/config';
 import { SummaryStore, summaryKey } from '../services/played-with-summary.store';
 import { PartnerNameRefresher } from '../services/partner-name-refresh.service';
-import { AccountSummary, mergeAccounts, readAccountSummary } from '../services/played-with-account';
+import { AccountSummary, mergeAccounts, pendingCapCount, readAccountSummary } from '../services/played-with-account';
+import { D2_PW_RULES } from '../services/d2-roster-caps';
 import { PRIVATE_GUARDIAN } from '../services/played-with.service';
 import { d1CoverageCaveat } from '../utils/d1-roots';
 import { buildPlayedWithRosters } from '../services/played-with-rosters';
@@ -117,9 +118,10 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
       if (s) {
         sums.set(id, s);
         const due = Date.now() - Date.parse(s.checkedAt) > STALE_MS;
-        if (due && Date.now() - (refreshAsked.get(id) || 0) > STALE_MS) { refreshAsked.set(id, Date.now()); toRefresh.push(id); }
+        const rulesStale = s.d2Rules !== D2_PW_RULES;
+        if ((due || rulesStale) && Date.now() - (refreshAsked.get(id) || 0) > STALE_MS) { refreshAsked.set(id, Date.now()); toRefresh.push(id); }
         return { id, name: s.name || null, membershipType: s.membershipType ?? null, platform: PLATFORM[s.membershipType || 0] || null, game: 'D2', status: 'ready',
-          refreshing: st.status === 'running' || (st.status === 'pending' && due), games: s.games, archiveGames: s.archiveGames, bungieGames: s.bungieGames, d1Games: s.d1Games,
+          refreshing: st.status === 'running' || (st.status === 'pending' && (due || rulesStale)), games: s.games, archiveGames: s.archiveGames, bungieGames: s.bungieGames, d1Games: s.d1Games,
           builtAt: s.builtAt, checkedAt: s.checkedAt, included: include.includes(id), bungie: (s.coverage as any)?.bungie ?? null };
       }
       // Queue says "done" from a pre-v2 (legacy combined) build, but summaries/acct/<id>.json.gz
@@ -204,12 +206,13 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
     const nameRefresh = names ? await names.refresh(partners as unknown as PartnerRow[]) : undefined;
     for (const p of partners) if (!p.displayName) { p.displayName = PRIVATE_GUARDIAN; p.nameSource = 'private'; }
     const sum = (k: 'd1Games' | 'bungieGames') => ready.reduce((n, s) => n + (s[k] || 0), 0);
+    const d2PendingCaps = ready.reduce((n, s) => n + pendingCapCount(s), 0);
     const coverage = {
-      complete: ready.length === include.length && ready.every((s) => (s.coverage as any)?.complete !== false && ['ok', 'account_not_found'].includes((s.coverage as any)?.bungie)),
+      complete: d2PendingCaps === 0 && ready.length === include.length && ready.every((s) => (s.coverage as any)?.complete !== false && ['ok', 'account_not_found'].includes((s.coverage as any)?.bungie)),
       games: merged.games, bungieGames: sum('bungieGames'), d1GamesNotCounted: sum('d1Games'),
       archiveMaxIidExclusive: (ready[0].coverage as any)?.archiveMaxIidExclusive ?? null,
       uncoveredInstances: ready.reduce((n, s) => n + Number((s.coverage as any)?.uncoveredInstances || 0), 0),
-      accountsReady: ready.length, accountsIncluded: include.length,
+      d2PendingCaps, accountsReady: ready.length, accountsIncluded: include.length,
     };
     return res.json({ pending: false, partial: ready.length < include.length, source: 'accounts', sortBy, accounts, games: merged.games, totalPartners: merged.totalPartners, partners, coverage, mergeMs, nameRefresh });
   };
@@ -621,6 +624,7 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
   /**
    * POST /played-with/peek — read-only combined partners from existing per-account summaries.
    * Never queues a build or refresh. complete:true only when every requested account is ready.
+   * coverage.d2PendingCaps counts over-cap games whose player times are not known yet.
    * Older APIs 404 this route so the site stays silent instead of calling /stats.
    */
   const servePeek = async (req: Request, res: Response, store: SummaryStore, ids: string[], limit: number) => {
@@ -709,11 +713,16 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
         p.nameSource = 'private';
       }
     }
+    const d2PendingCaps = ready.reduce((n, s) => n + pendingCapCount(s), 0);
     return res.json({
       complete: true,
       pending: false,
       partial: false,
       source: 'peek',
+      coverage: {
+        complete: d2PendingCaps === 0 && ready.every((s) => (s.coverage as any)?.complete !== false && ['ok', 'account_not_found'].includes((s.coverage as any)?.bungie)),
+        d2PendingCaps,
+      },
       accounts,
       partners,
       games: merged.games,

@@ -33,6 +33,12 @@ export interface AccountSummary {
   d1Games: number;
   /** Post-archive games whose PGCR could not be fetched yet (retried on the next refresh). */
   bungieMissing: string[];
+  /** D2 roster-cap rules version. Missing or older values rebuild once. */
+  d2Rules?: number;
+  /** Over-cap raid/dungeon games whose player times were unavailable. Retried on refresh. */
+  d2PendingCaps?: string[];
+  /** Attempt count and last try time for each pending cap game. */
+  d2PendingCapTries?: Record<string, { attempts: number; lastTriedAt: string }>;
   coverage: unknown;
   /** Partner table: membership id + best name (blank = unknown so far). */
   pids: string[];
@@ -59,6 +65,12 @@ export function readAccountSummary(dir: string, id: string): AccountSummary | nu
     if (cache.size > 64) cache.delete(cache.keys().next().value as string);
     cache.set(p, { mtime: st.mtimeMs, s }); return s;
   } catch { return null; }
+}
+
+/** Over-cap games in this summary still waiting for player times (archive games and games filled from Bungie). */
+export function pendingCapCount(s: AccountSummary): number {
+  const stored = (s.coverage as { d2PendingCaps?: unknown } | null | undefined)?.d2PendingCaps;
+  return typeof stored === 'number' ? stored : (s.d2PendingCaps || []).length;
 }
 
 /** Builder: add rosters game by game (archive rows and Bungie rows alike), then freeze. */
@@ -88,6 +100,18 @@ export class AccountSummaryBuilder {
     g[3].add(i);
   }
   hasGame(iid: string) { return this.games.has(iid); }
+  /** Replace one game's credited partners. Used when a pending cap is resolved later. */
+  replacePartners(iid: string, partners: Array<{ mid: string; name: string | null }>): void {
+    const g = this.games.get(iid);
+    if (!g) return;
+    g[3].clear();
+    for (const p of partners) this.addRow(iid, p.mid, p.name, g[2]);
+  }
+  partnersOf(iid: string): Array<{ mid: string; name: string | null }> {
+    const g = this.games.get(iid);
+    if (!g) return [];
+    return [...g[3]].map((i) => ({ mid: this.pids[i], name: this.pnames[i] || null }));
+  }
   /** Partners by games together, for choosing which ones to name. */
   partnerCounts(): Array<{ i: number; mid: string; n: number; named: boolean; lastIid: string; lastPeriod: string }> {
     const n = new Array(this.pids.length).fill(0); const last: Array<[string, string]> = new Array(this.pids.length).fill(['', '']);
@@ -96,8 +120,14 @@ export class AccountSummaryBuilder {
   }
   setName(i: number, name: string) { if (name) this.pnames[i] = name; }
   freeze(meta: Omit<AccountSummary, 'v' | 'id' | 'pids' | 'pnames' | 'g' | 'games'>): AccountSummary {
-    const g = [...this.games.values()].map(([iid, d, p, s]) => [iid, d, p, [...s]] as [string, number, string, number[]]);
-    return { v: 2, id: this.id, ...meta, games: g.length, pids: this.pids, pnames: this.pnames, g };
+    // A replaced roster can leave a partner with no games. Drop those so the partner count stays right.
+    const used = new Set<number>();
+    for (const [, , , ps] of this.games.values()) for (const i of ps) used.add(i);
+    const at = new Map<number, number>();
+    this.pids.forEach((_, i) => { if (used.has(i)) at.set(i, at.size); });
+    const g = [...this.games.values()].map(([iid, d, p, s]) => [iid, d, p, [...s].map((i) => at.get(i)!)] as [string, number, string, number[]]);
+    const live = (list: string[]) => list.filter((_, i) => used.has(i));
+    return { v: 2, id: this.id, ...meta, games: g.length, pids: live(this.pids), pnames: live(this.pnames), g };
   }
 }
 

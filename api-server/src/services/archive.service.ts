@@ -1546,6 +1546,11 @@ export class ArchiveService {
     return [...new Set([this.gapIndexSortedRoot, this.gapIndexRoot, ...this.gapExtraRoots].filter(Boolean))];
   }
 
+  /** Instance-id range of each D2 gap / extra root proven so far, keyed by the configured path. */
+  getGapRootRanges(): ReadonlyMap<string, RootIdRange> {
+    return new Map(this.gapRootRanges);
+  }
+
   /** Kick off a background range refresh when none is running and the cached ranges are stale. */
   private maybeRefreshGapRootRanges(): void {
     if (this.gapRootRangeProbe || !this.enableGapLean) return;

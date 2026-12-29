@@ -17,6 +17,9 @@ import {
   filterExistingRoots,
   parseRootList,
 } from '../utils/d1-roots';
+import { decideD2Roster, distinctPlayers, needsPlayerTimes } from './d2-roster-caps';
+import { D2_CAP_TIME_BUDGET_MS, D2_CAP_TIME_LOOKUP_BUDGET_MS, resolveD2PlayerSeconds, type D2TimeGame } from './d2-roster-times';
+import { BungieLite, bungieKey } from './post-archive';
 
 /**
  * Played With reader over two band layouts (both `<root>/iid_band=N/*.parquet`, N = instance_id / 1e6):
@@ -55,6 +58,8 @@ export interface PlayedWithConfig {
   d1Roots?: string[];
   /** Precomputed D1 rosters bucketed by membership id (build-d1-partner-index). */
   d1PartnerIndexRoot?: string;
+  /** Time limit for finding over-cap D2 player times in one summary build (default D2_CAP_TIME_BUDGET_MS). */
+  capTimeBudgetMs?: number;
 }
 
 /**
@@ -219,7 +224,12 @@ export interface PlayedWithCoverage {
   bungie?: string;
   bungieGames?: number;
   bungieMissing?: number;
+  /** Over-cap raid/dungeon games whose player times are not known yet. Their partners are not counted. */
+  d2PendingCaps?: number;
 }
+
+/** Collects raw rows for a summary build. `bungie` is the client used for missing over-cap times. */
+interface RawScan { rows?: unknown[][]; pendingCaps?: string[]; decidedGames?: string[]; capTimeMs?: number; bungie: BungieLite | null }
 
 export interface PlayedWithResult {
   partners: PartnerRow[];
@@ -270,15 +280,30 @@ export const HUB_CLAUSE = hubClauseFor('D2');
  * The 12-person raid glitch (2021-02-26 .. 2021-03-16 UTC) is kept: cap 36 (12 x 3) in that window.
  * Dungeons are 3-player: more than 9 rows (3 x 3) is skipped; in the glitch window the cap is 18 (6 x 3).
  * Other activity types are not capped here (they only lose games that contain an excluded bot).
+ * D1 applies these to rows. D2 applies them to distinct players, and drops any lobby past D2_MAX_LOBBY_PLAYERS.
  */
-export const RAID_MODE = 4;
-export const RAID_ROW_CAP = 18;
-export const GLITCH_RAID_ROW_CAP = 36;
-export const DUNGEON_MODE = 82;
-export const DUNGEON_ROW_CAP = 9; // 3 players x 3 characters
-export const GLITCH_DUNGEON_ROW_CAP = 18; // glitch window: 6 players x 3 characters
-export const GLITCH_FROM = '2021-02-26';
-export const GLITCH_TO_EXCL = '2021-03-17';
+export {
+  RAID_MODE,
+  RAID_ROW_CAP,
+  GLITCH_RAID_ROW_CAP,
+  DUNGEON_MODE,
+  DUNGEON_ROW_CAP,
+  GLITCH_DUNGEON_ROW_CAP,
+  GLITCH_FROM,
+  GLITCH_TO_EXCL,
+} from './d2-roster-caps';
+import {
+  DUNGEON_MODE,
+  DUNGEON_ROW_CAP,
+  GLITCH_DUNGEON_ROW_CAP,
+  GLITCH_FROM,
+  GLITCH_RAID_ROW_CAP,
+  GLITCH_TO_EXCL,
+  RAID_MODE,
+  RAID_ROW_CAP,
+} from './d2-roster-caps';
+
+/** D1 partner-index filter. Row counts, unchanged, so the published D1 index stays valid. */
 export const ROSTER_OK = `NOT (COALESCE(md, -1) = ${RAID_MODE} AND nrows > CASE WHEN per >= '${GLITCH_FROM}' AND per < '${GLITCH_TO_EXCL}' THEN ${GLITCH_RAID_ROW_CAP} ELSE ${RAID_ROW_CAP} END)
   AND NOT (COALESCE(md, -1) = ${DUNGEON_MODE} AND nrows > CASE WHEN per >= '${GLITCH_FROM}' AND per < '${GLITCH_TO_EXCL}' THEN ${GLITCH_DUNGEON_ROW_CAP} ELSE ${DUNGEON_ROW_CAP} END)`;
 
@@ -295,8 +320,11 @@ export const KNOWN_BOT_IDS: readonly string[] = [
 
 const sqlStr = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
-/** Real scan progress: archive band batches read so far out of the planned total. */
-export type ScanProgressFn = (p: { stage: 'scanning' | 'ranking'; batchesDone: number; batchesTotal: number }) => void;
+/**
+ * Real scan progress: archive band batches read so far out of the planned total.
+ * In the cap_times stage the counts are over-cap D2 games with known player times, out of those that needed them.
+ */
+export type ScanProgressFn = (p: { stage: 'scanning' | 'cap_times' | 'ranking'; batchesDone: number; batchesTotal: number }) => void;
 
 type BandRead = { kind: 'legacy' | 'compact' | 'minimal' | 'd1'; files: string[]; ids: string[]; band?: number; indexed?: boolean };
 
@@ -459,16 +487,101 @@ export class PlayedWithService {
    * Per-game rosters for one account's archive games, after every Played With filter (bots, social hubs,
    * raid/dungeon caps, self excluded). Rows are [instanceId, membershipId, displayName|null, period].
    * Used by the per-account summary build so any subset of accounts can be merged later.
+   * D2 only: `pendingCaps` are over-cap games still missing player times; `decidedGames` are the games whose
+   * roster was read and decided. A game in neither list was not read, so nothing is known about it.
+   * `capTimeMs` is how much of the build's time budget the player-time lookup used.
    */
-  async scanRosters(selfIds: string[], instances: PlayerInstance[], onProgress?: ScanProgressFn, game?: 'D1' | 'D2'): Promise<{ rows: Array<[string, string, string | null, string | null]>; coverage: PlayedWithCoverage }> {
+  async scanRosters(selfIds: string[], instances: PlayerInstance[], onProgress?: ScanProgressFn, game?: 'D1' | 'D2', opts?: { bungie?: BungieLite | null }): Promise<{ rows: Array<[string, string, string | null, string | null]>; coverage: PlayedWithCoverage; pendingCaps?: string[]; decidedGames?: string[]; capTimeMs?: number }> {
     const separate = this.separateD1Service(game);
     if (separate) return separate.scanRosters(selfIds, instances, onProgress, game);
-    const out: { rows?: unknown[][] } = {};
+    let bungie: BungieLite | null = opts?.bungie ?? null;
+    if (game !== 'D1' && opts?.bungie === undefined) {
+      const key = bungieKey();
+      bungie = key ? new BungieLite(key) : null;
+    }
+    const out: RawScan = { bungie };
     const run = this.queue.then(() => this.getPartnersInner(selfIds, instances, 1, onProgress, out, game));
     this.queue = run.catch(() => undefined);
     const res = await run;
     const rows = (out.rows || []).map((r) => [String(r[0]), String(r[1]), r[2] == null ? null : String(r[2]), r[3] == null ? null : String(r[3])] as [string, string, string | null, string | null]);
-    return { rows, coverage: res.coverage };
+    if (game === 'D1') return { rows, coverage: res.coverage };
+    return { rows, coverage: res.coverage, pendingCaps: [...(out.pendingCaps || [])], decidedGames: [...(out.decidedGames || [])], capTimeMs: out.capTimeMs || 0 };
+  }
+
+  /**
+   * Apply the shared D2 distinct-player rule. Within the cap, every partner stays.
+   * Over the cap, times decide a farm drop or which partners count. Missing times stay pending.
+   * Lobbies past D2_MAX_LOBBY_PLAYERS are dropped without looking up times.
+   * Lookup passes no Bungie client, so a miss stays pending and does not wait on Bungie.
+   */
+  private async applyD2RosterCaps(
+    flat: unknown[][],
+    selfIds: string[],
+    opts: { bungie: BungieLite | null; budgetMs: number; onProgress?: (done: number, total: number) => void }
+  ): Promise<{ rows: unknown[][]; pending: string[]; decided: string[]; capTimeMs: number }> {
+    const pending: string[] = [];
+    const decided: string[] = [];
+    const byGame = new Map<string, unknown[][]>();
+    for (const row of flat) {
+      const iid = String(row[0]);
+      const list = byGame.get(iid) || [];
+      list.push(row);
+      byGame.set(iid, list);
+    }
+    const over: D2TimeGame[] = [];
+    for (const [iid, rows] of byGame) {
+      const mode = Number(rows[0]?.[4]);
+      const period = String(rows[0]?.[3] || '');
+      if (!needsPlayerTimes(mode, period, Number(rows[0]?.[5]) || 0)) continue;
+      const names: Record<string, string> = {};
+      for (const row of rows) if (row[2]) names[String(row[1])] = String(row[2]);
+      over.push({
+        instanceId: iid,
+        period,
+        mode,
+        hash: Number(rows[0]?.[6]) || 0,
+        playerIds: distinctPlayers(rows.map((r) => String(r[1]))),
+        names,
+      });
+    }
+    const timesStart = Date.now();
+    let seconds = new Map<string, Record<string, number> | null>();
+    if (over.length) {
+      try {
+        seconds = await resolveD2PlayerSeconds(over, opts);
+      } catch (error) {
+        logger.warn('D2 over-cap player times could not be resolved; those games stay pending', { games: over.length, error: String(error) });
+        seconds = new Map(over.map((g) => [g.instanceId, null]));
+      }
+    }
+    const capTimeMs = Date.now() - timesStart;
+    const bots = new Set(this.cfg.excludeIds || []);
+    const kept: unknown[][] = [];
+    for (const [iid, rows] of byGame) {
+      const mode = Number(rows[0]?.[4]);
+      const period = String(rows[0]?.[3] || '');
+      const decision = decideD2Roster({
+        mode,
+        hash: Number(rows[0]?.[6]) || 0,
+        period,
+        playerIds: distinctPlayers(rows.map((r) => String(r[1]))),
+        botIds: bots,
+        seconds: seconds.get(iid),
+      });
+      if (decision.kind === 'pending') {
+        pending.push(iid);
+        continue;
+      }
+      decided.push(iid);
+      if (decision.kind === 'drop') continue;
+      const self = new Set(selfIds.map(String));
+      for (const row of rows) {
+        if (self.has(String(row[1]))) continue;
+        if (decision.partners !== 'all' && !decision.partners.has(String(row[1]))) continue;
+        kept.push(row.slice(0, 4));
+      }
+    }
+    return { rows: kept, pending, decided, capTimeMs };
   }
 
   /** Fill D1 names for a merged incremental summary, with the same rules as a full build. */
@@ -615,7 +728,7 @@ export class PlayedWithService {
     return { timing, durations, sources, plan, sortMid, reads, covered, d1Index, capture, coverage };
   }
 
-  private async getPartnersInner(selfIds: string[], instances: PlayerInstance[], limit: number, onProgress?: ScanProgressFn, rawOut?: { rows?: unknown[][] }, game?: 'D1' | 'D2', sortBy?: string): Promise<PlayedWithResult> {
+  private async getPartnersInner(selfIds: string[], instances: PlayerInstance[], limit: number, onProgress?: ScanProgressFn, rawOut?: RawScan, game?: 'D1' | 'D2', sortBy?: string): Promise<PlayedWithResult> {
     const { timing, durations, sources, sortMid, reads, covered, d1Index, capture, coverage } =
       this.planPartnerReads(selfIds, instances, game, sortBy);
     if (!covered.length) return { partners: [], coverage, totalPartners: 0 };
@@ -656,12 +769,18 @@ export class PlayedWithService {
       }
       // Roster rows are one per character (PGCR entries). Window over the whole roster (self included).
       // membership_id '0' rows in the archive are never partners.
-      return `SELECT iid, mid, nm, per FROM (
+      // D1 keeps the original row-count cap. D2 counts distinct players and leaves over-cap
+      // raid/dungeon rows for the shared time rule after the scan.
+      const rosterFilter = game === 'D1' ? `AND ${ROSTER_OK}` : '';
+      const extra = game === 'D1' ? '' : ', md, nplayers, activity_hash';
+      return `SELECT iid, mid, nm, per${extra} FROM (
           SELECT CAST(instance_id AS BIGINT) AS iid, CAST(membership_id AS VARCHAR) AS mid, ${name} AS nm, ${per} AS per,
-                 mode AS md, count(*) OVER (PARTITION BY instance_id) AS nrows,
+                 mode AS md, activity_hash,
+                 count(*) OVER (PARTITION BY instance_id) AS nrows,
+                 count(DISTINCT CASE WHEN CAST(membership_id AS VARCHAR) NOT IN ('0', '') THEN CAST(membership_id AS VARCHAR) END) OVER (PARTITION BY instance_id) AS nplayers,
                  bool_or(CAST(membership_id AS VARCHAR) IN (${bots})) OVER (PARTITION BY instance_id) AS hasbot
           FROM ${src} WHERE instance_id IN (${inList})${r.kind === 'd1' ? hubClauseFor('D1') : HUB_CLAUSE}
-        ) WHERE mid NOT IN (${self}) AND mid <> '0' AND mid <> '' AND NOT hasbot AND ${ROSTER_OK}`;
+        ) WHERE ${game === 'D1' ? `mid NOT IN (${self}) AND ` : ''}mid <> '0' AND mid <> '' AND NOT hasbot ${rosterFilter}`;
     };
     let scanReads = reads;
     let indexedRows = 0;
@@ -785,9 +904,27 @@ export class PlayedWithService {
         timing.source = timing.source === 'index' || timing.source === 'mixed' ? 'mixed' : 'scan';
       }
     }
-    onProgress?.({ stage: 'ranking', batchesDone: done + indexUnits, batchesTotal: batches.length + indexUnits });
     const collectStart = performance.now();
-    const flat = collected.flat() as unknown[][];
+    let flat = collected.flat() as unknown[][];
+    if (game !== 'D1') {
+      // Summary scans may fill missing times from Bungie. User-facing lookup stays on cache and archive.
+      const budgetMs = this.cfg.capTimeBudgetMs ?? D2_CAP_TIME_BUDGET_MS;
+      const capped = await this.applyD2RosterCaps(flat, selfIds, {
+        bungie: rawOut?.bungie ?? null,
+        budgetMs: rawOut ? budgetMs : Math.min(budgetMs, D2_CAP_TIME_LOOKUP_BUDGET_MS),
+        onProgress: (n, total) => onProgress?.({ stage: 'cap_times', batchesDone: n, batchesTotal: total }),
+      });
+      flat = capped.rows;
+      if (rawOut) {
+        rawOut.pendingCaps = capped.pending;
+        rawOut.decidedGames = capped.decided;
+        rawOut.capTimeMs = capped.capTimeMs;
+      } else if (capped.pending.length) {
+        coverage.d2PendingCaps = capped.pending.length;
+        coverage.complete = false;
+      }
+    }
+    onProgress?.({ stage: 'ranking', batchesDone: done + indexUnits, batchesTotal: batches.length + indexUnits });
     if (rawOut) {
       if (indexedRows > 0) {
         const indexed = await db.all('SELECT instance_id, membership_id, display_name, period FROM pw_rows');

@@ -21,6 +21,7 @@ import { SummaryStore } from './services/played-with-summary.store';
 import { PartnerNameRefresher } from './services/partner-name-refresh.service';
 import { createPlayedWithNameResolvers } from './services/played-with-name-resolver';
 import { d1PlayedWithJobs } from './services/d1-played-with-jobs';
+import { publishD2DetailRoots } from './services/d2-roster-times';
 import { installCors } from './http/cors';
 import { freeGiB, getPgcrLimiterStats, installApiGuard, serverStartedAt, SELF_CHECK_TOKEN } from './usage/usage';
 import { readMemoryHealth } from './usage/memory-health';
@@ -189,7 +190,17 @@ async function startServer(): Promise<void> {
         })
       : null;
     // Persist D1 Played With results next to D2 summaries (game-qualified D1-<mid>.json.gz).
-    if (summaryDir) d1PlayedWithJobs.setPersistDir(summaryDir);
+    if (summaryDir) {
+      d1PlayedWithJobs.setPersistDir(summaryDir);
+      // The summary worker has no GAP_INDEX_* settings. It reads the detail roots and their id ranges from here.
+      // Written once the ranges are known (instant when cached), so a restart never replaces good ranges with none.
+      const detailRoots = [config.gapIndexSortedRoot, config.gapIndexRoot, ...(config.gapIndexExtraRoots || [])];
+      if (detailRoots.some(Boolean)) {
+        void archiveService.refreshGapRootRanges()
+          .then(() => publishD2DetailRoots(summaryDir, detailRoots, archiveService.getGapRootRanges()))
+          .catch((error) => logger.warn('Could not record the detail roots for the Played With worker', { error: String(error) }));
+      }
+    }
     app.use('/played-with', createPlayedWithRouter(archiveService, playedWith, summaryDir ? new SummaryStore(summaryDir) : null, names));
     recoverD1PlayedWithJobs();
     logger.info('Played With enabled', {

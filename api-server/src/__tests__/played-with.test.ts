@@ -267,15 +267,15 @@ describe('Played With roster caps + bots', () => {
     fs.mkdirSync(L, { recursive: true });
     const db = await Database.create(':memory:');
     const q = (p: string) => p.replace(/\\/g, '/');
-    // 8100000001: raid outside window, 19 rows (6 players x 3 chars + 1) -> dropped
-    // 8100000002: raid outside window, 18 rows -> kept
-    // 8100000003: glitch-window raid, 30 rows -> kept; 8100000004: glitch-window raid, 37 rows -> dropped
+    // 8100000001: raid outside window, 16 distinct players -> partners dropped (over 15)
+    // 8100000002: raid outside window, 15 distinct players -> kept
+    // 8100000003: glitch-window raid, 15 distinct players -> kept; 8100000004: glitch raid, 16 players -> partners dropped
     // 8100000005: strike with a bot -> dropped; 8100000006: 25-row non-raid -> kept (no cap)
     await db.all(`COPY (
-      SELECT 8100000001::BIGINT AS instance_id, CAST(CASE WHEN i=0 THEN 1 ELSE 100+i END AS VARCHAR) AS membership_id, 'n' AS display_name, '2022-01-01T00:00:00Z' AS period, 4::SMALLINT AS mode, 1::UINTEGER AS activity_hash FROM range(19) t(i)
-      UNION ALL SELECT 8100000002, CAST(CASE WHEN i=0 THEN 1 ELSE 200+i END AS VARCHAR), 'n', '2022-01-01T00:00:00Z', 4, 1 FROM range(18) t(i)
-      UNION ALL SELECT 8100000003, CAST(CASE WHEN i=0 THEN 1 ELSE 300+i END AS VARCHAR), 'n', '2021-03-01T00:00:00Z', 4, 1 FROM range(30) t(i)
-      UNION ALL SELECT 8100000004, CAST(CASE WHEN i=0 THEN 1 ELSE 400+i END AS VARCHAR), 'n', '2021-03-02T00:00:00Z', 4, 1 FROM range(37) t(i)
+      SELECT 8100000001::BIGINT AS instance_id, CAST(CASE WHEN i=0 THEN 1 ELSE 100+i END AS VARCHAR) AS membership_id, 'n' AS display_name, '2022-01-01T00:00:00Z' AS period, 4::SMALLINT AS mode, 1::UINTEGER AS activity_hash FROM range(16) t(i)
+      UNION ALL SELECT 8100000002, CAST(CASE WHEN i=0 THEN 1 ELSE 200+i END AS VARCHAR), 'n', '2022-01-01T00:00:00Z', 4, 1 FROM range(15) t(i)
+      UNION ALL SELECT 8100000003, CAST(CASE WHEN i=0 THEN 1 ELSE 300+i END AS VARCHAR), 'n', '2021-03-01T00:00:00Z', 4, 1 FROM range(15) t(i)
+      UNION ALL SELECT 8100000004, CAST(CASE WHEN i=0 THEN 1 ELSE 400+i END AS VARCHAR), 'n', '2021-03-02T00:00:00Z', 4, 1 FROM range(16) t(i)
       UNION ALL SELECT 8100000005, CAST(CASE WHEN i=0 THEN 1 WHEN i=1 THEN 999 ELSE 500+i END AS VARCHAR), 'n', '2022-01-01T00:00:00Z', 3, 1 FROM range(3) t(i)
       UNION ALL SELECT 8100000006, CAST(CASE WHEN i=0 THEN 1 ELSE 600+i END AS VARCHAR), 'n', '2022-01-01T00:00:00Z', 5, 1 FROM range(25) t(i)
       UNION ALL SELECT 8100000007, CAST(CASE WHEN i=0 THEN 1 ELSE 700+i END AS VARCHAR), 'n', '2021-03-01T00:00:00Z', 82, 1 FROM range(10) t(i)
@@ -287,7 +287,7 @@ describe('Played With roster caps + bots', () => {
   });
   afterAll(() => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* handles */ } });
 
-  test('drops >18-row raids, keeps glitch raids up to 36 rows, skips bot games, no cap on other modes', async () => {
+  test('caps raids and dungeons by distinct players, skips bot games, no cap on other modes', async () => {
     const svc = new PlayedWithService({
       legacyRoot: path.join(tmp, 'legacy', 'by_iid_1m'), compactRoot: '', compactDoneDir: '',
       splitIid: 10_000_000_000, compactMaxIid: 16_000_000_000, threads: 1, memoryLimit: '512MB', excludeIds: ['999'],
@@ -296,10 +296,10 @@ describe('Played With roster caps + bots', () => {
     const r = await svc.getPartners(['1'], ids.map((instanceId) => ({ instanceId, durationSeconds: 60 })), 100000);
     await svc.close();
     const has = (lo: number) => r.partners.some((p) => Number(p.membershipId) > lo && Number(p.membershipId) < lo + 100);
-    expect(has(100)).toBe(false); // 19-row raid
-    expect(has(200)).toBe(true);  // 18-row raid
-    expect(has(300)).toBe(true);  // glitch raid, 30 rows
-    expect(has(400)).toBe(false); // glitch raid, 37 rows
+    expect(has(100)).toBe(false); // 16-player raid
+    expect(has(200)).toBe(true);  // 15-player raid
+    expect(has(300)).toBe(true);  // glitch raid, 15 players
+    expect(has(400)).toBe(false); // glitch raid, 16 players
     expect(has(500)).toBe(false); // bot game
     expect(r.partners.some((p) => p.membershipId === '999')).toBe(false);
     expect(has(600)).toBe(true);  // non-raid, uncapped
