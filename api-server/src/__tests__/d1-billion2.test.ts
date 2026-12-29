@@ -63,10 +63,13 @@ describe('W64 D1 billion 2 multi-root', () => {
   });
 
   test('coverage caveat depends on configured root count', () => {
-    expect(d1CoverageCaveat(1)).toContain('billion 1 only');
-    expect(d1CoverageCaveat(2)).toContain('billions 1-2');
-    expect(d1CoverageCaveat(3)).toContain('billions 1-3');
-    expect(d1CoverageCaveat(4)).toContain('billions 1-4');
+    expect(d1CoverageCaveat(1)).toContain('Destiny 1: archive games through Dec 9 2014');
+    expect(d1CoverageCaveat(2)).toContain('Destiny 1: archive games through ~Mar 2015');
+    expect(d1CoverageCaveat(3)).toContain('Destiny 1: archive games through ~Jul 2015');
+    expect(d1CoverageCaveat(4)).toContain('Destiny 1: archive games through ~Oct 2015');
+    for (const n of [1, 2, 3, 4]) {
+      expect(d1CoverageCaveat(n)).toContain('Newer D1 games come from Bungie.');
+    }
     expect(d1MaxInstanceId(1)).toBe(1_000_000_000);
     expect(d1MaxInstanceId(2)).toBe(2_000_000_000);
     expect(d1MaxInstanceId(3)).toBe(3_000_000_000);
@@ -124,7 +127,9 @@ describe('W64 D1 billion 2 multi-root', () => {
     const result = await svc.getPlayerActivitiesMultiTier(TEST_MID, { game: 'D1', limit: 100 });
     expect(result.tier.source).toBe('d1_act');
     expect(result.tier.indexComplete).toBe(false);
-    expect(result.tier.notes!.some(n => n.includes('billions 1-2'))).toBe(true);
+    expect(result.tier.notes!.some(n => n.includes('Destiny 1: archive games through ~Mar 2015'))).toBe(true);
+    expect(result.tier.notes!.some(n => n.includes('Newer D1 games come from Bungie.'))).toBe(true);
+    expect(result.tier.level).toBe('partial');
 
     const ids = result.activities.map(a => a.instance_id);
     expect(ids.filter(id => id === '100001').length).toBe(1);
@@ -153,7 +158,8 @@ describe('W64 D1 billion 2 multi-root', () => {
     expect(result.tier.level).toBe('partial');
     expect(result.tier.source).toBe('none');
     expect(result.activities).toEqual([]);
-    expect(result.tier.notes!.some(n => n.includes('billion 1 only'))).toBe(true);
+    expect(result.tier.notes!.some(n => n.includes('Destiny 1: archive games through Dec 9 2014'))).toBe(true);
+    expect(result.tier.notes!.some(n => n.includes('Newer D1 games come from Bungie.'))).toBe(true);
   });
 });
 

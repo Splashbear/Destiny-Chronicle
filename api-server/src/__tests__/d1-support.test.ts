@@ -95,7 +95,8 @@ describe('D1 Support', () => {
       expect(result.activities.length).toBeGreaterThan(0);
       expect(result.activities[0].game).toBe('D1');
       expect(result.activities[0].membership_id).toBe(testMid);
-      expect(result.tier.notes!.some(n => n.includes('billion 1 only'))).toBe(true);
+      expect(result.tier.notes!.some(n => n.includes('Destiny 1: archive games through Dec 9 2014'))).toBe(true);
+      expect(result.tier.notes!.some(n => n.includes('Newer D1 games come from Bungie.'))).toBe(true);
     });
 
     test('should not return D1 data for D2 requests', async () => {
@@ -140,7 +141,8 @@ describe('D1 Support', () => {
       expect(result.tier.indexComplete).toBe(false);
       expect(result.activities).toHaveLength(0);
       expect(result.tier.notes).toBeDefined();
-      expect(result.tier.notes!.some(n => n.includes('billion 1 only'))).toBe(true);
+      expect(result.tier.notes!.some(n => n.includes('Destiny 1: archive games through Dec 9 2014'))).toBe(true);
+      expect(result.tier.notes!.some(n => n.includes('Newer D1 games come from Bungie.'))).toBe(true);
     });
 
     test('should handle NULL display_name in D1 data', async () => {
@@ -426,7 +428,8 @@ describe('D1 Support', () => {
       
       // Check coverage note always present
       expect(result.tier.notes).toBeDefined();
-      expect(result.tier.notes!.some(n => n.includes('billion 1 only'))).toBe(true);
+      expect(result.tier.notes!.some(n => n.includes('Destiny 1: archive games through Dec 9 2014'))).toBe(true);
+      expect(result.tier.notes!.some(n => n.includes('Newer D1 games come from Bungie.'))).toBe(true);
     });
   });
 
@@ -745,7 +748,9 @@ describe('D1 Support', () => {
       expect(result.coverage.uncoveredInstances).toBe(0);
       expect(result.coverage.complete).toBe(false); // Bug 2 fix: D1 index only covers billion 1
       expect(result.coverage.d1CoverageCaveat).toBeDefined();
-      expect(result.coverage.d1CoverageCaveat).toContain('billion 1 only');
+      expect(result.coverage.d1CoverageCaveat).toContain('Destiny 1: archive games through Dec 9 2014');
+      expect(result.coverage.d1CoverageCaveat).toContain('Newer D1 games come from Bungie.');
+      expect(result.coverage.complete).toBe(false);
       await pwService.close();
     });
   });

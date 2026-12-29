@@ -116,11 +116,14 @@ describe('D1 Played With roots 5–7 (config-only)', () => {
   });
 
   test('coverage caveat end dates for 5/6/7 roots (table + coverage.json)', () => {
-    expect(d1CoverageCaveat(5)).toContain('billions 1-5');
+    expect(d1CoverageCaveat(5)).toContain('Destiny 1: archive games through');
     expect(d1CoverageCaveat(5)).toMatch(/May 14 2016|May/);
-    expect(d1CoverageCaveat(6)).toContain('billions 1-6');
-    expect(d1CoverageCaveat(6)).toContain('end date unknown');
-    expect(d1CoverageCaveat(7)).toContain('billions 1-7');
+    expect(d1CoverageCaveat(5)).toContain('Newer D1 games come from Bungie.');
+    expect(d1CoverageCaveat(6)).toContain('Destiny 1: archive games through ~Dec 18 2016');
+    expect(d1CoverageCaveat(6)).toContain('Newer D1 games come from Bungie.');
+    expect(d1CoverageCaveat(6)).not.toContain('end date unknown');
+    expect(d1CoverageCaveat(7)).toContain('Destiny 1: archive games through');
+    expect(d1CoverageCaveat(7)).toContain('end date unknown');
     expect(d1CoverageCaveat(5)).not.toMatch(/Bungie live/);
     if (!duckOk) return;
     const end5 = d1CoverageEndFromRoots(roots.slice(0, 5));

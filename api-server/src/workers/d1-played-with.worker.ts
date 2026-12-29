@@ -11,7 +11,7 @@ import { ArchiveService } from '../services/archive.service';
 import { D1CharacterStatusService } from '../services/d1-character-status.service';
 import { PgcrOverrideStore } from '../services/pgcr-override.store';
 import { createPlayedWithNameResolvers } from '../services/played-with-name-resolver';
-import { buildD1Summary } from '../services/d1-played-with-builder';
+import { buildD1Summary, d1FillFromArchive } from '../services/d1-played-with-builder';
 import { PlayedWithConfig, PlayedWithService, loadPlayedWithConfig } from '../services/played-with.service';
 import {
   D1PlayedWithJobStore,
@@ -88,6 +88,7 @@ export class D1SummaryWorker {
         archive, pw, mid, rootsFp, caveat, job, signal,
         previous: jobs.getCached(key),
         membershipType: seedType,
+        fill: d1FillFromArchive(archive, loadConfig().bungieApiKey, jobs.directory),
       });
       if (result.account.membershipType == null && seedType != null) {
         result.account.membershipType = seedType;

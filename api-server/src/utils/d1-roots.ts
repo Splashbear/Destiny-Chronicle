@@ -62,12 +62,14 @@ const D1_COVERAGE_END_BY_ROOTS: Record<number, string> = {
   3: '~Jul 2015',
   4: '~Oct 2015',
   5: '~May 14 2016',
+  // Billion 6 archive max(period) is 2016-12-18. No billion 7 root is published, so 7 stays unknown.
+  6: '~Dec 18 2016',
 };
 
 /**
  * Coverage note from how many roots were configured (env list length),
  * not how many currently exist on disk. Never implies complete D1 coverage.
- * Later D1 history is not in Played With (no client Bungie PGCR fallback).
+ * Newer D1 games come from Bungie. The archive note still names the configured roots.
  */
 export function d1CoverageCaveat(
   configuredRootCount: number,
@@ -82,9 +84,9 @@ export function d1CoverageCaveat(
     D1_COVERAGE_END_BY_ROOTS[n] ||
     'end date unknown';
   if (n === 1) {
-    return `D1 coverage: billion 1 only (IDs 1-1B, Aug 30 2014 to ${end}). Later D1 history is not included in Played With.`;
+    return `Destiny 1: archive games through ${end}. Newer D1 games come from Bungie.`;
   }
-  return `D1 coverage: billions 1-${n} (IDs 1-${n}B, Aug 30 2014 to ${end}). Later D1 history is not included in Played With.`;
+  return `Destiny 1: archive games through ${end}. Newer D1 games come from Bungie.`;
 }
 
 /**

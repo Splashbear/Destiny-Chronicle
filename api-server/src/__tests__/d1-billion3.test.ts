@@ -79,9 +79,11 @@ describe('D1 billion 3 multi-root', () => {
 
     const result = await svc.getPlayerActivitiesMultiTier(TEST_MID, { game: 'D1', limit: 100 });
     expect(result.tier.source).toBe('d1_act');
-    expect(result.tier.notes!.some(n => n.includes('billions 1-3'))).toBe(true);
-    expect(d1CoverageCaveat(3)).toContain('1-3B');
-    expect(d1CoverageCaveat(3)).toContain('Jul 2015');
+    expect(result.tier.notes!.some(n => n.includes('Destiny 1: archive games through ~Jul 2015'))).toBe(true);
+    expect(result.tier.notes!.some(n => n.includes('Newer D1 games come from Bungie.'))).toBe(true);
+    expect(result.tier.level).toBe('partial');
+    expect(d1CoverageCaveat(3)).toContain('Destiny 1: archive games through ~Jul 2015');
+    expect(d1CoverageCaveat(3)).toContain('Newer D1 games come from Bungie.');
 
     const ids = result.activities.map(a => a.instance_id);
     expect(ids.filter(id => id === '100001').length).toBe(1);

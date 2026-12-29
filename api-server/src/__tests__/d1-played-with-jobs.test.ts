@@ -88,8 +88,8 @@ describe('D1PlayedWithJobStore', () => {
     await store.ensureJob(key, '1000000000099', build).promise;
     await store.ensureJob(key, '1000000000099', build).promise;
     expect(builds).toBe(1);
-    // Key shape has no limit segment.
-    expect(key.split('|')).toHaveLength(3);
+    // Key shape has the schema segment and no limit segment.
+    expect(key.split('|')).toEqual(['D1', '1000000000099', 's2', 'roots']);
   });
 
   test('new store instance reads persisted disk cache', async () => {

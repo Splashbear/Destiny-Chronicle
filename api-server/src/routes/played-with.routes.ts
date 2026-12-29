@@ -3,7 +3,8 @@ import { ArchiveService } from '../services/archive.service';
 import { PartnerRow, PlayedWithResult, PlayedWithService, PlayerInstance } from '../services/played-with.service';
 import { logger } from '../utils/logger';
 import { isSocialHubActivity } from '../utils/social-hubs';
-import { buildD1Summary, compareD1PartnerTies } from '../services/d1-played-with-builder';
+import { buildD1Summary, compareD1PartnerTies, d1FillFromArchive } from '../services/d1-played-with-builder';
+import { loadConfig } from '../utils/config';
 import { SummaryStore, summaryKey } from '../services/played-with-summary.store';
 import { PartnerNameRefresher } from '../services/partner-name-refresh.service';
 import { AccountSummary, mergeAccounts, readAccountSummary } from '../services/played-with-account';
@@ -252,6 +253,7 @@ export function createPlayedWithRouter(archive: ArchiveService, pw: PlayedWithSe
       signal,
       previous: d1PlayedWithJobs.getCached(key),
       membershipType,
+      fill: d1FillFromArchive(archive, loadConfig().bungieApiKey, d1PlayedWithJobs.directory),
     });
   };
 

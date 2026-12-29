@@ -2287,6 +2287,10 @@ export class ArchiveService {
     this.d1CharacterStatus = svc;
   }
 
+  getD1CharacterStatus(): D1CharacterStatusService | null {
+    return this.d1CharacterStatus;
+  }
+
   /**
    * Multi-tier lookup for player activities.
    * Tries: lite ? per-mid extract ? compact ids ? absent.
