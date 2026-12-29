@@ -14,6 +14,7 @@ import {
   type D1PlayedWithCached,
 } from '../services/d1-played-with-jobs';
 import { PostArchiveStore } from '../services/post-archive';
+import { currentD1Capture, type D1StoredPartner } from '../utils/d1-played-with-timing';
 import type { D1Job } from '../services/d1-played-with-jobs';
 
 const q = (p: string) => p.replace(/\\/g, '/');
@@ -253,6 +254,226 @@ describe('D1 Played With accuracy', () => {
       expect(Number(partner?.activitiesTogether)).toBe(1);
       expect(Number(partner?.timeTogetherSeconds)).toBe(2400);
       expect(result.games).toBe(1);
+    } finally {
+      try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* Windows handles */ }
+    }
+  });
+
+  test('refresh after a new uncovered D1 game does not double the earlier Bungie fill', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'd1pw-refresh-gap-'));
+    const store = new PostArchiveStore(path.join(tmp, 'D1'));
+    const first = '6262248315';
+    const second = '6446256404';
+    const history = [{ id: first, period: '2017-03-26T20:00:00Z', seconds: 1800 }];
+    const bungie = {
+      async get(url: string) {
+        if (url.includes('/ActivityHistory/')) {
+          return {
+            data: {
+              activities: history.map((game) => ({
+                period: game.period,
+                activityDetails: { instanceId: game.id, mode: 4, referenceId: 1 },
+                values: { timePlayedSeconds: { basic: { value: game.seconds } } },
+              })),
+            },
+          };
+        }
+        const id = history.find((game) => url.includes(game.id))?.id || first;
+        const game = history.find((row) => row.id === id) || history[0];
+        return {
+          data: {
+            period: game.period,
+            activityDetails: { mode: 4, referenceId: 1 },
+            entries: [
+              { player: { destinyUserInfo: { membershipId: SELF, displayName: 'Splashbear' } }, values: { timePlayedSeconds: { basic: { value: game.seconds } } } },
+              { player: { destinyUserInfo: { membershipId: PARTNER, displayName: 'hollz333' } }, values: { timePlayedSeconds: { basic: { value: game.seconds } } } },
+            ],
+          },
+        };
+      },
+    };
+    const roots = ['b1', 'b2', 'b3', 'b4', 'b5', 'b6'];
+    const pw = {
+      d1ConfiguredRoots: () => roots,
+      d1CoveragePlan: (_mid: string, unique: Array<{ instanceId: string }>) => {
+        const games = new Map<string, string>();
+        for (const game of unique) {
+          games.set(game.instanceId, Number(game.instanceId) <= 6_000_000_000 ? 'covered:d1' : 'uncovered:above');
+        }
+        return { coverage: { complete: false, coveredInstances: 0 }, games };
+      },
+      fillD1Names: async () => undefined,
+      getPartners: async () => {
+        const capture = currentD1Capture();
+        if (capture) capture.partners = [];
+        return { partners: [], totalPartners: 0, coverage: { complete: false, coveredInstances: 0 } };
+      },
+    };
+    const activities: Array<{ instance_id: string; duration_seconds: number; period: string; membership_type: number }> = [];
+    const archive = { getPlayerActivitiesMultiTier: async () => ({ activities }) };
+    const fill = {
+      bungie,
+      store,
+      account: async () => ({ membershipType: 2, characterIds: ['2305843009213693952'] }),
+    };
+    try {
+      const firstBuild = await buildD1Summary({
+        archive: archive as never,
+        pw: pw as never,
+        mid: SELF,
+        rootsFp: roots.join(';'),
+        caveat: 'note',
+        job: fakeJob(),
+        signal: { aborted: false },
+        membershipType: 2,
+        fill,
+      });
+      expect(firstBuild.incremental?.partners).toEqual([]);
+      expect(Number(firstBuild.partners.find((p) => p.membershipId === PARTNER)?.activitiesTogether)).toBe(1);
+
+      history.push({ id: second, period: '2017-04-02T20:00:00Z', seconds: 900 });
+      activities.push({
+        instance_id: second,
+        duration_seconds: 900,
+        period: '2017-04-02T20:00:00Z',
+        membership_type: 2,
+      });
+      const refreshed = await buildD1Summary({
+        archive: archive as never,
+        pw: pw as never,
+        mid: SELF,
+        rootsFp: roots.join(';'),
+        caveat: 'note',
+        job: fakeJob(),
+        signal: { aborted: false },
+        membershipType: 2,
+        previous: firstBuild,
+        fill,
+      });
+      const partner = refreshed.partners.find((p) => p.membershipId === PARTNER);
+      expect(Number(partner?.activitiesTogether)).toBe(2);
+      expect(Number(partner?.timeTogetherSeconds)).toBe(2700);
+      const filledIds = (refreshed.bungieFilled || []).map((row) => row[0]);
+      expect(filledIds.sort()).toEqual([first, second].sort());
+      expect(new Set(filledIds).size).toBe(filledIds.length);
+    } finally {
+      try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* Windows handles */ }
+    }
+  });
+
+  test('refresh after a newly covered archive game does not double the earlier Bungie fill', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'd1pw-refresh-cover-'));
+    const store = new PostArchiveStore(path.join(tmp, 'D1'));
+    const archiveId = '5500000001';
+    const bungieId = '6262248315';
+    const bungie = {
+      async get(url: string) {
+        if (url.includes('/ActivityHistory/')) {
+          return {
+            data: {
+              activities: [{
+                period: '2017-03-26T20:00:00Z',
+                activityDetails: { instanceId: bungieId, mode: 4, referenceId: 1 },
+                values: { timePlayedSeconds: { basic: { value: 1800 } } },
+              }],
+            },
+          };
+        }
+        return {
+          data: {
+            period: '2017-03-26T20:00:00Z',
+            activityDetails: { mode: 4, referenceId: 1 },
+            entries: [
+              { player: { destinyUserInfo: { membershipId: SELF, displayName: 'Splashbear' } }, values: { timePlayedSeconds: { basic: { value: 1800 } } } },
+              { player: { destinyUserInfo: { membershipId: PARTNER, displayName: 'hollz333' } }, values: { timePlayedSeconds: { basic: { value: 1800 } } } },
+            ],
+          },
+        };
+      },
+    };
+    let covered = false;
+    const activities = [{
+      instance_id: archiveId,
+      duration_seconds: 600,
+      period: '2016-06-01T20:00:00Z',
+      membership_type: 2,
+    }];
+    const archivePartner = (): D1StoredPartner[] => covered
+      ? [[PARTNER, 1, 600, '2016-06-01T20:00:00Z', archiveId, '2016-06-01T20:00:00Z', archiveId]]
+      : [];
+    const pw = {
+      d1ConfiguredRoots: () => (covered ? ['b1', 'b2', 'b3', 'b4', 'b5', 'b6'] : ['b1', 'b2', 'b3', 'b4', 'b5']),
+      d1CoveragePlan: (_mid: string, unique: Array<{ instanceId: string }>) => {
+        const cutoff = covered ? 6_000_000_000 : 5_000_000_000;
+        const games = new Map<string, string>();
+        for (const game of unique) {
+          games.set(game.instanceId, Number(game.instanceId) <= cutoff ? 'covered:d1' : 'uncovered:above');
+        }
+        return { coverage: { complete: false, coveredInstances: covered ? 1 : 0 }, games };
+      },
+      fillD1Names: async () => undefined,
+      getPartners: async (_ids: string[], instances: Array<{ instanceId: string }>) => {
+        const rows = archivePartner().filter((row) => instances.some((game) => game.instanceId === row[4]));
+        const capture = currentD1Capture();
+        if (capture) capture.partners = rows;
+        return {
+          partners: rows.map((row) => ({
+            membershipId: row[0],
+            displayName: 'hollz333',
+            activitiesTogether: row[1],
+            timeTogetherSeconds: row[2],
+            firstPlayedTogether: row[3] || undefined,
+            firstInstanceId: row[4] || undefined,
+            lastPlayedTogether: row[5] || undefined,
+            lastInstanceId: row[6] || undefined,
+          })),
+          totalPartners: rows.length,
+          coverage: { complete: false, coveredInstances: rows.length },
+        };
+      },
+    };
+    const archive = { getPlayerActivitiesMultiTier: async () => ({ activities }) };
+    const fill = {
+      bungie,
+      store,
+      account: async () => ({ membershipType: 2, characterIds: ['2305843009213693952'] }),
+    };
+    try {
+      const firstBuild = await buildD1Summary({
+        archive: archive as never,
+        pw: pw as never,
+        mid: SELF,
+        rootsFp: 'b1;b2;b3;b4;b5',
+        caveat: 'note',
+        job: fakeJob(),
+        signal: { aborted: false },
+        membershipType: 2,
+        fill,
+      });
+      // Above the 5-root cutoff, the archive game is a Bungie fill.
+      expect(Number(firstBuild.partners.find((p) => p.membershipId === PARTNER)?.activitiesTogether)).toBe(2);
+      expect(Number(firstBuild.partners.find((p) => p.membershipId === PARTNER)?.timeTogetherSeconds)).toBe(2400);
+
+      covered = true;
+      const refreshed = await buildD1Summary({
+        archive: archive as never,
+        pw: pw as never,
+        mid: SELF,
+        rootsFp: 'b1;b2;b3;b4;b5;b6',
+        caveat: 'note',
+        job: fakeJob(),
+        signal: { aborted: false },
+        membershipType: 2,
+        previous: firstBuild,
+        fill,
+      });
+      const partner = refreshed.partners.find((p) => p.membershipId === PARTNER);
+      expect(Number(partner?.activitiesTogether)).toBe(2);
+      expect(Number(partner?.timeTogetherSeconds)).toBe(2400);
+      const filledIds = (refreshed.bungieFilled || []).map((row) => row[0]);
+      expect(filledIds).toEqual([bungieId]);
+      expect(new Set(filledIds).size).toBe(filledIds.length);
+      expect(refreshed.incremental?.partners).toEqual(archivePartner());
     } finally {
       try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* Windows handles */ }
     }

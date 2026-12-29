@@ -103,7 +103,14 @@ export async function d1HistoryAbove(
       const url =
         `https://www.bungie.net/d1/Platform/Destiny/Stats/ActivityHistory/` +
         `${account.membershipType}/${membershipId}/${characterId}/?count=250&page=${page}&mode=0`;
-      const response = await b.get(url);
+      let response: unknown;
+      try {
+        response = await b.get(url);
+      } catch (e: unknown) {
+        // Same per-character skip as D2 historyAbove: a private or missing character does not fail the build.
+        if (/Privacy|NotFound/i.test(String((e as { errorStatus?: unknown })?.errorStatus))) break;
+        throw e;
+      }
       const { activities, hasMore } = d1Activities(response);
       let sawAtOrBelow = false;
       for (const raw of activities) {

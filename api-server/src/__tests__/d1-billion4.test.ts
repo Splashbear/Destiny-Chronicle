@@ -52,9 +52,8 @@ describe('D1 billion 4 multi-root', () => {
   test('3000000001 and 4000000000 map to root 3 when 4 roots configured; 4000000001 uncovered; 3 roots leave 3000000001 uncovered', () => {
     expect(d1MaxInstanceId(4)).toBe(4_000_000_000);
     expect(d1MaxInstanceId(3)).toBe(3_000_000_000);
-    expect(d1CoverageCaveat(4)).toContain('billions 1-4');
-    expect(d1CoverageCaveat(4)).toContain('1-4B');
-    expect(d1CoverageCaveat(4)).toContain('Oct 2015');
+    expect(d1CoverageCaveat(4)).toContain('Destiny 1: archive games through ~Oct 2015');
+    expect(d1CoverageCaveat(4)).toContain('Newer D1 games come from Bungie.');
     expect(d1RootIndexesForInstanceId(3_000_000_001, 4)).toEqual([3]);
     expect(d1RootIndexesForInstanceId(4_000_000_000, 4)).toEqual([3]);
     expect(d1RootIndexesForInstanceId(4_000_000_001, 4)).toEqual([]);
@@ -114,9 +113,11 @@ describe('D1 billion 4 multi-root', () => {
 
     const result = await svc.getPlayerActivitiesMultiTier(TEST_MID, { game: 'D1', limit: 100 });
     expect(result.tier.source).toBe('d1_act');
-    expect(result.tier.notes!.some(n => n.includes('billions 1-4'))).toBe(true);
-    expect(d1CoverageCaveat(4)).toContain('1-4B');
-    expect(d1CoverageCaveat(4)).toContain('Oct 2015');
+    expect(result.tier.notes!.some(n => n.includes('Destiny 1: archive games through ~Oct 2015'))).toBe(true);
+    expect(result.tier.notes!.some(n => n.includes('Newer D1 games come from Bungie.'))).toBe(true);
+    expect(result.tier.level).toBe('partial');
+    expect(d1CoverageCaveat(4)).toContain('Destiny 1: archive games through ~Oct 2015');
+    expect(d1CoverageCaveat(4)).toContain('Newer D1 games come from Bungie.');
 
     const ids = result.activities.map(a => a.instance_id);
     expect(ids.filter(id => id === '100001').length).toBe(1);

@@ -62,6 +62,8 @@ const D1_COVERAGE_END_BY_ROOTS: Record<number, string> = {
   3: '~Jul 2015',
   4: '~Oct 2015',
   5: '~May 14 2016',
+  // Billion 6 archive max(period) is 2016-12-18. No billion 7 root is published, so 7 stays unknown.
+  6: '~Dec 18 2016',
 };
 
 /**

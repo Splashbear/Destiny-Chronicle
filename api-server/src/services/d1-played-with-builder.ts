@@ -328,14 +328,22 @@ async function buildInner(opts: D1BuildOptions): Promise<D1PlayedWithCached> {
   }
 
   if (signal.aborted) throw new Error('aborted');
+  const currentPrevious = isCurrentD1Summary(previous) ? previous : undefined;
+  // Incremental state keeps the full archive-only partner list. Displayed partners may already
+  // include an earlier Bungie fill and are capped, so the fill merge must not start from them.
+  const archivePartners = state?.partners;
+  const baseIncludesBungie = !archivePartners && !!currentPrevious?.bungieFilled?.length &&
+    result.partners === (currentPrevious.partners as unknown as PartnerRow[]);
   const filled = await fillD1FromBungie({
     opts,
     mid,
     membershipType,
     unique,
     result,
-    previous: isCurrentD1Summary(previous) ? previous : undefined,
-    partnersAlreadyIncludeBungie: timing.buildMode === 'unchanged',
+    previous: currentPrevious,
+    archivePartners,
+    archiveNames: state?.indexNames,
+    baseIncludesBungie,
   });
   result = filled.result;
   if (filled.membershipType != null) membershipType = filled.membershipType;
@@ -404,7 +412,11 @@ async function fillD1FromBungie(args: {
   unique: PlayerInstance[];
   result: PlayedWithResult;
   previous?: D1PlayedWithCached;
-  partnersAlreadyIncludeBungie: boolean;
+  /** Full archive-only partners. Displayed result.partners may be capped or already Bungie-filled. */
+  archivePartners?: D1StoredPartner[];
+  archiveNames?: Record<string, string>;
+  /** True only when the partner list passed in already contains the earlier Bungie fill. */
+  baseIncludesBungie: boolean;
 }): Promise<{
   result: PlayedWithResult;
   games: number;
@@ -415,19 +427,54 @@ async function fillD1FromBungie(args: {
   const { opts, mid, unique, previous } = args;
   let { result, membershipType } = args;
   const previousFilled = previous?.bungieFilled || [];
+  const previousMissing = previous?.bungieMissing || [];
+  const keepPreviousBungie = (bungie: 'partial' | 'unavailable') => {
+    const partners = previous?.bungieFilled?.length && previous.partners?.length
+      ? previous.partners as unknown as PartnerRow[]
+      : result.partners;
+    const totalPartners = previous?.bungieFilled?.length
+      ? Math.max(Number(previous.totalPartners) || 0, Number(result.totalPartners) || 0, partners.length)
+      : result.totalPartners;
+    return {
+      result: {
+        ...result,
+        partners,
+        totalPartners,
+        coverage: {
+          ...(result.coverage || {}),
+          complete: false,
+          bungie,
+          bungieGames: previousFilled.length,
+          bungieMissing: previousMissing.length,
+        },
+      },
+      games: previous?.bungieFilled?.length ? previous.games : unique.length,
+      membershipType,
+      bungieFilled: previousFilled,
+      bungieMissing: previousMissing,
+    };
+  };
+
   if (!opts.fill) {
+    // A rebuild without a Bungie client must not drop fills already stored on the summary.
+    if (previousFilled.length || previousMissing.length) return keepPreviousBungie('partial');
     return {
       result,
       games: unique.length,
       membershipType,
-      bungieFilled: args.partnersAlreadyIncludeBungie ? previousFilled : [],
-      bungieMissing: previous?.bungieMissing || [],
+      bungieFilled: [],
+      bungieMissing: [],
     };
   }
 
-  const account = await opts.fill.account(mid, membershipType);
+  let account: D1FillAccount | null = null;
+  try {
+    account = await opts.fill.account(mid, membershipType);
+  } catch {
+    account = null;
+  }
   if (!account || !account.characterIds.length) {
-    throw new Error('Bungie did not return the active D1 characters. Try again later.');
+    return keepPreviousBungie('unavailable');
   }
   if (membershipType != null && membershipType !== account.membershipType) {
     throw new Error('D1 account does not match the requested platform');
@@ -477,16 +524,17 @@ async function fillD1FromBungie(args: {
     opts.fill.parallel ?? 10
   ));
 
-  const already = new Set(args.partnersAlreadyIncludeBungie ? previousFilled.map((row) => row[0]) : []);
+  // Re-apply every cached Bungie game onto the archive-only base. Skipping by buildMode
+  // double-counted refreshes whose displayed partners already included the earlier fill.
   const names = new Map<string, string>();
   const added: D1StoredPartner[] = [];
-  const filledRows: Array<[string, number, string]> = args.partnersAlreadyIncludeBungie ? [...previousFilled] : [];
-  const filledIds = new Set(filledRows.map((row) => row[0]));
+  const filledRows: Array<[string, number, string]> = [];
+  const filledIds = new Set<string>();
   let socialSkips = 0;
 
   for (const [iid, hist] of historyById) {
     if (opts.signal.aborted) throw new Error('aborted');
-    if (already.has(iid) || filledIds.has(iid)) continue;
+    if (filledIds.has(iid)) continue;
     const stored = opts.fill.store.get(iid);
     if (!stored) {
       failed.add(iid);
@@ -517,15 +565,15 @@ async function fillD1FromBungie(args: {
     failed.delete(iid);
   }
 
-  if (added.length) {
-    const merged = mergeD1Partners(
-      (result.partners || []).map((p) => partnerTuple(p)),
-      added
-    ).sort((a, b) => b[1] - a[1] || b[2] - a[2] || compareD1PartnerTies(a[3], a[0], b[3], b[0]));
+  const archiveBase = args.archivePartners
+    ?? (args.baseIncludesBungie ? null : (result.partners || []).map((p) => partnerTuple(p)));
+  if (archiveBase && added.length) {
+    const merged = mergeD1Partners(archiveBase, added)
+      .sort((a, b) => b[1] - a[1] || b[2] - a[2] || compareD1PartnerTies(a[3], a[0], b[3], b[0]));
     const priorNames = new Map((result.partners || []).map((p) => [p.membershipId, p.displayName]));
     const partners: PartnerRow[] = merged.slice(0, D1_PW_CACHE_CEILING).map((p) => ({
       membershipId: p[0],
-      displayName: priorNames.get(p[0]) || names.get(p[0]) || '',
+      displayName: priorNames.get(p[0]) || args.archiveNames?.[p[0]] || names.get(p[0]) || '',
       activitiesTogether: p[1],
       timeTogetherSeconds: p[2],
       firstPlayedTogether: p[3] || undefined,
@@ -536,10 +584,47 @@ async function fillD1FromBungie(args: {
     if (typeof opts.pw.fillD1Names === 'function') await opts.pw.fillD1Names(partners);
     result = {
       partners,
-      // TODO: partners past D1_PW_CACHE_CEILING that also appear in Bungie games are still undercounted.
       totalPartners: Math.max(Number(result.totalPartners) || 0, merged.length),
       coverage: result.coverage,
     };
+  } else if (archiveBase && !added.length && previousFilled.length && previous?.partners?.length) {
+    // Re-applying the fill produced no rows. Keep the earlier Bungie partners instead of the archive-only display list.
+    result = {
+      partners: previous.partners as unknown as PartnerRow[],
+      totalPartners: Math.max(Number(previous.totalPartners) || 0, Number(result.totalPartners) || 0),
+      coverage: result.coverage,
+    };
+  } else if (!archiveBase && added.length) {
+    // No archive-only list: the displayed partners already include the earlier fill.
+    const already = new Set(previousFilled.map((row) => row[0]));
+    const fresh = added.filter((row) => row[4] && !already.has(row[4]));
+    if (fresh.length) {
+      const merged = mergeD1Partners((result.partners || []).map((p) => partnerTuple(p)), fresh)
+        .sort((a, b) => b[1] - a[1] || b[2] - a[2] || compareD1PartnerTies(a[3], a[0], b[3], b[0]));
+      const priorNames = new Map((result.partners || []).map((p) => [p.membershipId, p.displayName]));
+      const partners: PartnerRow[] = merged.slice(0, D1_PW_CACHE_CEILING).map((p) => ({
+        membershipId: p[0],
+        displayName: priorNames.get(p[0]) || names.get(p[0]) || '',
+        activitiesTogether: p[1],
+        timeTogetherSeconds: p[2],
+        firstPlayedTogether: p[3] || undefined,
+        firstInstanceId: p[4] || undefined,
+        lastPlayedTogether: p[5] || undefined,
+        lastInstanceId: p[6] || undefined,
+      }));
+      if (typeof opts.pw.fillD1Names === 'function') await opts.pw.fillD1Names(partners);
+      result = {
+        partners,
+        totalPartners: Math.max(Number(result.totalPartners) || 0, merged.length),
+        coverage: result.coverage,
+      };
+    }
+    for (const row of previousFilled) {
+      if (!filledIds.has(row[0])) {
+        filledRows.push(row);
+        filledIds.add(row[0]);
+      }
+    }
   }
 
   const missing = [...failed].filter((id) => historyById.has(id));
