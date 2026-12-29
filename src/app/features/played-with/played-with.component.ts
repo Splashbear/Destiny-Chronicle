@@ -95,6 +95,35 @@ export function formatBuildProgress(
   return '';
 }
 
+const D1_PROGRESS_ORDER: Record<PlayedWithBuildProgress['stage'], number> = {
+  loading_games: 0,
+  scanning: 1,
+  cap_times: 2,
+  ranking: 3,
+  bungie_history: 4,
+  bungie_pgcrs: 5,
+};
+
+/** True when a D1 poll reports an earlier point of the same build than the one already shown. */
+function isEarlierD1Progress(next: PlayedWithBuildProgress, previous: PlayedWithBuildProgress): boolean {
+  const nextStage = D1_PROGRESS_ORDER[next.stage];
+  const previousStage = D1_PROGRESS_ORDER[previous.stage];
+  if (nextStage === undefined || previousStage === undefined) return false;
+  if (nextStage !== previousStage) return nextStage < previousStage;
+  if (next.stage === 'scanning' || next.stage === 'cap_times') {
+    if (!previous.batchesTotal) return false;
+    if (!next.batchesTotal) return true;
+    return (next.batchesDone || 0) / next.batchesTotal < (previous.batchesDone || 0) / previous.batchesTotal;
+  }
+  if (next.stage === 'loading_games') {
+    return (next.accountsLoaded || 0) < (previous.accountsLoaded || 0);
+  }
+  if (next.stage === 'bungie_pgcrs') {
+    return (next.pgcrsDone || 0) < (previous.pgcrsDone || 0);
+  }
+  return false;
+}
+
 export function membershipIdsKey(ids: readonly string[] | null | undefined): string {
   if (!Array.isArray(ids)) {
     return '';
@@ -162,6 +191,8 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
   buildingStatus = '';
   /** Real progress line from the server (empty when it has none). */
   buildingProgress = '';
+  /** Furthest progress shown for the current build; also drives the progress bar. */
+  buildingProgressData: PlayedWithBuildProgress | null = null;
   /** Summary build exceeded MAX_BUILD_WAIT_MS; stop polling and tell the user. */
   buildTimedOut = false;
   prefetchActive = false;
@@ -521,7 +552,7 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
     return this.sortDirection === 'desc' ? ' ↓' : ' ↑';
   }
 
-  private async reload(): Promise<void> {
+  private async reload(poll = false): Promise<void> {
     const token = ++this.reloadToken;
     this.subs.unsubscribe();
     this.subs = new Subscription();
@@ -544,8 +575,10 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
     }
 
     const keepTable = this.sortedPartners.length > 0;
-    this.loading = !keepTable;
-    if (!keepTable) {
+    // A poll of the same build keeps the visible panel and its last progress until the response arrives.
+    const keepBuilding = poll && this.building;
+    this.loading = !keepTable && !keepBuilding;
+    if (!keepTable && !keepBuilding) {
       this.building = false;
       this.buildingStatus = '';
       this.session = null;
@@ -622,7 +655,7 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
         : PlayedWithComponent.POLL_MS;
       this.pollTimer = setTimeout(() => {
         if (token === this.reloadToken) {
-          void this.reload();
+          void this.reload(true);
         }
       }, delay);
       return;
@@ -663,6 +696,7 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
   }
 
   private applySession(session: FireteamStatsSession): void {
+    const wasBuilding = this.building;
     this.session = session;
     this.coverage = session.coverage;
     this.applySort();
@@ -674,9 +708,21 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
     this.loading = false;
     this.building = !!session.pendingBuild;
     this.buildingStatus = session.pendingStatus || '';
-    this.buildingProgress = session.pendingBuild
-      ? formatBuildProgress(session.pendingStatus, session.pendingPosition, session.pendingProgress)
+    let progress = session.pendingBuild ? session.pendingProgress ?? null : null;
+    let text = session.pendingBuild
+      ? formatBuildProgress(session.pendingStatus, session.pendingPosition, progress)
       : '';
+    if (session.pendingBuild && this.game === 'D1' && wasBuilding && this.buildingProgress) {
+      const previous = this.buildingProgressData;
+      const regressed = !text ||
+        (!!previous && (!progress || isEarlierD1Progress(progress, previous)));
+      if (regressed) {
+        progress = previous;
+        text = this.buildingProgress;
+      }
+    }
+    this.buildingProgressData = progress;
+    this.buildingProgress = text;
     this.cdr.markForCheck();
   }
 

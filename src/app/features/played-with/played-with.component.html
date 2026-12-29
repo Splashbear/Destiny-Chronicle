@@ -53,11 +53,11 @@
     </div>
     <p *ngIf="buildingProgress" class="text-sm text-amber-200 font-mono break-words" role="status" aria-live="polite">{{ buildingProgress }}</p>
     <progress
-      *ngIf="game === 'D1' && session?.pendingProgress?.stage === 'scanning' && session?.pendingProgress?.batchesTotal"
+      *ngIf="game === 'D1' && buildingProgressData?.stage === 'scanning' && buildingProgressData?.batchesTotal"
       class="w-full h-2"
       aria-label="Destiny 1 Played With progress"
-      [value]="session?.pendingProgress?.batchesDone || 0"
-      [max]="session?.pendingProgress?.batchesTotal || 1"></progress>
+      [value]="buildingProgressData?.batchesDone || 0"
+      [max]="buildingProgressData?.batchesTotal || 1"></progress>
     <p class="text-xs text-slate-400">{{ uiI18n.t('playedWith.buildingHint') }}</p>
   </div>
 
