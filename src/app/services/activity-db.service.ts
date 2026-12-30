@@ -29,6 +29,7 @@ import { sumStoredActivityTime } from '../utils/sum-stored-activity-time';
 import { dedupeByInstanceId, isD2SocialSpace, isSocialActivity } from '../utils/activity-history-filters';
 import { countedActivityRows, isHollowD1ArchiveStub } from '../utils/counted-activity-rows';
 import { ARCHIVE_PGCR_MAX_PARALLEL, isPgcrCooldownError } from '../utils/pgcr-fetch-policy';
+import { ArchivePgcrBatchService } from '../core/data/archive-pgcr-batch.service';
 import { activityMatchesMembershipGame } from '../utils/membership-game-idb';
 import { canonicalAccountKey } from '../utils/account-key';
 import { flawlessFromPgcr, soloFromPgcr } from '../utils/solo-from-pgcr';
@@ -526,7 +527,8 @@ export class ActivityDbService extends Dexie {
     private manifest: DestinyManifestService,
     private bungieService: BungieApiService,
     private pgcrCacheService: PGCRCacheService,
-    private http: HttpClient
+    private http: HttpClient,
+    private archivePgcrBatch?: ArchivePgcrBatchService
   ) {
     // Bump DB name to V4 so we can redefine the favorites schema with an auto-increment primary key.
     // This avoids the historical bug where `membershipId` was the primary key, which prevented
@@ -2763,6 +2765,7 @@ export class ActivityDbService extends Dexie {
         });
       }
     } catch (error) {
+      if (error instanceof ArchivePgcrScanCancelled) throw error;
       if (isPgcrCooldownError(error)) throttled = true;
       console.warn('[PGCR] Batch processing failed, falling back to individual processing:', error);
       // Fallback to individual processing if batch fails
@@ -2789,6 +2792,67 @@ export class ActivityDbService extends Dexie {
    * 429/503 with bounded `Retry-After` / exponential backoff).
    * Tracks `failedIds` and `throttled` so callers never silently drop Firsts.
    */
+  /**
+   * Bulk archive read for Firsts scans through archive-only batches.
+   * Returns null when the API does not support archive-only batches, so the
+   * caller keeps today's per-id behaviour. Ids the archive cannot supply
+   * (missing, timed out twice, or batch failed) go through the existing
+   * Bungie fallback one at a time. Throws ArchivePgcrScanCancelled when the
+   * lookup changed while the scan was running.
+   */
+  private async fetchPgcrsViaArchiveBatch(
+    instanceIds: string[],
+    game: 'D1' | 'D2',
+    label: string
+  ): Promise<Map<string, any> | null> {
+    if (!this.archivePgcrBatch) return null;
+    const gen = this.archivePgcrBatch.currentGeneration();
+    const isStale = () => this.archivePgcrBatch!.currentGeneration() !== gen;
+    const outcome = await this.archivePgcrBatch.fetchArchiveOnly(instanceIds, game, { isStale });
+    if (!outcome.supported) return null;
+    if (outcome.cancelled || isStale()) throw new ArchivePgcrScanCancelled();
+    const result = new Map<string, any>();
+    const cacheRows: Array<{ id: string; data: any; isD1?: boolean }> = [];
+    for (const [id, pgcr] of outcome.found) {
+      result.set(id, pgcr);
+      cacheRows.push({ id, data: pgcr, isD1: game === 'D1' });
+    }
+    const fallbackIds = Array.from(new Set(outcome.toBungie));
+    const chunks = this.chunkArray(fallbackIds, ARCHIVE_PGCR_MAX_PARALLEL);
+    for (const chunk of chunks) {
+      if (isStale()) throw new ArchivePgcrScanCancelled();
+      const settled = await Promise.allSettled(
+        chunk.map(async instanceId => {
+          // Archive already answered for this id, so go straight to Bungie.
+          const pgcr = await firstValueFrom(
+            this.bungieService.getPGCR(instanceId, game === 'D1', { source: 'live', isStale })
+          );
+          return { instanceId, pgcr };
+        })
+      );
+      for (const r of settled) {
+        if (r.status === 'fulfilled' && r.value?.pgcr) {
+          result.set(r.value.instanceId, r.value.pgcr);
+          cacheRows.push({ id: r.value.instanceId, data: r.value.pgcr, isD1: game === 'D1' });
+        } else if (r.status === 'rejected') {
+          console.warn('[' + label + '] Bungie fallback failed for PGCR:', r.reason);
+          this.archivePgcrBatch?.markFirstsIncomplete();
+        } else {
+          this.archivePgcrBatch?.markFirstsIncomplete();
+        }
+      }
+    }
+    if (isStale()) throw new ArchivePgcrScanCancelled();
+    if (cacheRows.length > 0) {
+      try {
+        await this.pgcrCacheService.setBatch(cacheRows);
+      } catch (cacheError) {
+        console.warn('[' + label + '] Failed to cache PGCRs:', cacheError);
+      }
+    }
+    return result;
+  }
+
   private async fetchMissingPGCRs(
     instanceIds: string[],
     game: 'D1' | 'D2'
@@ -2798,6 +2862,16 @@ export class ActivityDbService extends Dexie {
     const pgcrData: Array<{ id: string; data: any; requestedMemberId?: string }> = [];
     const uniqueIds = Array.from(new Set(instanceIds.map(id => String(id)).filter(Boolean)));
     let throttled = false;
+
+    if (uniqueIds.length > 0) {
+      const batched = await this.fetchPgcrsViaArchiveBatch(uniqueIds, game, 'PGCR');
+      if (batched) {
+        for (const id of uniqueIds) {
+          if (!batched.has(id)) failedIds.add(id);
+        }
+        return { data: batched, failedIds, throttled };
+      }
+    }
 
     const concurrencyLimit = ARCHIVE_PGCR_MAX_PARALLEL;
     const chunks = this.chunkArray(uniqueIds, concurrencyLimit);
@@ -3075,7 +3149,12 @@ export class ActivityDbService extends Dexie {
         // Check which PGCRs are missing from cache
         const missingIds = await this.pgcrCacheService.getMissingPGCRs(instanceIds);
         
-        if (missingIds.length > 0) {
+        const batchedDungeon = missingIds.length > 0
+          ? await this.fetchPgcrsViaArchiveBatch(missingIds, 'D2', 'DungeonSoloFirsts')
+          : null;
+        if (batchedDungeon) {
+          batchedDungeon.forEach((pgcr, id) => pgcrMap.set(id, pgcr));
+        } else if (missingIds.length > 0) {
           // Fetch missing PGCRs from API in batch (with concurrency limit)
           const concurrencyLimit = 3;
           const chunks = this.chunkArray(missingIds, concurrencyLimit);
@@ -3101,6 +3180,7 @@ export class ActivityDbService extends Dexie {
           }
         }
       } catch (error) {
+        if (error instanceof ArchivePgcrScanCancelled) throw error;
         console.warn('[DungeonSoloFirsts] Batch PGCR fetch failed, will use individual lookups:', error);
       }
     }
@@ -3154,7 +3234,9 @@ export class ActivityDbService extends Dexie {
       let flawless = false;
       let fireteamFlawless: boolean | null = null;
 
+      let dungeonPgcrSeen = false;
       if (instanceId && pgcrMap.has(instanceId)) {
+        dungeonPgcrSeen = true;
         // Use cached/fetched PGCR data
         const pgcr = pgcrMap.get(instanceId);
         const result = this.detectSoloFromPGCRWithData(activity, pgcr, membershipId);
@@ -3173,6 +3255,7 @@ export class ActivityDbService extends Dexie {
               (pgcrMap.has(instanceId) ? pgcrMap.get(instanceId) : null) ||
               (await this.pgcrCacheService.getD2PGCR(instanceId));
             if (fbPgcr) {
+              dungeonPgcrSeen = true;
               pgcrMap.set(String(instanceId), fbPgcr);
               fireteamFlawless = flawlessFromPgcr(fbPgcr);
             }
@@ -3180,6 +3263,15 @@ export class ActivityDbService extends Dexie {
             // Non-fatal; solo detection already ran.
           }
         }
+      }
+
+      if (instanceId && !dungeonPgcrSeen && this.archivePgcrBatch) {
+        try {
+          if (await this.pgcrCacheService.getD2PGCR(instanceId)) dungeonPgcrSeen = true;
+        } catch {
+          /* treat as unavailable */
+        }
+        if (!dungeonPgcrSeen) this.archivePgcrBatch.markFirstsIncomplete();
       }
 
       const activityDate = new Date(activity.period).getTime();
@@ -3630,7 +3722,12 @@ export class ActivityDbService extends Dexie {
     try {
       pgcrMap = await this.pgcrCacheService.getBatch(instanceIds);
       const missing = await this.pgcrCacheService.getMissingPGCRs(instanceIds);
-      if (missing.length > 0) {
+      const batchedRaid = missing.length > 0
+        ? await this.fetchPgcrsViaArchiveBatch(missing, 'D2', 'RaidFlawless')
+        : null;
+      if (batchedRaid) {
+        batchedRaid.forEach((pgcr, id) => pgcrMap.set(id, pgcr));
+      } else if (missing.length > 0) {
         const chunks = this.chunkArray(missing, 3);
         for (const chunk of chunks) {
           const results = await Promise.allSettled(
@@ -3653,6 +3750,7 @@ export class ActivityDbService extends Dexie {
         }
       }
     } catch (error) {
+      if (error instanceof ArchivePgcrScanCancelled) throw error;
       console.warn('[RaidFlawless] Batch PGCR fetch failed:', error);
     }
 
@@ -3671,6 +3769,7 @@ export class ActivityDbService extends Dexie {
           pgcr = undefined;
         }
       }
+      if (!pgcr) this.archivePgcrBatch?.markFirstsIncomplete();
       if (flawlessFromPgcr(pgcr) !== true) continue;
       mergeEarliestFlawlessRaidClear(byBase, {
         baseName,
@@ -4066,3 +4165,11 @@ export class ActivityDbService extends Dexie {
     }
   }
 } 
+
+/** Thrown when a Firsts PGCR scan is abandoned because the lookup changed. */
+export class ArchivePgcrScanCancelled extends Error {
+  constructor() {
+    super('PGCR scan cancelled (lookup changed)');
+    this.name = 'ArchivePgcrScanCancelled';
+  }
+}

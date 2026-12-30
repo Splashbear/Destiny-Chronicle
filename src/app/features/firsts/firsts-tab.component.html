@@ -41,6 +41,9 @@
     @if (ps.loadingGuardianFirsts) {
       <p class="text-day-dim">Loading firsts…</p>
     }
+    @if (!ps.loadingGuardianFirsts && firstsIncomplete()) {
+      <p class="text-day-dim" role="status">Some firsts are still incomplete: a few activity details could not be checked yet, so a first may be missing.</p>
+    }
     @if (!ps.loadingGuardianFirsts && textFirsts(); as page) {
       @for (section of page.sections; track section) {
         <section>
