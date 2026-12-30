@@ -121,6 +121,15 @@ export interface InstanceLookupTiming {
 }
 
 /** Result of one game + instance archive lookup. unproven means empty because of a timeout, read error, partial roster, or refused assemble. */
+interface ArchiveBatchState {
+  game: 'D1' | 'D2';
+  pending: Set<string>;
+  leanPartial: Set<string>;
+  found: Map<string, LeanActivity[]>;
+  unproven: Set<string>;
+  deadlineAt: number;
+}
+
 export interface InstanceLookupOutcome {
   rows: LeanActivity[];
   unproven: boolean;
@@ -647,7 +656,8 @@ export class ArchiveService {
       game?: 'D1' | 'D2';
       generationBefore: number;
       lookupStarted: number;
-    }
+    },
+    timeoutMs?: number
   ): Promise<T> {
     const ctx: InstanceLookupCtx = {
       cancelled: false,
@@ -688,7 +698,7 @@ export class ArchiveService {
             if (status) status.timedOut = true;
             const queryInFlight = ctx.running > 0;
             logger.warn('Archive instance lookup timed out; treating as miss', {
-              timeoutMs: this.instanceLookupTimeoutMs,
+              timeoutMs: timeoutMs ?? this.instanceLookupTimeoutMs,
               queryInFlight,
             });
             if (queryInFlight) {
@@ -698,7 +708,7 @@ export class ArchiveService {
               void this.cancelInstanceQuery(ctx);
             }
             resolve(fallback);
-          }, this.instanceLookupTimeoutMs);
+          }, timeoutMs ?? this.instanceLookupTimeoutMs);
         }),
       ]);
     } finally {
@@ -3645,5 +3655,488 @@ export class ArchiveService {
       this.db = null;
       logger.info('DuckDB connection closed');
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Archive-only batch lookup (set-based).
+  //
+  // Resolves many instance ids of one game with a few DuckDB queries instead of one
+  // single-game lookup per id: one lean-file read for all ids, then per D1 root one
+  // played-with band read per band and one act read per set of bucket files, and per D2
+  // root one instance-index read per band and one read per bucket file. The outcome per
+  // id follows the single lookup: full roster = found; completed empty read = proven
+  // missing; partial roster, refused assemble, read error, or deadline = unproven.
+  // ---------------------------------------------------------------------------
+
+  /** Total time one archive-only batch may spend before unfinished ids are reported timed out. */
+  static readonly ARCHIVE_BATCH_DEADLINE_MS = 5000;
+
+  async getActivitiesByInstanceIdsWithStatus(
+    instanceIds: string[],
+    game: 'D1' | 'D2',
+    deadlineMs: number = ArchiveService.ARCHIVE_BATCH_DEADLINE_MS
+  ): Promise<Map<string, InstanceLookupOutcome>> {
+    if (!this.isAvailable() || !this.db) {
+      throw new Error('Archive not available');
+    }
+    const out = new Map<string, InstanceLookupOutcome>();
+    const ids: string[] = [];
+    for (const raw of instanceIds) {
+      const id = String(raw ?? '').trim();
+      if (!/^\d{1,19}$/.test(id) || out.has(id)) continue;
+      const key = game + '|' + id;
+      if (this.readInstanceMiss(key)) {
+        out.set(id, { rows: [], unproven: false });
+        continue;
+      }
+      out.set(id, { rows: [], unproven: true }); // unfinished until proven otherwise
+      ids.push(id);
+    }
+    if (!ids.length) return out;
+
+    const status: InstanceLookupStatus = { timedOut: false, incomplete: false };
+    const state: ArchiveBatchState = {
+      game,
+      pending: new Set(ids),
+      leanPartial: new Set(),
+      found: new Map(),
+      unproven: new Set(),
+      deadlineAt: Date.now() + deadlineMs,
+    };
+    const work = this.withInstanceLookupTimeout(
+      async () => {
+        await this.ensureInstanceDb();
+        await this.loadActivitiesByInstanceIds(state);
+        return true;
+      },
+      false,
+      status,
+      { instanceId: 'batch:' + ids.length, game, generationBefore: this.instanceDbGeneration, lookupStarted: Date.now() },
+      deadlineMs
+    );
+    try {
+      await work;
+    } catch (error) {
+      logger.warn('Archive batch read failed; unfinished ids reported as timed out', { game, error });
+      status.incomplete = true;
+    }
+
+    for (const id of ids) {
+      const rows = state.found.get(id);
+      if (rows && rows.length > 0 && !state.unproven.has(id)) {
+        out.set(id, { rows: [...rows], unproven: false });
+        continue;
+      }
+      const unfinished = state.pending.has(id) || state.unproven.has(id) || status.timedOut;
+      if (unfinished) {
+        out.set(id, { rows: [], unproven: true });
+      } else {
+        out.set(id, { rows: [], unproven: false });
+        this.rememberInstanceMiss(game + '|' + id);
+      }
+    }
+    return out;
+  }
+
+  private batchDeadlinePassed(state: ArchiveBatchState): boolean {
+    return Date.now() >= state.deadlineAt || !!this.instanceLookupCtx.getStore()?.cancelled;
+  }
+
+  private batchAddRows(
+    target: Map<string, Map<string, LeanActivity>>,
+    activity: LeanActivity
+  ): void {
+    const id = String(activity.instance_id ?? '').trim();
+    let byKey = target.get(id);
+    if (!byKey) {
+      byKey = new Map();
+      target.set(id, byKey);
+    }
+    const key = this.activityDedupeKey(activity);
+    const prior = byKey.get(key);
+    if (!prior || this.leanRichness(activity) > this.leanRichness(prior)) byKey.set(key, activity);
+  }
+
+  private async loadActivitiesByInstanceIds(state: ArchiveBatchState): Promise<void> {
+    const { game } = state;
+    // 1) Lean archive, one read for every id.
+    if (this.leanActivitiesPath && state.pending.size) {
+      try {
+        const cols = await this.describeParquetColumns(this.leanActivitiesPath, { via: 'instance' });
+        const selectCols = this.buildLeanActivitySelect(cols);
+        const list = [...state.pending].map((id) => BigInt(id).toString()).join(', ');
+        const rows = await this.instanceDbAll(
+          'SELECT ' + selectCols + ' FROM read_parquet(?, union_by_name = true)' +
+            ' WHERE CAST(instance_id AS BIGINT) IN (' + list + ')' +
+            ' AND lower(CAST(game AS VARCHAR)) = ?',
+          this.leanActivitiesPath,
+          game.toLowerCase()
+        );
+        const byId = new Map<string, Map<string, LeanActivity>>();
+        for (const row of rows) this.batchAddRows(byId, this.mapRowToActivity(row));
+        for (const [id, byKey] of byId) {
+          const idStr = ArchiveService.batchMatchId(id, state.pending);
+          if (!idStr) continue;
+          const acts = [...byKey.values()];
+          if (acts.length > 0 && !isPartialArchiveRoster(acts)) {
+            state.found.set(idStr, acts);
+            state.pending.delete(idStr);
+          } else if (acts.length > 0) {
+            state.leanPartial.add(idStr);
+          }
+        }
+      } catch (err) {
+        if (err instanceof InstanceLookupCancelled) throw err;
+        logger.warn('Archive batch lean read failed; ids stay unproven', { game, error: err });
+        for (const id of state.pending) state.unproven.add(id);
+        state.pending.clear();
+        return;
+      }
+    }
+
+    // 2) Fireteam indexes for whatever the lean file did not settle.
+    if (state.pending.size && !this.batchDeadlinePassed(state)) {
+      if (game === 'D1') {
+        if (this.hasD1Index() && this.enableD1InstanceArchive) {
+          await this.batchD1ViaPlayedWith(state);
+        }
+      } else if (this.enableGapLean) {
+        await this.batchD2AcrossGapRoots(state);
+      }
+    }
+
+    // Same rule as the single lookup: a player-only lean hit with nothing in the indexes is unproven.
+    for (const id of state.leanPartial) {
+      if (state.pending.has(id) && !state.found.has(id)) state.unproven.add(id);
+    }
+    for (const id of state.pending) {
+      if (this.batchDeadlinePassed(state) && !state.found.has(id)) state.unproven.add(id);
+    }
+  }
+
+  private static batchMatchId(value: unknown, candidates: Set<string>): string | null {
+    const s = String(value ?? '').trim();
+    if (candidates.has(s)) return s;
+    try {
+      const b = BigInt(s).toString();
+      for (const c of candidates) if (BigInt(c).toString() === b) return c;
+    } catch {
+      /* not numeric */
+    }
+    return null;
+  }
+
+  private async batchD1ViaPlayedWith(state: ArchiveBatchState): Promise<void> {
+    const pathMod = await import('path');
+    const existing = new Set(filterExistingRoots(this.d1IndexRoots, 'D1 index root'));
+    const hashType = this.bucketHashType || 'VARCHAR';
+    const collected = new Map<string, Map<string, LeanActivity>>();
+    const failed = new Set<string>();
+
+    // root index -> band -> ids
+    const byRoot = new Map<number, Map<number, string[]>>();
+    for (const id of state.pending) {
+      for (const idx of d1RootIndexesForInstanceId(id, this.d1IndexRoots.length)) {
+        const root = this.d1IndexRoots[idx];
+        if (!root || !existing.has(root)) continue;
+        let bands = byRoot.get(idx);
+        if (!bands) byRoot.set(idx, (bands = new Map()));
+        const band = d1PlayedWithBand(id);
+        const list = bands.get(band);
+        if (list) list.push(id);
+        else bands.set(band, [id]);
+      }
+    }
+
+    for (const [idx, bands] of byRoot) {
+      const root = this.d1IndexRoots[idx];
+      if (this.batchDeadlinePassed(state)) break;
+      const membersById = new Map<string, Array<{ membership_id: string; bucket: number }>>();
+      for (const [band, bandIds] of bands) {
+        if (this.batchDeadlinePassed(state)) break;
+        const pwPath = pathMod.join(root, 'pw', 'iid_band=' + band, 'pw.parquet');
+        try {
+          await fs.access(pwPath);
+        } catch {
+          continue;
+        }
+        try {
+          const list = bandIds.map((id) => BigInt(id).toString()).join(', ');
+          const midRows = await this.instanceDbAll(
+            'SELECT DISTINCT CAST(instance_id AS VARCHAR) AS instance_id,' +
+              ' CAST(membership_id AS VARCHAR) AS membership_id,' +
+              ' CAST((hash(CAST(membership_id AS ' + hashType + ')) % 256) AS INTEGER) AS bucket' +
+              ' FROM read_parquet(?) WHERE CAST(instance_id AS BIGINT) IN (' + list + ')',
+            pwPath.replace(/\\/g, '/')
+          );
+          for (const r of midRows) {
+            const id = ArchiveService.batchMatchId(r.instance_id, state.pending);
+            const membership_id = String(r.membership_id || '').trim();
+            const bucket = Number(r.bucket);
+            if (!id || !membership_id || membership_id === '0' || !Number.isFinite(bucket)) continue;
+            const arr = membersById.get(id);
+            if (arr) arr.push({ membership_id, bucket });
+            else membersById.set(id, [{ membership_id, bucket }]);
+          }
+        } catch (err) {
+          if (err instanceof InstanceLookupCancelled) throw err;
+          logger.error('Archive batch D1 band read error; ids unproven', { root, band, error: err });
+          for (const id of bandIds) failed.add(id);
+        }
+      }
+
+      const bucketsById = new Map<string, Set<number>>();
+      const allBuckets = new Set<number>();
+      for (const [id, members] of membersById) {
+        if (members.length > this.d1InstanceMaxRoster) {
+          failed.add(id); // refused assemble, same as single lookup
+          continue;
+        }
+        const set = new Set(members.map((m) => m.bucket));
+        bucketsById.set(id, set);
+        for (const b of set) allBuckets.add(b);
+      }
+      if (!allBuckets.size || this.batchDeadlinePassed(state)) {
+        for (const id of failed) state.unproven.add(id);
+        continue;
+      }
+      const actPaths: string[] = [];
+      let sample: string | null = null;
+      for (const bucket of allBuckets) {
+        const actPath = pathMod.join(root, 'act', 'mid_bucket=' + bucket, 'instances.parquet');
+        try {
+          await fs.access(actPath);
+          actPaths.push(actPath.replace(/\\/g, '/'));
+          if (!sample) sample = actPath;
+        } catch {
+          /* sparse bucket */
+        }
+      }
+      if (!actPaths.length || !sample) continue;
+      try {
+        const cols = await this.describeParquetColumns(sample, { via: 'instance' });
+        const selectCols = this.buildLeanActivitySelect(cols);
+        const listSql = actPaths.map((p) => "'" + p.replace(/'/g, "''") + "'").join(', ');
+        const ids = [...bucketsById.keys()].map((id) => BigInt(id).toString()).join(', ');
+        const rows = await this.instanceDbAll(
+          'SELECT ' + selectCols + ' FROM read_parquet([' + listSql + '], union_by_name = true)' +
+            ' WHERE CAST(instance_id AS BIGINT) IN (' + ids + ')'
+        );
+        for (const row of rows) {
+          const activity = { ...this.mapRowToActivity(row), game: 'D1' as const };
+          this.batchAddRows(collected, activity);
+        }
+      } catch (err) {
+        if (err instanceof InstanceLookupCancelled) throw err;
+        logger.error('Archive batch D1 act read error; ids unproven', { root, error: err });
+        for (const id of bucketsById.keys()) failed.add(id);
+      }
+    }
+
+    for (const id of state.pending) {
+      const match = ArchiveService.batchMatchId(id, new Set(collected.keys()));
+      const rows = match ? [...(collected.get(match)?.values() ?? [])] : [];
+      if (failed.has(id)) {
+        state.unproven.add(id);
+        continue;
+      }
+      if (rows.length > 0 && isPartialArchiveRoster(rows)) {
+        state.unproven.add(id);
+        continue;
+      }
+      if (rows.length > 0) {
+        state.found.set(id, rows);
+      }
+    }
+    for (const id of [...state.pending]) {
+      if (state.found.has(id) || state.unproven.has(id)) state.pending.delete(id);
+    }
+    // ids with no rows and no failure are proven missing once every root was read
+    if (this.batchDeadlinePassed(state)) {
+      for (const id of state.pending) state.unproven.add(id);
+    }
+    state.pending.clear();
+  }
+
+  private async batchD2AcrossGapRoots(state: ArchiveBatchState): Promise<void> {
+    const pathMod = await import('path');
+    const existingRoots = filterExistingRoots(this.configuredGapRoots(), 'Gap index root');
+    this.maybeRefreshGapRootRanges();
+    if (this.gapRootFingerprintCheck) await this.gapRootFingerprintCheck;
+    if (this.instanceDbArchiveResetPending) await this.ensureInstanceDb();
+    const quote = (p: string) => "'" + p.replace(/\\/g, '/').replace(/'/g, "''") + "'";
+    const collected = new Map<string, LeanActivity[]>();
+    const done = new Set<string>();
+
+    for (const root of existingRoots) {
+      const open = [...state.pending].filter((id) => !done.has(id));
+      if (!open.length || this.batchDeadlinePassed(state)) break;
+      const sample = await this.findFirstInstanceParquet(root, false);
+      if (!sample) continue;
+      const candidates = new Set(open);
+      const rootRows = new Map<string, Map<string, LeanActivity>>();
+      const index = this.gapRootIndexes.get(root);
+      let answered = false;
+      if (index) {
+        try {
+          const provenAbsentOk = async () => (await fingerprintRoot(root)) === index.manifest.fingerprint;
+          const byBand = new Map<number, string[]>();
+          const absentHere: string[] = [];
+          for (const id of open) {
+            const band = instanceIndexBand(BigInt(id));
+            if (!index.bands.has(band)) {
+              absentHere.push(id);
+              continue;
+            }
+            const list = byBand.get(band);
+            if (list) list.push(id);
+            else byBand.set(band, [id]);
+          }
+          const membersById = new Map<string, Array<{ membership_id: string; mid_bucket: number }>>();
+          let damaged = false;
+          for (const [band, bandIds] of byBand) {
+            if (this.batchDeadlinePassed(state)) break;
+            const bandFiles = await listInstanceIndexBandFiles(root, band);
+            if (!bandFiles.length) {
+              damaged = true;
+              break;
+            }
+            const list = bandIds.map((id) => BigInt(id).toString()).join(', ');
+            const members = await this.instanceDbAll(
+              'SELECT CAST(instance_id AS VARCHAR) AS instance_id, CAST(membership_id AS VARCHAR) AS membership_id,' +
+                ' CAST(mid_bucket AS INTEGER) AS mid_bucket FROM read_parquet([' + bandFiles.map(quote).join(', ') + '])' +
+                ' WHERE instance_id IN (' + list + ')'
+            );
+            for (const m of members) {
+              const id = ArchiveService.batchMatchId(m.instance_id, candidates);
+              if (!id) continue;
+              const entry = { membership_id: String(m.membership_id), mid_bucket: Number(m.mid_bucket) };
+              const arr = membersById.get(id);
+              if (arr) arr.push(entry);
+              else membersById.set(id, [entry]);
+            }
+          }
+          if (!damaged) {
+            for (const id of open) {
+              if (!membersById.has(id)) absentHere.push(id);
+            }
+            if (absentHere.length && !(await provenAbsentOk())) {
+              damaged = true; // root changed since the index was built: cannot trust absence
+              this.gapRootIndexes.delete(root);
+              await this.resetInstanceDbForArchiveChange();
+            }
+          }
+          if (!damaged) {
+            // One read per bucket file, for all ids whose players are in it.
+            const perBucket = new Map<number, { ids: Set<string>; members: Set<string> }>();
+            for (const [id, members] of membersById) {
+              for (const m of members) {
+                if (!Number.isInteger(m.mid_bucket) || m.mid_bucket < 0) {
+                  damaged = true;
+                  break;
+                }
+                let b = perBucket.get(m.mid_bucket);
+                if (!b) perBucket.set(m.mid_bucket, (b = { ids: new Set(), members: new Set() }));
+                b.ids.add(id);
+                b.members.add(m.membership_id);
+              }
+            }
+            const cols = await this.describeParquetColumns(sample, { via: 'instance' });
+            const selectCols = this.buildLeanActivitySelect(cols);
+            const types = this.cachedInstanceColumnTypes(sample);
+            const midType = (types.get('membership_id') || '').toUpperCase();
+            for (const [bucket, info] of perBucket) {
+              if (damaged || this.batchDeadlinePassed(state)) break;
+              const file = pathMod.join(root, ROOT_BUCKET_PREFIX + bucket, ROOT_BUCKET_FILE);
+              try {
+                await fs.access(file);
+              } catch {
+                damaged = true;
+                break;
+              }
+              const ids = [...info.ids].map((id) => BigInt(id).toString()).join(', ');
+              const mids = [...info.members].filter((m) => /^\d+$/.test(m));
+              let memberPredicate = '';
+              if (mids.length === info.members.size && mids.length) {
+                if (INTEGER_COLUMN_TYPES.has(midType)) memberPredicate = ' AND membership_id IN (' + mids.join(', ') + ')';
+                else if (midType === 'VARCHAR') memberPredicate = ' AND membership_id IN (' + mids.map((m) => "'" + m + "'").join(', ') + ')';
+              }
+              const rows = await this.instanceDbAll(
+                'SELECT ' + selectCols + ' FROM read_parquet([' + quote(file) + '], hive_partitioning = true, union_by_name = true)' +
+                  ' WHERE CAST(instance_id AS BIGINT) IN (' + ids + ')' + memberPredicate
+              );
+              for (const row of rows) this.batchAddRows(rootRows, forceGapLeanGame(this.mapRowToActivity(row)));
+            }
+            if (!damaged) {
+              // Index promised rows it did not deliver: disagreement, fall back to a scan.
+              for (const [id, members] of membersById) {
+                const got = rootRows.get(id)?.size ?? 0;
+                if (got === 0) {
+                  damaged = true;
+                  break;
+                }
+                void members;
+              }
+            }
+            answered = !damaged;
+          }
+        } catch (err) {
+          if (err instanceof InstanceLookupCancelled) throw err;
+          logger.warn('Archive batch instance index read failed; scanning this root instead', {
+            root: nodePath.basename(root),
+            error: err instanceof Error ? err.message : String(err),
+          });
+          answered = false;
+        }
+      }
+      if (!answered) {
+        if (this.batchDeadlinePassed(state)) break;
+        rootRows.clear();
+        try {
+          const cols = await this.describeParquetColumns(sample, { via: 'instance' });
+          const selectCols = this.buildLeanActivitySelect(cols);
+          const glob = pathMod.join(root, 'mid_bucket=*', 'instances.parquet').replace(/\\/g, '/');
+          const ids = open.map((id) => BigInt(id).toString()).join(', ');
+          const rows = await this.instanceDbAll(
+            'SELECT ' + selectCols + ' FROM read_parquet(?, hive_partitioning = true, union_by_name = true)' +
+              ' WHERE CAST(instance_id AS BIGINT) IN (' + ids + ')',
+            glob
+          );
+          for (const row of rows) this.batchAddRows(rootRows, forceGapLeanGame(this.mapRowToActivity(row)));
+        } catch (err) {
+          if (err instanceof InstanceLookupCancelled) throw err;
+          logger.error('Archive batch root scan error; ids unproven', { root, error: err });
+          for (const id of open) state.unproven.add(id);
+          continue;
+        }
+      }
+      for (const id of open) {
+        const rows = [...(rootRows.get(id)?.values() ?? [])];
+        if (!rows.length) continue;
+        const prior = collected.get(id) ?? [];
+        // Merge roots like the single lookup: keep richer rows per player.
+        const merged = new Map<string, LeanActivity>();
+        for (const a of [...prior, ...rows]) {
+          const key = this.activityDedupeKey(a);
+          const p = merged.get(key);
+          if (!p || this.leanRichness(a) > this.leanRichness(p)) merged.set(key, a);
+        }
+        const all = [...merged.values()];
+        collected.set(id, all);
+        if (!isPartialArchiveRoster(all)) done.add(id);
+      }
+    }
+
+    for (const id of state.pending) {
+      const rows = collected.get(id) ?? [];
+      if (rows.length > 0 && isPartialArchiveRoster(rows)) {
+        state.unproven.add(id);
+      } else if (rows.length > 0) {
+        state.found.set(id, rows);
+      } else if (this.batchDeadlinePassed(state)) {
+        state.unproven.add(id);
+      }
+    }
+    state.pending.clear();
   }
 }
