@@ -1,3 +1,4 @@
+import { ArchiveBatchQueueTimeout } from '../services/archive.service';
 import { Router, Request, Response } from 'express';
 import { ArchiveService } from '../services/archive.service';
 import { BungieApiError, BungieApiService, Game, parseGame, resolvePgcrPeriod, unwrapPgcrBody } from '../services/bungie-api.service';
@@ -388,6 +389,14 @@ export function createDcPgcrRouter(
               }
             }
           } catch (error) {
+            if (error instanceof ArchiveBatchQueueTimeout) {
+              // Waited past the queue-wait cap for a batch connection: unproven, ask the client to retry.
+              for (const instanceId of toRead) {
+                if (!out.timedOut.includes(instanceId)) out.timedOut.push(instanceId);
+              }
+              res.setHeader('Retry-After', '1');
+              return res.status(503).json({ ...out, error: 'Archive batch queue busy', timedOut: out.timedOut, queueTimedOut: true });
+            }
             logger.warn('Archive batch lookup failed', { game, error });
             for (const instanceId of toRead) {
               if (!out.found[instanceId] && !out.missing.includes(instanceId) && !out.timedOut.includes(instanceId)) {

@@ -88,6 +88,11 @@ interface InstanceLookupCtx {
   /** Archive-only batch: runs on the batch DuckDB, never touches the single-lookup one. */
   batch?: boolean;
   batchStats?: ArchiveBatchStats;
+  /** Pool connection held by this batch while it runs. */
+  batchConn?: BatchPoolConn;
+  batchQueryStartedAt?: number;
+  /** Set when the batch waited longer than the queue-wait cap for a pool connection. */
+  queueTimedOut?: boolean;
 }
 
 /** One timed step of a single-game archive lookup. Root names are basenames only. */
@@ -191,6 +196,19 @@ interface ArchiveBatchStats {
   interrupted: number;
 }
 
+interface BatchPoolConn {
+  db: Database | null;
+  busy: boolean;
+}
+
+/** Thrown when an archive-only batch waited longer than the queue-wait cap for a pool connection. */
+export class ArchiveBatchQueueTimeout extends Error {
+  constructor() {
+    super('Archive batch queue wait cap exceeded');
+    this.name = 'ArchiveBatchQueueTimeout';
+  }
+}
+
 export class ArchiveService {
   private leanActivitiesPath: string;
   private membershipPath: string;
@@ -233,9 +251,10 @@ export class ArchiveService {
   private enqueueInstanceDb = createAsyncQueue();
   private enqueuePwActDb = createAsyncQueue();
   /** Archive-only batch DuckDB (own connection and queue) so batch reads and single lookups never interrupt or queue behind each other. */
-  private batchDb: Database | null = null;
-  private batchDbInit: Promise<Database> | null = null;
-  private enqueueBatchDb = createAsyncQueue();
+  private batchPool: BatchPoolConn[] = [];
+  private batchPoolWaiters: Array<() => void> = [];
+  private readonly batchPoolSize = Math.max(1, Math.min(8, parseInt(process.env.PGCR_BATCH_POOL_SIZE || '4', 10) || 4));
+  private readonly batchQueueWaitCapMs = Math.max(1000, parseInt(process.env.PGCR_BATCH_QUEUE_WAIT_CAP_MS || '15000', 10) || 15000);
   /** When false, D1 instance archive lookup always misses (Bungie fallback). */
   private enableD1InstanceArchive =
     (process.env[ENV_KEYS.ENABLE_D1_INSTANCE_ARCHIVE] || 'true').toLowerCase() !== 'false';
@@ -530,49 +549,104 @@ export class ArchiveService {
     });
   }
 
-  private async ensureBatchDb(): Promise<Database> {
-    if (this.batchDb) return this.batchDb;
-    if (!this.batchDbInit) {
-      this.batchDbInit = this.createInstanceDb()
-        .then((db) => {
-          this.batchDb = db;
-          return db;
-        })
-        .finally(() => {
-          this.batchDbInit = null;
-        });
+
+  private async createBatchDb(): Promise<Database> {
+    const db = await Database.create(':memory:');
+    try {
+      // Small per-connection thread count so the pool does not starve single lookups or Played With.
+      const threads = Math.max(1, parseInt(process.env.PGCR_BATCH_DUCKDB_THREADS || '2', 10) || 2);
+      const memLimit = process.env.PGCR_BATCH_DUCKDB_MEMORY || '2GB';
+      await db.all('SET threads=' + threads);
+      await db.all("SET memory_limit='" + memLimit.replace(/'/g, '') + "'");
+      await db.all('SET parquet_metadata_cache=true');
+    } catch (error) {
+      await db.close().catch(() => undefined);
+      throw error;
     }
-    return this.batchDbInit;
+    return db;
   }
 
-  /** Batch DuckDB query on its own queue. Records queue wait vs query time for the batch timing log. */
-  private async batchDbAll(sql: string, ctx: InstanceLookupCtx, ...params: unknown[]): Promise<any[]> {
+  /**
+   * Take one dedicated batch connection. A batch holds it for its whole run, so up to
+   * batchPoolSize batches run in parallel. Waits at most the queue-wait cap.
+   */
+  private async acquireBatchConn(stats: ArchiveBatchStats): Promise<BatchPoolConn | null> {
     const queuedAt = Date.now();
-    return this.enqueueBatchDb(async () => {
-      const stats = ctx.batchStats;
-      if (stats) stats.waitMs += Date.now() - queuedAt;
-      if (ctx.cancelled) throw new InstanceLookupCancelled();
-      const db = await this.ensureBatchDb();
-      if (ctx.cancelled) throw new InstanceLookupCancelled();
-      ctx.running++;
-      const startedAt = Date.now();
-      try {
-        return await withDuckDbRetry(() => db.all(sql, ...params), {
-          onRetry: (error, attempt) => {
-            logger.warn('Retrying batch DuckDB query after transient error', { attempt, error });
-          },
-        });
-      } catch (err) {
-        if (stats && /INTERRUPT/i.test(String((err as Error)?.message ?? err))) stats.interrupted++;
-        throw err;
-      } finally {
-        ctx.running--;
-        if (stats) {
-          stats.queries++;
-          stats.queryMs += Date.now() - startedAt;
+    try {
+      for (;;) {
+        const free = this.batchPool.find((c) => !c.busy);
+        if (free) {
+          free.busy = true;
+          return free;
         }
+        if (this.batchPool.length < this.batchPoolSize) {
+          const conn: BatchPoolConn = { db: null, busy: true };
+          this.batchPool.push(conn);
+          try {
+            conn.db = await this.createBatchDb();
+          } catch (error) {
+            this.batchPool = this.batchPool.filter((c) => c !== conn);
+            this.wakeBatchWaiter();
+            throw error;
+          }
+          return conn;
+        }
+        const remaining = this.batchQueueWaitCapMs - (Date.now() - queuedAt);
+        if (remaining <= 0) return null;
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(() => {
+            this.batchPoolWaiters = this.batchPoolWaiters.filter((w) => w !== wake);
+            resolve();
+          }, remaining);
+          const wake = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+          this.batchPoolWaiters.push(wake);
+        });
       }
-    });
+    } finally {
+      stats.waitMs += Date.now() - queuedAt;
+    }
+  }
+
+  private wakeBatchWaiter(): void {
+    const next = this.batchPoolWaiters.shift();
+    if (next) next();
+  }
+
+  private releaseBatchConn(conn: BatchPoolConn | undefined): void {
+    if (!conn) return;
+    conn.busy = false;
+    this.wakeBatchWaiter();
+  }
+
+  /** Batch query on the connection this batch holds. Records query time for the batch timing log. */
+  private async batchDbAll(sql: string, ctx: InstanceLookupCtx, ...params: unknown[]): Promise<any[]> {
+    const stats = ctx.batchStats;
+    if (ctx.cancelled) throw new InstanceLookupCancelled();
+    const db = ctx.batchConn?.db;
+    if (!db) throw new Error('Batch DuckDB connection is not held');
+    ctx.running++;
+    const startedAt = Date.now();
+    ctx.batchQueryStartedAt = startedAt;
+    try {
+      return await withDuckDbRetry(() => db.all(sql, ...params), {
+        onRetry: (error, attempt) => {
+          logger.warn('Retrying batch DuckDB query after transient error', { attempt, error });
+        },
+      });
+    } catch (err) {
+      if (stats && /INTERRUPT/i.test(String((err as Error)?.message ?? err))) stats.interrupted++;
+      throw err;
+    } finally {
+      ctx.running--;
+      ctx.batchQueryStartedAt = undefined;
+      if (stats) {
+        stats.queries++;
+        stats.queryMs += Date.now() - startedAt;
+      }
+    }
   }
 
   /** New in-memory DuckDB for single-game PGCR with the same settings as the others. */
@@ -764,7 +838,7 @@ export class ArchiveService {
             if (queryInFlight && ctx.batch) {
               // Batch deadline: stop only the batch's own query on the batch DuckDB.
               try {
-                this.batchDb?.interrupt();
+                ctx.batchConn?.db?.interrupt();
               } catch {
                 /* interrupt is best-effort */
               }
@@ -3770,17 +3844,34 @@ export class ArchiveService {
       leanPartial: new Set(),
       found: new Map(),
       unproven: new Set(),
-      deadlineAt: Date.now() + deadlineMs,
+      // The 5 s deadline starts when the batch gets a pool connection, not while it waits.
+      deadlineAt: Number.POSITIVE_INFINITY,
     };
+    const conn = await this.acquireBatchConn(batchStats);
+    if (!conn) {
+      logger.warn('Archive batch queue wait cap exceeded; batch not started', {
+        game,
+        ids: ids.length,
+        waitedMs: batchStats.waitMs,
+        capMs: this.batchQueueWaitCapMs,
+      });
+      throw new ArchiveBatchQueueTimeout();
+    }
+    const runStarted = Date.now();
+    state.deadlineAt = runStarted + deadlineMs;
     const work = this.withInstanceLookupTimeout(
       async () => {
         const c = this.instanceLookupCtx.getStore();
         if (c) {
           c.batch = true;
           c.batchStats = batchStats;
+          c.batchConn = conn;
         }
-        await this.ensureBatchDb();
-        await this.loadActivitiesByInstanceIds(state);
+        try {
+          await this.loadActivitiesByInstanceIds(state);
+        } finally {
+          this.releaseBatchConn(conn);
+        }
         return true;
       },
       false,
@@ -3795,6 +3886,7 @@ export class ArchiveService {
       status.incomplete = true;
     }
     const batchTotalMs = Date.now() - batchStarted;
+    const runMs = Date.now() - runStarted;
 
     for (const id of ids) {
       const rows = state.found.get(id);
@@ -3816,9 +3908,10 @@ export class ArchiveService {
       game,
       ids: ids.length,
       totalMs: batchTotalMs,
+      runMs,
       queryMs: batchStats.queryMs,
       queueWaitMs: batchStats.waitMs,
-      otherMs: Math.max(0, batchTotalMs - batchStats.queryMs - batchStats.waitMs),
+      otherMs: Math.max(0, runMs - batchStats.queryMs),
       queries: batchStats.queries,
       interrupted: batchStats.interrupted,
       deadlineHit: status.timedOut,
