@@ -1,3 +1,4 @@
+import { ArchiveBatchQueueTimeout } from '../services/archive.service';
 import { Router, Request, Response } from 'express';
 import { ArchiveService } from '../services/archive.service';
 import { BungieApiError, BungieApiService, Game, parseGame, resolvePgcrPeriod, unwrapPgcrBody } from '../services/bungie-api.service';
@@ -88,7 +89,25 @@ export function pruneBungiePgcr(bungiePgcr: any, game: Game, requestedInstanceId
 export type ResolvePgcrOptions = {
   /** When true, skip Bungie and return null on archive miss (fast 404 for site-side fallback). */
   archiveOnly?: boolean;
+  /** Set when the archive lookup ended unproven (timeout, read error, partial roster). */
+  outcome?: { unproven: boolean };
 };
+
+/** Largest archive-only batch the site may send in one request. */
+export const PGCR_ARCHIVE_BATCH_MAX = 50;
+
+export type ArchiveBatchResult = {
+  game: Game;
+  archiveOnly: true;
+  found: Record<string, PgcrLite>;
+  missing: string[];
+  timedOut: string[];
+  /** Requested ids that are not numeric instance ids. */
+  invalid: string[];
+};
+
+/** Total time an archive-only batch may spend before unfinished ids are reported timed out. */
+export const PGCR_ARCHIVE_BATCH_DEADLINE_MS = 5000;
 
 /**
  * Resolve one PGCR for a specific game: override (if flagged) → archive → Bungie live.
@@ -119,14 +138,28 @@ export async function resolvePgcr(
 
   // Step 2: Try archive (filtered by game)
   const tryArchive = archiveService.isAvailable() && (game !== 'D2' || watermarkService.isCovered(instanceId));
+  if (!tryArchive && options?.archiveOnly && options.outcome) {
+    // Archive-only caller: the archive was never read (unavailable, or a D2 id past the
+    // watermark), so absence is not proven.
+    options.outcome.unproven = true;
+  }
   if (tryArchive) {
     try {
-      const activities = await archiveService.getActivitiesByInstanceId(instanceId, game);
-      if (activities.length > 0) {
-        return leanToPgcrLite(activities);
+      if (typeof archiveService.getActivitiesByInstanceIdWithStatus === 'function') {
+        const outcome = await archiveService.getActivitiesByInstanceIdWithStatus(instanceId, game);
+        if (outcome.rows.length > 0) {
+          return leanToPgcrLite(outcome.rows);
+        }
+        if (outcome.unproven && options?.outcome) options.outcome.unproven = true;
+      } else {
+        const activities = await archiveService.getActivitiesByInstanceId(instanceId, game);
+        if (activities.length > 0) {
+          return leanToPgcrLite(activities);
+        }
       }
     } catch (archiveError) {
       logger.warn('Archive read failed, will try live fallback', { instanceId, game, error: archiveError });
+      if (options?.outcome) options.outcome.unproven = true;
     }
   }
 
@@ -150,6 +183,14 @@ export function createDcPgcrRouter(
   fixOnViewService?: FixOnViewService
 ): Router {
   const router = Router();
+
+  /**
+   * GET /pgcr/batch/archive-status — feature detection for archive-only batches.
+   * Old releases answer 400 here (the id is not numeric), so the site keeps its old path.
+   */
+  router.get('/batch/archive-status', (_req: Request, res: Response) => {
+    res.json({ archiveOnlyBatch: true, maxBatch: PGCR_ARCHIVE_BATCH_MAX });
+  });
 
   /**
    * GET /pgcr/:instanceId?game=D2&format=lite
@@ -184,6 +225,7 @@ export function createDcPgcrRouter(
         getStringParam(req.query.archiveOnly) === 'true';
       logger.info('GET /pgcr/:instanceId', { instanceId, game, format, archiveOnly });
 
+      const outcome = { unproven: false };
       const pgcrLite = await resolvePgcr(
         instanceId,
         game,
@@ -191,10 +233,21 @@ export function createDcPgcrRouter(
         bungieApiService,
         watermarkService,
         fixOnViewService,
-        { archiveOnly }
+        { archiveOnly, outcome }
       );
 
       if (!pgcrLite) {
+        // Archive-only callers get 503, not 404, when the lookup could not prove absence,
+        // so the site can retry instead of treating a timeout as a miss.
+        if (archiveOnly && outcome.unproven) {
+          res.setHeader('Retry-After', '1');
+          return res.status(503).json({
+            error: 'Archive lookup timed out',
+            instanceId,
+            game,
+            timedOut: true,
+          });
+        }
         return res.status(404).json({
           error: 'Activity not found',
           instanceId,
@@ -242,6 +295,127 @@ export function createDcPgcrRouter(
       const game = parseGame(req.body.game);
       if (!game) {
         return res.status(400).json({ error: 'Invalid game (expected D1 or D2)' });
+      }
+
+      const archiveOnly =
+        req.body?.archiveOnly === true ||
+        req.body?.archiveOnly === 'true' ||
+        getStringParam(req.query.source) === 'archive' ||
+        getStringParam(req.query.archiveOnly) === '1' ||
+        getStringParam(req.query.archiveOnly) === 'true';
+      if (archiveOnly) {
+        if (instanceIds.length > PGCR_ARCHIVE_BATCH_MAX) {
+          return res.status(400).json({ error: `Maximum ${PGCR_ARCHIVE_BATCH_MAX} instance IDs per archive batch` });
+        }
+        if (!archiveService.isAvailable()) {
+          res.setHeader('Retry-After', '1');
+          return res.status(503).json({ error: 'Archive unavailable', game, archiveOnly: true, timedOut: true });
+        }
+        const out: ArchiveBatchResult = { game, archiveOnly: true, found: {}, missing: [], timedOut: [], invalid: [] };
+        const ids: string[] = [];
+        const seen = new Set<string>();
+        for (const rawId of instanceIds) {
+          const instanceId = String(rawId);
+          if (!/^\d+$/.test(instanceId)) {
+            if (!out.invalid.includes(instanceId)) out.invalid.push(instanceId);
+            continue;
+          }
+          if (seen.has(instanceId)) continue;
+          seen.add(instanceId);
+          ids.push(instanceId);
+        }
+
+        // Fix-on-view corrections first (same as a single lookup), then one set-based archive read.
+        const toRead: string[] = [];
+        for (const instanceId of ids) {
+          if (fixOnViewService?.isAvailable()) {
+            try {
+              const corrected = await fixOnViewService.getCorrectedPgcr(instanceId, game);
+              if (corrected) {
+                const fixed = pruneBungiePgcr(corrected, game, instanceId);
+                if (fixed) {
+                  out.found[instanceId] = fixed;
+                  continue;
+                }
+              }
+            } catch {
+              /* fall through to the archive */
+            }
+          }
+          if (game === 'D2' && !watermarkService.isCovered(instanceId)) {
+            // Past the archive watermark: the archive cannot prove absence.
+            out.timedOut.push(instanceId);
+            continue;
+          }
+          toRead.push(instanceId);
+        }
+
+        if (toRead.length) {
+          const started = Date.now();
+          try {
+            if (typeof archiveService.getActivitiesByInstanceIdsWithStatus === 'function') {
+              const outcomes = await archiveService.getActivitiesByInstanceIdsWithStatus(
+                toRead,
+                game,
+                PGCR_ARCHIVE_BATCH_DEADLINE_MS
+              );
+              for (const instanceId of toRead) {
+                const outcome = outcomes.get(instanceId);
+                if (outcome && outcome.rows.length > 0 && !outcome.unproven) {
+                  const lite = leanToPgcrLite(outcome.rows);
+                  if (lite) out.found[instanceId] = lite;
+                  else out.timedOut.push(instanceId);
+                  continue;
+                } else if (!outcome || outcome.unproven) {
+                  out.timedOut.push(instanceId);
+                } else {
+                  out.missing.push(instanceId);
+                }
+              }
+            } else {
+              for (const instanceId of toRead) {
+                if (Date.now() - started > PGCR_ARCHIVE_BATCH_DEADLINE_MS) {
+                  out.timedOut.push(instanceId);
+                  continue;
+                }
+                const outcome = { unproven: false };
+                const pgcrLite = await resolvePgcr(
+                  instanceId, game, archiveService, bungieApiService, watermarkService, fixOnViewService,
+                  { archiveOnly: true, outcome }
+                );
+                if (pgcrLite) out.found[instanceId] = pgcrLite;
+                else if (outcome.unproven) out.timedOut.push(instanceId);
+                else out.missing.push(instanceId);
+              }
+            }
+          } catch (error) {
+            if (error instanceof ArchiveBatchQueueTimeout) {
+              // Waited past the queue-wait cap for a batch connection: unproven, ask the client to retry.
+              for (const instanceId of toRead) {
+                if (!out.timedOut.includes(instanceId)) out.timedOut.push(instanceId);
+              }
+              res.setHeader('Retry-After', '1');
+              return res.status(503).json({ ...out, error: 'Archive batch queue busy', timedOut: out.timedOut, queueTimedOut: true });
+            }
+            logger.warn('Archive batch lookup failed', { game, error });
+            for (const instanceId of toRead) {
+              if (!out.found[instanceId] && !out.missing.includes(instanceId) && !out.timedOut.includes(instanceId)) {
+                out.timedOut.push(instanceId);
+              }
+            }
+          }
+          logger.info('POST /pgcr/batch archive-only timing', { game, ids: toRead.length, ms: Date.now() - started });
+        }
+        if (out.timedOut.length) res.setHeader('Retry-After', '1');
+        logger.info('POST /pgcr/batch archive-only', {
+          game,
+          requested: seen.size,
+          found: Object.keys(out.found).length,
+          missing: out.missing.length,
+          timedOut: out.timedOut.length,
+          invalid: out.invalid.length,
+        });
+        return res.json(out);
       }
 
       logger.info('POST /pgcr/batch', { count: instanceIds.length, game });

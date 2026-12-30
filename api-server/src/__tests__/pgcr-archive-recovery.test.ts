@@ -362,7 +362,8 @@ describe('pgcr archive instance lookup recovery', () => {
       const pending = request(app).get(`/pgcr/${D2_ARCHIVED}?game=D2&archiveOnly=1`).then((response) => response);
       await expire(clock, query);
       const slow = await pending;
-      expect(slow.status).toBe(404); // timed out: a miss, never a hang
+      expect(slow.status).toBe(503); // timed out: unproven, so not reported as not found
+      expect(slow.headers['retry-after']).toBe('1');
       await waitFor(() => internals().instanceDb !== dbBefore);
       query.releaseAll();
       await slowQuery.catch(() => undefined);
