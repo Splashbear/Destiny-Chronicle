@@ -217,6 +217,10 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
   private static readonly POLL_MS = 15_000;
   static MAX_BUILD_WAIT_MS = 20 * 60_000;
+  /** D1 builds restarted by the server may keep reporting pending; stop polling after two hours. */
+  static readonly MAX_D1_BUILD_WAIT_MS = 2 * 60 * 60_000;
+  private d1RefreshWaitStartedAt: number | null = null;
+  private d1RefreshPoll = false;
   /** Stats null / API disabled — stop "building" after a few polls, not 20 minutes. */
   static MAX_UNREACHABLE_WAIT_MS = 45_000;
   private idsKey = '';
@@ -577,6 +581,9 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
   }
 
   private async reload(poll = false): Promise<void> {
+    const refreshPoll = this.d1RefreshPoll;
+    this.d1RefreshPoll = false;
+    if (!refreshPoll && !poll) this.d1RefreshWaitStartedAt = null;
     const token = ++this.reloadToken;
     this.subs.unsubscribe();
     this.subs = new Subscription();
@@ -682,19 +689,23 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
         ? PlayedWithComponent.MAX_UNREACHABLE_WAIT_MS
         : PlayedWithComponent.MAX_BUILD_WAIT_MS;
       const continueD1 = this.game === 'D1' && !session.statsUnreachable;
-      if (!continueD1 && Date.now() - this.buildWaitStartedAt >= maxWait) {
+      const limit = continueD1 ? PlayedWithComponent.MAX_D1_BUILD_WAIT_MS : maxWait;
+      if (Date.now() - this.buildWaitStartedAt >= limit) {
+        this.loading = false;
         this.building = false;
         this.buildTimedOut = true;
         this.cdr.markForCheck();
         return;
       }
       const waited = Date.now() - this.buildWaitStartedAt;
-      // D1 keeps polling until the build finishes or fails, backing off for long builds.
+      // D1 keeps polling until the build finishes or fails, up to two hours, backing off for long builds.
       const delay = continueD1
-        ? (waited < 30_000 ? 2_000
-          : waited < 5 * 60_000 ? 5_000
-          : waited < PlayedWithComponent.MAX_BUILD_WAIT_MS ? 15_000
-          : 30_000)
+        ? Math.min(
+          waited < 30_000 ? 2_000
+            : waited < 5 * 60_000 ? 5_000
+            : waited < PlayedWithComponent.MAX_BUILD_WAIT_MS ? 15_000
+            : 30_000,
+          PlayedWithComponent.MAX_D1_BUILD_WAIT_MS - waited)
         : PlayedWithComponent.POLL_MS;
       this.pollTimer = setTimeout(() => {
         if (token === this.reloadToken) {
@@ -718,11 +729,26 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
       // Some accounts still building (or refreshing newer games): keep polling so they join the list.
       const busy = !!session.partial || (session.accounts || []).some(a => a.refreshing);
       if (busy) {
+        const d1 = this.game === 'D1';
+        if (d1) {
+          if (this.d1RefreshWaitStartedAt == null) this.d1RefreshWaitStartedAt = Date.now();
+          if (Date.now() - this.d1RefreshWaitStartedAt >= PlayedWithComponent.MAX_D1_BUILD_WAIT_MS) {
+            this.d1RefreshWaitStartedAt = null;
+            this.loading = false;
+            this.building = false;
+            this.buildTimedOut = true;
+            this.cdr.markForCheck();
+            return;
+          }
+        }
         this.pollTimer = setTimeout(() => {
           if (token === this.reloadToken) {
+            this.d1RefreshPoll = d1;
             void this.reload();
           }
         }, PlayedWithComponent.POLL_MS);
+      } else {
+        this.d1RefreshWaitStartedAt = null;
       }
       return;
     }

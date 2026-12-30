@@ -502,8 +502,25 @@ async function fillD1FromBungie(args: {
         return true;
       });
       // Games that moved into the archive are already counted by the current archive scan.
-      const retained = distinctFill.filter(([id]) => stillBungie(id));
-      const moved = distinctFill.filter(([id]) => !stillBungie(id));
+      const retained = [...distinctFill.filter(([id]) => stillBungie(id))];
+      // If the archive shrank, a previously archived game must now come from the Bungie cache.
+      const previousState = previous.incremental;
+      if (previousState) {
+        const oldCoverage = new Map(previousState.games.map(([id, , kind]) =>
+          ['D1|' + String(id), previousState.coverageKinds[kind] || '']));
+        const retainedKeys = new Set(retained.map(([id]) => 'D1|' + id));
+        for (const game of unique) {
+          const key = 'D1|' + game.instanceId;
+          if (stillBungie(game.instanceId) && !retainedKeys.has(key) &&
+              oldCoverage.get(key)?.startsWith('covered:')) {
+            const cached = fill.store.get(game.instanceId);
+            const slim = cached as (typeof cached & { seconds?: Record<string, number> }) | undefined;
+            const seconds = game.durationSeconds || slim?.seconds?.[mid] || 0;
+            retained.push([game.instanceId, seconds, slim?.p || game.period || '']);
+            retainedKeys.add(key);
+          }
+        }
+      }
       const names = new Map<string, string>();
 
       // Read only games this account already had; do not discover or fetch games without a character check.
@@ -535,54 +552,13 @@ async function fillD1FromBungie(args: {
         }
         bungieRows.push(...rows);
       }
-      let incomplete = false;
       if (!bungieRows) {
-        logger.warn('D1 Played With cached Bungie games are incomplete; using saved partner totals', {
+        // Never estimate partner totals from differences between saved summaries.
+        logger.warn('D1 Played With cached Bungie games are incomplete; keeping the previous partner list', {
           game: 'D1',
           membershipType,
         });
-        incomplete = true;
-        bungieRows = [];
-        if (previous.incremental && previous.partners.length) {
-          // Recover the earlier Bungie contribution by removing the earlier archive-only contribution.
-          const oldArchive = new Map(previous.incremental.partners.map((p) => [p[0], p]));
-          const recovered = new Map<string, D1StoredPartner>();
-          for (const p of previous.partners as unknown as PartnerRow[]) {
-            const tuple = partnerTuple(p);
-            const old = oldArchive.get(tuple[0]);
-            const count = tuple[1] - (old?.[1] || 0);
-            if (count > 0) {
-              recovered.set(tuple[0], [
-                tuple[0], count, Math.max(0, tuple[2] - (old?.[2] || 0)),
-                tuple[3], tuple[4], tuple[5], tuple[6],
-              ]);
-            }
-          }
-          for (const row of moved) {
-            for (const removed of cachedRows(row) || []) {
-              const cur = recovered.get(removed[0]);
-              if (!cur) continue;
-              cur[1] -= removed[1];
-              cur[2] = Math.max(0, cur[2] - removed[2]);
-              if (cur[1] <= 0) recovered.delete(removed[0]);
-            }
-          }
-          bungieRows = [...recovered.values()];
-        } else {
-          // Older summaries without archive-only state: keep saved partners and any new archive partners.
-          const saved = (previous.partners as unknown as PartnerRow[]).map(partnerTuple);
-          for (const p of saved) {
-            const current = args.archivePartners.find((a) => a[0] === p[0]);
-            if (!current) {
-              bungieRows.push([...p] as D1StoredPartner);
-            } else if (p[1] > current[1]) {
-              bungieRows.push([
-                p[0], p[1] - current[1], Math.max(0, p[2] - current[2]),
-                p[3], p[4], p[5], p[6],
-              ]);
-            }
-          }
-        }
+        return keepPreviousBungie('unavailable');
       }
 
       const merged = mergeD1Partners(args.archivePartners, bungieRows)
@@ -622,11 +598,7 @@ async function fillD1FromBungie(args: {
         result: {
           ...result,
           partners,
-          totalPartners: Math.max(
-            Number(result.totalPartners) || 0,
-            merged.length,
-            incomplete ? Number(previous.totalPartners) || 0 : 0
-          ),
+          totalPartners: Math.max(Number(result.totalPartners) || 0, merged.length),
           coverage: {
             ...(result.coverage || {}),
             complete: false,

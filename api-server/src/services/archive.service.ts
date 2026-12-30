@@ -1817,7 +1817,11 @@ export class ArchiveService {
         }
         // A bucket whose schema differs from the sample may need the original unified read.
         const message = err instanceof Error ? err.message : String(err);
-        if (!/binder error|conversion error|catalog error|mismatch type|type mismatch/i.test(message)) {
+        // DuckDB can fail to serialize the original error. After the bounded retries, use the same
+        // unified read of these indexed buckets, which also handles buckets with different schemas.
+        const nativeErrorLost =
+          /Serialization Error: Failed to parse JSON string|TransactionContext Error: cannot start a transaction within a transaction/i.test(message);
+        if (!nativeErrorLost && !/binder error|conversion error|catalog error|mismatch type|type mismatch/i.test(message)) {
           throw err;
         }
         logger.debug('Per-bucket instance lookup could not use separate schemas; reading buckets together');

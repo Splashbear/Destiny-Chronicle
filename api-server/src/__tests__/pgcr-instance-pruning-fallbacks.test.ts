@@ -186,13 +186,28 @@ describe('indexed instance lookup large rosters and fallbacks', () => {
     expect(sorted(rows)).toEqual(sorted(scanned));
   });
 
-  it('returns the unified read rows when one bucket lacks a selected column', async () => {
+  it.each(['native schema error', 'native error could not be serialized'])(
+    'returns the unified read rows when one bucket lacks a selected column (%s)', async (mode) => {
     await setup([[8], [16], [24]], { missingColumnBucket: 1 });
+    let injected = 0;
+    if (mode === 'native error could not be serialized') {
+      const db = internal.instanceDb!;
+      const original = db.all.bind(db);
+      jest.spyOn(db as any, 'all').mockImplementation((async (sql: string, ...args: unknown[]) => {
+        if (sql.includes('UNION ALL') && sql.includes('mid_bucket=')) {
+          injected++;
+          throw new Error('Serialization Error: Failed to parse JSON string: {"exception_type');
+        }
+        return original(sql, ...args);
+      }) as any);
+    }
     const queries = recordQueries();
 
     const rows = await svc!.getActivitiesByInstanceId(INSTANCE, 'D2');
     expect(queries.pruned()).toHaveLength(1);
-    expect(queries.pruned()[0].error).toMatch(/binder error/i);
+    // The per-bucket read fails and the unified read recovers; native error text can vary.
+    expect(queries.pruned()[0].error).toBeDefined();
+    if (mode === 'native error could not be serialized') expect(injected).toBe(3);
     expect(queries.unified()).toHaveLength(1);
     expect(queries.unified()[0].error).toBeUndefined();
     expect(queries.scans()).toHaveLength(0);

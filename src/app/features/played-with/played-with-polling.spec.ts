@@ -184,6 +184,51 @@ describe('PlayedWithComponent D1 long polling', () => {
       expect((fixture.componentInstance as any).pollTimer).toBeNull();
     });
 
+    it('stops polling and shows the timed-out state when a D1 build is still pending after two hours', async () => {
+      await respond(scanning(1));
+      const start = now;
+      startPoll();
+      now = start + PlayedWithComponent.MAX_D1_BUILD_WAIT_MS - 10_000;
+      await respond(scanning(2));
+      expect(panel()).toBeDefined();
+      expect(delays[delays.length - 1]).toBe(10_000);
+
+      startPoll();
+      now = start + PlayedWithComponent.MAX_D1_BUILD_WAIT_MS;
+      await respond(scanning(3));
+      expect(fixture.componentInstance.buildTimedOut).toBeTrue();
+      expect(fixture.componentInstance.building).toBeFalse();
+      expect(fixture.componentInstance.loading).toBeFalse();
+      expect(panel()).toBeUndefined();
+      expect(text()).toContain('playedWith.buildTimeout');
+      expect((fixture.componentInstance as any).pollTimer).toBeNull();
+
+      // A new lookup starts a fresh waiting period.
+      const c = fixture.componentInstance as any;
+      c.partnerLookupKey = 'D1|after-timeout';
+      c.ngOnChanges({ partnerLookupKey: new SimpleChange('', c.partnerLookupKey, false) });
+      await respond(scanning(1));
+      expect(fixture.componentInstance.buildTimedOut).toBeFalse();
+      expect(delays[delays.length - 1]).toBe(2000);
+    });
+
+    it('stops polling a D1 background refresh after two hours', async () => {
+      const refreshing = () => ({ ...ready(), accounts: [{ refreshing: true }] });
+      await respond(refreshing());
+      const start = now;
+      startPoll();
+      now = start + 60 * 60_000;
+      await respond(refreshing());
+      expect((fixture.componentInstance as any).pollTimer).not.toBeNull();
+      startPoll();
+      now = start + PlayedWithComponent.MAX_D1_BUILD_WAIT_MS;
+      await respond(refreshing());
+      expect(fixture.componentInstance.buildTimedOut).toBeTrue();
+      expect(fixture.componentInstance.loading).toBeFalse();
+      expect((fixture.componentInstance as any).pollTimer).toBeNull();
+      expect(text()).toContain('Final Partner');
+    });
+
     it('stops a long D1 build when the server reports an error', async () => {
       await respond(scanning(1));
       startPoll();

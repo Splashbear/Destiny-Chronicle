@@ -148,6 +148,7 @@ describe('D1 Played With progress and refresh fallback', () => {
           period: '2016-06-01T20:00:00Z', membership_type: 2,
         });
       },
+      setRoots: (count: number) => { rootCount = count; },
       failCheck: (mode: 'none' | 'null' | 'throw') => { failure = mode; },
       failReport: (id: string) => { failedReport = id; },
     };
@@ -217,16 +218,69 @@ describe('D1 Played With progress and refresh fallback', () => {
     }
   );
 
-  test('refresh keeps new archive games and saved Bungie partners when cached reports are missing', async () => {
+  test.each([
+    { name: 'one retained game', missing: [BUNGIE2] },
+    { name: 'one retained and one moved game', missing: [BUNGIE2, MOVING] },
+  ])('refresh keeps the previous partner list when $name is missing from the store', async ({ missing }) => {
     const f = fixture();
     const first = await f.build();
-    jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
-    f.expandArchive();
-    f.failCheck('null');
-    fs.rmSync(store.file(BUNGIE2));
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    f.expandArchive(); // MOVING moves from Bungie into the archive.
+    f.failCheck('throw');
+    f.bungieCalls.length = 0;
+    for (const id of missing) fs.rmSync(store.file(id));
 
     const refreshed = await f.build(first);
-    expect(counts(refreshed)).toEqual({ [PARTNER]: 4, [OTHER]: 1 });
-    expect(refreshed.games).toBe(5);
+    expect(refreshed.partners).toEqual(first.partners);
+    expect(counts(refreshed)).toEqual({ [PARTNER]: 4 });
+    expect(refreshed.games).toBe(first.games);
+    expect(refreshed.bungieFilled).toEqual(first.bungieFilled);
+    expect(refreshed.coverage).toMatchObject({ complete: false, bungie: 'unavailable' });
+    expect(f.bungieCalls).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('keeping the previous partner list'),
+      expect.objectContaining({ game: 'D1', membershipType: 2 })
+    );
+
+    // The next successful check still incorporates the newly covered archive games once.
+    f.failCheck('none');
+    const recovered = await f.build(refreshed);
+    const full = await f.build();
+    expect(counts(recovered)).toEqual({ [PARTNER]: 4, [OTHER]: 1 });
+    expect(recovered.games).toBe(full.games);
   });
+
+  test.each(['Bungie to archive', 'archive to Bungie'] as const)(
+    'refresh game count matches a full rebuild when one game moves from %s',
+    async (direction) => {
+      const f = fixture();
+      jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+      if (direction === 'archive to Bungie') {
+        f.setRoots(6);
+        // MOVING is still kept in the Bungie cache from an earlier fill.
+        const earlier = await fixture().build();
+        expect(earlier.bungieFilled?.map((row) => row[0])).toContain(MOVING);
+      }
+      const first = await f.build();
+      expect(first.bungieFilled?.map((row) => row[0])).toEqual(
+        direction === 'Bungie to archive' ? [MOVING, BUNGIE, BUNGIE2] : [BUNGIE, BUNGIE2]
+      );
+
+      f.setRoots(direction === 'Bungie to archive' ? 6 : 5);
+      f.failCheck('throw');
+      f.bungieCalls.length = 0;
+      const refreshed = await f.build(first);
+      expect(f.bungieCalls).toEqual([]);
+      expect(refreshed.coverage.bungie).toBe('unavailable');
+
+      f.failCheck('none');
+      const full = await f.build();
+      expect(full.games).toBe(4);
+      expect(refreshed.games).toBe(full.games);
+      expect(refreshed.account.games).toBe(full.account.games);
+      expect(refreshed.bungieFilled?.map((row) => row[0]).sort()).toEqual(full.bungieFilled?.map((row) => row[0]).sort());
+      // ARCHIVE, MOVING, BUNGIE and BUNGIE2 each contribute once.
+      expect(counts(refreshed)).toEqual({ [PARTNER]: 4 });
+    }
+  );
 });
