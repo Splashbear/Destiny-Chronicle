@@ -12,6 +12,9 @@ export function isRetryableDuckDbError(error: unknown): boolean {
   if (typ === 'Invalid' || typ === 'IO' || typ === 'Serialization') return true;
   // Transient Windows parquet handoff sometimes yields a bare / empty Invalid Error.
   if (/^Invalid Error\s*$/i.test(msg.trim()) || msg === 'Invalid Error') return true;
+  // After some unreadable Parquet errors, DuckDB returns before its previous transaction ends.
+  // The next queued read fails before running; a short retry lets the connection finish.
+  if (/TransactionContext Error: cannot start a transaction within a transaction/i.test(msg)) return true;
   // Concurrent parquet / prepared-statement races seen during D1 Played With + lookup.
   if (/Serialization Error|Parameter Not Resolved/i.test(msg)) return true;
   return /Invalid Error|IO Error/i.test(msg);

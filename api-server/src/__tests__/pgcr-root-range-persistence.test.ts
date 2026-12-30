@@ -13,7 +13,6 @@ import { loadRootRangeCache, saveRootRangeCache } from '../utils/root-range-cach
 const BUCKET = 115;
 const ID_OLD = '12000000001';
 const ID_NEW = '17309999998';
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe('root fingerprint', () => {
   let tmp: string;
@@ -148,17 +147,15 @@ describe('persisted ranges across restarts', () => {
   async function boot(opts?: { cache?: string }): Promise<ArchiveService> {
     process.env.PGCR_ROOT_RANGE_CACHE = opts?.cache ?? cacheFile;
     const svc = new ArchiveService(leanPath, '', '', '', '', oldRoot, true, '', false, '', [newRoot]);
+    // Functional lookup test; deadline behavior is covered by the manual-clock tests.
+    (svc as unknown as { instanceLookupTimeoutMs: number }).instanceLookupTimeoutMs = 10_000;
     created.push(svc);
     return svc;
   }
 
-  async function untilActive(svc: ArchiveService, roots = 2, timeoutMs = 3000): Promise<number> {
-    const start = Date.now();
-    while ((svc as any).gapRootRanges.size < roots) {
-      if (Date.now() - start > timeoutMs) throw new Error('ranges did not become active');
-      await sleep(5);
-    }
-    return Date.now() - start;
+  async function untilActive(svc: ArchiveService, roots = 2): Promise<void> {
+    await (svc as any).gapRootRangeProbe;
+    if ((svc as any).gapRootRanges.size < roots) throw new Error('ranges did not become active');
   }
 
   beforeAll(async () => {
@@ -189,8 +186,10 @@ describe('persisted ranges across restarts', () => {
 
   afterEach(async () => {
     jest.restoreAllMocks();
-    await Promise.all(created.splice(0).map((s) => s.refreshGapRootRanges().catch(() => undefined)));
-    await sleep(30);
+    await Promise.all(created.splice(0).map(async (s) => {
+      await (s as any).gapRootRangeProbe;
+      await s.refreshGapRootRanges().catch(() => undefined);
+    }));
   });
 
   it('first boot probes every root and writes the cache; a restart reuses it without probing', async () => {
@@ -208,11 +207,8 @@ describe('persisted ranges across restarts', () => {
     const second = await boot();
     const probe2 = jest.spyOn(second as any, 'probeGapRootRange');
     const instanceQueue = jest.spyOn(second as any, 'instanceDbAll');
-    const started = Date.now();
     await second.initialize();
-    const activeMs = await untilActive(second);
-    expect(Date.now() - started).toBeLessThan(2000); // routing is live within moments of startup
-    expect(activeMs).toBeLessThan(2000);
+    await untilActive(second);
     await second.refreshGapRootRanges();
     expect(probe2).not.toHaveBeenCalled(); // no footer probe at all
     expect(instanceQueue).not.toHaveBeenCalled(); // never touched the lookup queue

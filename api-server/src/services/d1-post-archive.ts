@@ -151,11 +151,14 @@ export async function fetchMissingD1(
   store: PostArchiveStore,
   ids: string[],
   pgcrUrl: (instanceId: string) => string,
-  parallel = 10
+  parallel = 10,
+  onProgress?: (done: number, total: number) => void
 ): Promise<string[]> {
   const todo = ids.filter((id) => !store.get(id));
   const failed: string[] = [];
   let next = 0;
+  let done = ids.length - todo.length;
+  onProgress?.(done, ids.length);
   await Promise.all(Array.from({ length: Math.min(parallel, todo.length) }, async () => {
     while (next < todo.length) {
       const iid = todo[next++];
@@ -166,6 +169,7 @@ export async function fetchMissingD1(
       } catch {
         failed.push(iid);
       }
+      onProgress?.(++done, ids.length);
     }
   }));
   return failed;

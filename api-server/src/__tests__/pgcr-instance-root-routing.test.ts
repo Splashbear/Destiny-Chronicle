@@ -10,6 +10,7 @@ import * as os from 'os';
 import * as path from 'path';
 import express, { Express } from 'express';
 import request from 'supertest';
+import { deferred, turn } from './helpers/lookup-clock';
 import { ArchiveService } from '../services/archive.service';
 import { WatermarkService } from '../services/watermark.service';
 import { createDcPgcrRouter } from '../routes/dc-pgcr.routes';
@@ -24,7 +25,6 @@ const MISSING_17B = '17200000000';
 /** Falls between the 16B root's max and the 17B root's min: no root can hold it. */
 const ID_NO_ROOT = '16950000000';
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe('orderRootsForInstance (pure routing rules)', () => {
   const r = (min: string, max: string): RootIdRange => ({ min: BigInt(min), max: BigInt(max) });
@@ -141,8 +141,11 @@ describe('pgcr instance root routing (real parquet roots)', () => {
 
   afterEach(async () => {
     jest.restoreAllMocks();
-    await Promise.all(created.splice(0).map((s) => s.refreshGapRootRanges().catch(() => undefined)));
-    await sleep(30);
+    await Promise.all(created.splice(0).map(async (s) => {
+      await (s as any).gapRootRangeProbe;
+      await s.refreshGapRootRanges().catch(() => undefined);
+    }));
+    await turn();
   });
 
   async function makeSvc(opts?: { gapRoot?: string; extras?: string[]; probe?: boolean }): Promise<ArchiveService> {
@@ -294,9 +297,7 @@ describe('pgcr instance root routing (real parquet roots)', () => {
       const never = new Promise<void>(() => undefined);
       jest.spyOn(ArchiveService.prototype, 'refreshGapRootRanges').mockReturnValue(never);
       const svc = new ArchiveService(leanPath, '', '', '', '', baseRoot, true, '', false, '', [root16, root17]);
-      const started = Date.now();
       await svc.initialize();
-      expect(Date.now() - started).toBeLessThan(3000);
       expect(svc.isAvailable()).toBe(true);
       // Unprobed -> falls back to querying every candidate root; still correct.
       expect(await svc.getActivitiesByInstanceId(ID_17B, 'D2')).toHaveLength(2);
@@ -306,13 +307,21 @@ describe('pgcr instance root routing (real parquet roots)', () => {
       const svc = await makeSvc();
       await forceReprobe(svc);
       const spy = jest.spyOn(svc as any, 'instanceDbAll');
-      const blocker: Promise<void> = (svc as any).enqueueInstanceDb(() => sleep(700));
-      const t0 = Date.now();
-      await svc.refreshGapRootRanges();
-      expect(Date.now() - t0).toBeLessThan(650); // not stuck behind the queued task
-      expect(spy.mock.calls.some((c) => /parquet_metadata/.test(String(c[0])))).toBe(false);
-      expect((svc as any).gapRootRanges.size).toBe(3);
-      await blocker;
+      const release = deferred();
+      let released = false;
+      const blocker: Promise<void> = (svc as any).enqueueInstanceDb(async () => {
+        await release.promise;
+        released = true;
+      });
+      try {
+        await svc.refreshGapRootRanges();
+        expect(released).toBe(false); // completed while the lookup queue was still blocked
+        expect(spy.mock.calls.some((c) => /parquet_metadata/.test(String(c[0])))).toBe(false);
+        expect((svc as any).gapRootRanges.size).toBe(3);
+      } finally {
+        release.resolve();
+        await blocker;
+      }
     });
 
     it('a probe that throws leaves the root unknown and lookups still work', async () => {

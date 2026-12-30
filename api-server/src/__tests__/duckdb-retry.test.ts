@@ -57,3 +57,14 @@ describe('duckdb-retry', () => {
     expect(seen).toEqual([1, 11, 2, 12, 3, 13]);
   });
 });
+
+test('withDuckDbRetry retries a transaction left busy by a previous DuckDB read', async () => {
+  let attempts = 0;
+  const result = await withDuckDbRetry(async () => {
+    attempts += 1;
+    if (attempts === 1) throw new Error('TransactionContext Error: cannot start a transaction within a transaction');
+    return 'ok';
+  }, { delayMs: 0 });
+  expect(result).toBe('ok');
+  expect(attempts).toBe(2);
+});

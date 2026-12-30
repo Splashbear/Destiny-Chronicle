@@ -245,14 +245,17 @@ describe('PlayedWithComponent D1 build panel', () => {
     expect((fixture.componentInstance as any).pollTimer).toBeNull();
   });
 
-  it('clears the panel when polling reaches the build timeout', async () => {
+  it('keeps the panel when D1 polling goes past 20 minutes', async () => {
     await respond(scanning(42));
+    const first = panel();
     startPoll();
     expect(panel()).toBeDefined();
-    PlayedWithComponent.MAX_BUILD_WAIT_MS = 0;
+    const later = Date.now() + PlayedWithComponent.MAX_BUILD_WAIT_MS + 1;
+    spyOn(Date, 'now').and.returnValue(later);
     await respond(scanning(43));
-    expect(panel()).toBeUndefined();
-    expect(text()).toContain('playedWith.buildTimeout');
-    expect((fixture.componentInstance as any).pollTimer).toBeNull();
+    expect(panel()).toBe(first);
+    expectBuilding('(43 of 66 archive batches)', 43);
+    expect(text()).not.toContain('playedWith.buildTimeout');
+    expect((fixture.componentInstance as any).pollTimer).not.toBeNull();
   });
 });
