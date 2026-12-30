@@ -180,6 +180,10 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
   session: FireteamStatsSession | null = null;
   coverage: FireteamCoverage | null = null;
   sortedPartners: FireteamPartnerRow[] = [];
+  /** Account the visible table and build panel belong to. Empty until the first result. */
+  private tableAccountId = '';
+  /** Destiny 1 platform for `tableAccountId`. The same membership id can exist on two platforms. */
+  private tableAccountType: number | undefined;
   /** D1 roots not configured — resolved loading with an honest not-available state. */
   d1NotAvailable = false;
   /** D1 fetch failed — never shown as empty partners. */
@@ -566,17 +570,24 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
       this.session = null;
       this.coverage = null;
       this.sortedPartners = [];
+      this.tableAccountId = '';
+      this.tableAccountType = undefined;
       this.partnersLoaded.emit([]);
       this.loading = false;
       this.building = false;
+      this.buildingStatus = '';
       this.prefetchActive = false;
       this.cdr.markForCheck();
       return;
     }
 
-    const keepTable = this.sortedPartners.length > 0;
+    // Keep the current table and build only for a poll, or when they belong to the account now selected.
+    const sameAccount = this.tableAccountId === this.selectedId
+      && (this.game !== 'D1' || this.tableAccountType === this.selectedType);
+    const keepCurrent = poll || sameAccount;
+    const keepTable = keepCurrent && this.sortedPartners.length > 0;
     // A poll of the same build keeps the visible panel and its last progress until the response arrives.
-    const keepBuilding = poll && this.building;
+    const keepBuilding = keepCurrent && this.building;
     this.loading = !keepTable && !keepBuilding;
     if (!keepTable && !keepBuilding) {
       this.building = false;
@@ -584,6 +595,8 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
       this.session = null;
       this.coverage = null;
       this.sortedPartners = [];
+      this.tableAccountId = '';
+      this.tableAccountType = undefined;
     }
     // A new account or lookup starts its own progress. Keeping the old table must not keep the old bar.
     if (!poll) {
@@ -704,6 +717,8 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
     const wasBuilding = this.building;
     this.session = session;
     this.coverage = session.coverage;
+    this.tableAccountId = this.selectedId;
+    this.tableAccountType = this.selectedType;
     this.applySort();
     const allPartners =
       typeof (session as { getPartners?: () => FireteamPartnerRow[] }).getPartners === 'function'

@@ -203,9 +203,11 @@ describe('PlayedWithComponent D1 build panel', () => {
 
     fixture.componentInstance.selectAccount('2:1001');
     fixture.changeDetectorRef.detectChanges();
+    expect(text()).not.toContain('Old Partner');
     await respond(scanning(2));
     expectBuilding('(2 of 66 archive batches)', 2);
     expect(text()).not.toContain('50 of 66');
+    expect(text()).not.toContain('Old Partner');
   });
 
   it('drops the old panel on account change and ignores a late poll from that account', async () => {
