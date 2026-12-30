@@ -13,7 +13,20 @@ const outArg = process.argv[2];
 const rootCount = Math.max(1, Math.min(7, Number(process.argv[3]) || 5));
 
 async function main() {
-  const { Database } = await import('duckdb-async');
+  const { DuckDBInstance } = await import('@duckdb/node-api');
+const Database = {
+  async create(path = ':memory:') {
+    const inst = await DuckDBInstance.create(path);
+    const conn = await inst.connect();
+    return {
+      async all(sql) {
+        const reader = await conn.runAndReadAll(sql);
+        try { return reader.getRowObjectsJS(); } finally { reader.closeSync(); }
+      },
+      async close() { conn.closeSync(); inst.closeSync(); },
+    };
+  },
+};
   const base =
     outArg ||
     (await fs.mkdtemp(path.join(os.tmpdir(), 'd1-pw-fixture-')));

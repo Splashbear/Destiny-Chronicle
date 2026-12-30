@@ -5,7 +5,7 @@
  */
 import fs from 'fs';
 import path from 'path';
-import { Database } from 'duckdb-async';
+import { Database } from '../utils/duckdb';
 import { logger } from '../utils/logger';
 import { parseInstanceId, type RootIdRange } from '../utils/root-id-range';
 import { BungieLite, PostArchiveStore, SlimPgcr, slimFromBungie } from './post-archive';
@@ -328,7 +328,7 @@ async function readArchiveUntil(games: D2TimeGame[], deadline: number, hooks: Re
   const finished = await untilDeadline(work, deadline);
   open = false;
   if (finished) { await db.close(); return; }
-  db.get_ddb_internal().interrupt();
+  db.interrupt();
   void work.then(() => db.close()).catch(() => undefined);
 }
 

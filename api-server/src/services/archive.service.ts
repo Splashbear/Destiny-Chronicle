@@ -2,7 +2,7 @@ import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as nodePath from 'path';
 import { AsyncLocalStorage } from 'async_hooks';
-import { Database } from 'duckdb-async';
+import { Database } from '../utils/duckdb';
 import { LeanActivity } from '../types/lean-activity.types';
 import { logger } from '../utils/logger';
 import {
@@ -715,7 +715,7 @@ export class ArchiveService {
    */
   private async cancelInstanceQuery(ctx: InstanceLookupCtx): Promise<void> {
     try {
-      this.instanceDb?.get_ddb_internal()?.interrupt();
+      this.instanceDb?.interrupt();
     } catch {
       /* interrupt is best-effort */
     }
@@ -749,7 +749,7 @@ export class ArchiveService {
       const oldQueue = this.enqueueInstanceDb;
       if (!archiveChanged) {
         try {
-          oldDb?.get_ddb_internal()?.interrupt();
+          oldDb?.interrupt();
         } catch {
           /* interrupt best-effort */
         }

@@ -117,7 +117,7 @@ describe('single-read resumable instance index builder', () => {
 
   beforeAll(async () => {
     tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'pgcr-index-builder-'));
-    const { Database } = await import('duckdb-async');
+    const { Database } = await import('../utils/duckdb');
     seed = await Database.create(':memory:');
     // The tests read the same index paths before and after a rebuild; DuckDB's external file cache
     // would serve the old footer for a rewritten file.

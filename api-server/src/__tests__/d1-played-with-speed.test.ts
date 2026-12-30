@@ -3,7 +3,7 @@ import * as path from 'path';
 import * as os from 'os';
 import * as v8 from 'v8';
 import * as vm from 'vm';
-import { Database } from 'duckdb-async';
+import { Database } from '../utils/duckdb';
 import express from 'express';
 import type { AddressInfo } from 'net';
 import {

@@ -7,7 +7,7 @@
  */
 import * as fs from 'fs/promises';
 import * as path from 'path';
-import { Database } from 'duckdb-async';
+import { Database } from './duckdb';
 import { fingerprintRoot, ROOT_BUCKET_FILE } from './root-fingerprint';
 import {
   INSTANCE_INDEX_BAND_SIZE,

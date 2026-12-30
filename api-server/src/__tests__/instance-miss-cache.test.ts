@@ -31,7 +31,7 @@ describe('instance miss cache and health under miss timeouts', () => {
   beforeAll(async () => {
     tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'pgcr-miss-'));
     leanPath = path.join(tmp, 'lean.parquet');
-    const { Database } = await import('duckdb-async');
+    const { Database } = await import('../utils/duckdb');
     const seed = await Database.create(':memory:');
     const q = (p: string) => p.replace(/\\/g, '/');
     await seed.all(`CREATE TABLE lean (

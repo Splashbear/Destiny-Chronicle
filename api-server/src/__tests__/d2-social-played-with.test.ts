@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { Database } from 'duckdb-async';
+import { Database } from '../utils/duckdb';
 import { PlayedWithService } from '../services/played-with.service';
 
 describe('Played With SQL drops D2 Social type hashes in any mode', () => {

@@ -125,7 +125,7 @@ if (!opt.dir) {
   console.error('--scratch <dir> is required.');
   process.exit(2);
 }
-const { Database } = require('duckdb-async');
+const { Database } = require('../dist/utils/duckdb');
 const root = path.join(opt.dir, 'root');
 const temp = path.join(opt.dir, 'temp');
 await fs.mkdir(opt.dir, { recursive: true });

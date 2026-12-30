@@ -11,7 +11,7 @@
 
 import { ArchiveService } from '../services/archive.service';
 import { PlayedWithService, planBands, BAND_SIZE } from '../services/played-with.service';
-import type { Database } from 'duckdb-async';
+import type { Database } from '../utils/duckdb';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 
@@ -34,7 +34,7 @@ describe('D1 Support', () => {
 
     // Create test database
     try {
-      const { Database: DuckDB } = await import('duckdb-async');
+      const { Database: DuckDB } = await import('../utils/duckdb');
       db = await DuckDB.create(':memory:');
       await createD1TestFixtures(db);
     } catch (error) {

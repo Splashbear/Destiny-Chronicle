@@ -4,7 +4,7 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as os from 'os';
-import type { Database } from 'duckdb-async';
+import type { Database } from '../utils/duckdb';
 import { ArchiveService } from '../services/archive.service';
 import { LeanActivity } from '../types/lean-activity.types';
 import { unionD1History } from '../utils/d1-history-union';
@@ -141,7 +141,7 @@ describe('getPlayerActivitiesMultiTier D1 union (archive + lite parquet)', () =>
     root = path.join(tmp, 'd1_b4_hs');
     litePath = path.join(tmp, 'lite.parquet');
     try {
-      const { Database: DuckDB } = await import('duckdb-async');
+      const { Database: DuckDB } = await import('../utils/duckdb');
       const seed = await DuckDB.create(':memory:');
       const dir = path.join(root, 'act', `mid_bucket=${BUCKET}`);
       await fs.mkdir(dir, { recursive: true });

@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import zlib from 'zlib';
-import { Database } from 'duckdb-async';
+import { Database } from '../utils/duckdb';
 import { planBands, PlayedWithService } from '../services/played-with.service';
 import { buildD1Summary } from '../services/d1-played-with-builder';
 import {

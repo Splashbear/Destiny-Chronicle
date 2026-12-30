@@ -7,7 +7,7 @@ process.env.D1_PLAYED_WITH_CACHE_CEILING = '3';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
-import { Database } from 'duckdb-async';
+import { Database } from '../utils/duckdb';
 import { hubClauseFor, KNOWN_BOT_IDS, loadPlayedWithConfig, PlayedWithService, ROSTER_OK } from '../services/played-with.service';
 import { buildD1PartnerIndex } from '../services/d1-partner-index';
 import { buildD1Summary } from '../services/d1-played-with-builder';

@@ -107,7 +107,7 @@ describe('pgcr instance root routing (real parquet roots)', () => {
 
   beforeAll(async () => {
     tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'pgcr-routing-'));
-    const { Database } = await import('duckdb-async');
+    const { Database } = await import('../utils/duckdb');
     seedDb = await Database.create(':memory:');
     leanPath = path.join(tmp, 'lean.parquet');
     await seedDb.all(`CREATE TABLE lean (${COLS})`);

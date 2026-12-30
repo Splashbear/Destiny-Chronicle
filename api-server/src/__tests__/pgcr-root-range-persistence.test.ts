@@ -160,7 +160,7 @@ describe('persisted ranges across restarts', () => {
 
   beforeAll(async () => {
     tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'pgcr-persist-'));
-    const { Database } = await import('duckdb-async');
+    const { Database } = await import('../utils/duckdb');
     seed = await Database.create(':memory:');
     leanPath = path.join(tmp, 'lean.parquet');
     await seed.all(`CREATE TABLE lean (${COLS})`);

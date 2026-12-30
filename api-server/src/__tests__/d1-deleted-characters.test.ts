@@ -5,7 +5,7 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as os from 'os';
-import type { Database } from 'duckdb-async';
+import type { Database } from '../utils/duckdb';
 import { ArchiveService } from '../services/archive.service';
 import { D1CharacterStatusService, FetchLike } from '../services/d1-character-status.service';
 import { excludeNonCurrentD1Characters } from '../utils/d1-history-union';
@@ -117,7 +117,7 @@ describe('getPlayerActivitiesMultiTier D1 deleted-character exclusion', () => {
     root = path.join(tmp, 'd1_b3_hs');
     litePath = path.join(tmp, 'lite.parquet');
     try {
-      const { Database: DuckDB } = await import('duckdb-async');
+      const { Database: DuckDB } = await import('../utils/duckdb');
       const seed = await DuckDB.create(':memory:');
       const dir = path.join(root, 'act', `mid_bucket=${BUCKET}`);
       await fs.mkdir(dir, { recursive: true });

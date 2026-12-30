@@ -7,7 +7,7 @@ import * as path from 'path';
 import * as os from 'os';
 import express from 'express';
 import type { AddressInfo } from 'net';
-import type { Database } from 'duckdb-async';
+import type { Database } from '../utils/duckdb';
 import { planBands, BAND_SIZE, PlayedWithService } from '../services/played-with.service';
 import { createPlayedWithRouter } from '../routes/played-with.routes';
 import {
@@ -50,7 +50,7 @@ describe('D1 Played With roots 5–7 (config-only)', () => {
     tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'd1pw57-'));
     roots = [];
     try {
-      const { Database: DuckDB } = await import('duckdb-async');
+      const { Database: DuckDB } = await import('../utils/duckdb');
       const db = await DuckDB.create(':memory:');
       for (let i = 0; i < 7; i++) {
         const root = path.join(tmp, `b${i + 1}`);

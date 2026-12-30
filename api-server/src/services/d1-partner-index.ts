@@ -4,7 +4,7 @@ import * as crypto from 'crypto';
 import * as v8 from 'v8';
 import * as vm from 'vm';
 import { spawn } from 'child_process';
-import { Database } from 'duckdb-async';
+import { Database } from '../utils/duckdb';
 
 /**
  * D1 Played With index: one record per (owner membership, game), bucketed by owner membership id.
@@ -219,7 +219,7 @@ export async function runD1IndexChunk(job: D1IndexChunkJob): Promise<{ rows: num
       j AS (
         SELECT o.owner_id, o.iid, g.per,
                CASE WHEN g.mids IS NULL THEN CAST([] AS BIGINT[])
-                    ELSE list_filter(g.mids, x -> x <> o.owner_id) END AS partners
+                    ELSE list_filter(g.mids, lambda x: x <> o.owner_id) END AS partners
         FROM owners o LEFT JOIN d1_g g ON g.iid = o.iid
       )
       SELECT CAST(owner_id % ${job.buckets} AS INTEGER) AS bucket,

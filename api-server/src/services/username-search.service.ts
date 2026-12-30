@@ -11,7 +11,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { Database } from 'duckdb-async';
+import { Database } from '../utils/duckdb';
 import { logger } from '../utils/logger';
 
 const qPath = (p: string) => p.replace(/\\/g, '/');

@@ -3,7 +3,7 @@
  * query reads and the bytes it reads from each file. Output contains no membership ids or paths.
  */
 import * as path from 'path';
-import { Database } from 'duckdb-async';
+import { Database } from './duckdb';
 
 export interface BucketReadTrace {
   file: string;
