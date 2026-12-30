@@ -192,6 +192,24 @@ describe('PlayedWithComponent D1 build panel', () => {
     expect(text()).toContain('playedWith.noPartners');
   });
 
+  it('shows the new account progress when the table was still visible during the old build', async () => {
+    await respond({
+      ...scanning(50),
+      sortPartners: () => [{ membershipId: 'p1', displayName: 'Old Partner', activitiesTogether: 1, timeTogetherSeconds: 1 }],
+    });
+    expect(text()).toContain('Old Partner');
+    expect(fixture.componentInstance.building).toBeTrue();
+    expect(fixture.componentInstance.sortedPartners.length).toBeGreaterThan(0);
+
+    fixture.componentInstance.selectAccount('2:1001');
+    fixture.changeDetectorRef.detectChanges();
+    expect(text()).not.toContain('Old Partner');
+    await respond(scanning(2));
+    expectBuilding('(2 of 66 archive batches)', 2);
+    expect(text()).not.toContain('50 of 66');
+    expect(text()).not.toContain('Old Partner');
+  });
+
   it('drops the old panel on account change and ignores a late poll from that account', async () => {
     await respond(scanning(42));
     startPoll();
