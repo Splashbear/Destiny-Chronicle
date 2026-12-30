@@ -2,236 +2,288 @@
   class="played-with space-y-4 max-w-full overflow-x-hidden"
   [class.played-with--d1]="game === 'D1'">
   <p class="text-sm text-slate-400">{{ game === 'D1' ? uiI18n.t('playedWith.introD1') : uiI18n.t('playedWith.intro') }}</p>
-  <p *ngIf="game === 'D1'" class="text-xs text-slate-500 break-words">{{ uiI18n.t('playedWith.d1RootsOnly') }}</p>
+  @if (game === 'D1') {
+    <p class="text-xs text-slate-500 break-words">{{ uiI18n.t('playedWith.d1RootsOnly') }}</p>
+  }
 
-  <div *ngIf="accounts.length" class="flex flex-wrap items-center gap-2 max-w-full">
-    <label class="text-xs text-slate-400 flex flex-wrap items-center gap-2 min-h-[44px] max-w-full">
-      {{ uiI18n.t('playedWith.account') }}
-      <select
-        class="bg-slate-800 border border-slate-600 rounded px-3 py-2 text-slate-200 min-h-[44px] min-w-[12rem] max-w-full"
-        [value]="selectedAccountValue"
-        (change)="selectAccount($any($event.target).value)">
-        <option *ngFor="let a of accounts" [value]="accountValue(a)">{{ a.label }}</option>
-      </select>
-    </label>
-  </div>
-  <div *ngIf="d1NotAvailable" class="played-with-panel rounded-lg p-6 text-center text-slate-400 text-sm space-y-2">
-    <p>{{ uiI18n.t('playedWith.d1NotAvailable') }}</p>
-    <p *ngIf="playedWithUserNote(d1CoverageNote) as note" class="text-xs text-slate-500">{{ note }}</p>
-  </div>
-  <div *ngIf="d1Error" class="played-with-panel rounded-lg p-6 text-center text-slate-300 text-sm space-y-3">
-    <p>{{ uiI18n.t('playedWith.d1Error') }}</p>
-    <p *ngIf="session?.d1ErrorMessage" class="text-xs text-slate-400 break-words">{{ session?.d1ErrorMessage }}</p>
-    <button
-      type="button"
-      class="inline-flex items-center justify-center min-h-[44px] px-4 rounded bg-slate-700 text-slate-100"
-      (click)="retryD1Load()">
-      {{ uiI18n.t('playedWith.retry') }}
-    </button>
-  </div>
-  <p *ngIf="game === 'D1' && !d1Error && !d1NotAvailable && playedWithUserNote(session?.d1CoverageCaveat) as note" class="text-xs text-slate-500 break-words">{{ note }}</p>
-  <p *ngIf="game !== 'D1' && session?.serverCoverage as cov" class="text-xs text-slate-500">
-    {{ cov.games }} games counted<span *ngIf="cov.bungieGames">, including {{ cov.bungieGames }} newer games from Bungie</span>.
-    <span *ngIf="cov.d1GamesNotCounted">{{ cov.d1GamesNotCounted }} Destiny 1 games are not counted (Played With covers Destiny 2 only).</span>
-  </p>
+  @if (accounts.length) {
+    <div class="flex flex-wrap items-center gap-2 max-w-full">
+      <label class="text-xs text-slate-400 flex flex-wrap items-center gap-2 min-h-[44px] max-w-full">
+        {{ uiI18n.t('playedWith.account') }}
+        <select
+          class="bg-slate-800 border border-slate-600 rounded px-3 py-2 text-slate-200 min-h-[44px] min-w-[12rem] max-w-full"
+          [value]="selectedAccountValue"
+          (change)="selectAccount($any($event.target).value)">
+          @for (a of accounts; track a) {
+            <option [value]="accountValue(a)">{{ a.label }}</option>
+          }
+        </select>
+      </label>
+    </div>
+  }
+  @if (d1NotAvailable) {
+    <div class="played-with-panel rounded-lg p-6 text-center text-slate-400 text-sm space-y-2">
+      <p>{{ uiI18n.t('playedWith.d1NotAvailable') }}</p>
+      @if (playedWithUserNote(d1CoverageNote); as note) {
+        <p class="text-xs text-slate-500">{{ note }}</p>
+      }
+    </div>
+  }
+  @if (d1Error) {
+    <div class="played-with-panel rounded-lg p-6 text-center text-slate-300 text-sm space-y-3">
+      <p>{{ uiI18n.t('playedWith.d1Error') }}</p>
+      @if (session?.d1ErrorMessage) {
+        <p class="text-xs text-slate-400 break-words">{{ session?.d1ErrorMessage }}</p>
+      }
+      <button
+        type="button"
+        class="inline-flex items-center justify-center min-h-[44px] px-4 rounded bg-slate-700 text-slate-100"
+        (click)="retryD1Load()">
+        {{ uiI18n.t('playedWith.retry') }}
+      </button>
+    </div>
+  }
+  @if (game === 'D1' && !d1Error && !d1NotAvailable && playedWithUserNote(session?.d1CoverageCaveat); as note) {
+    <p class="text-xs text-slate-500 break-words">{{ note }}</p>
+  }
+  @if (game !== 'D1' && session?.serverCoverage; as cov) {
+    <p class="text-xs text-slate-500">
+      {{ cov.games }} games counted@if (cov.bungieGames) {
+      <span>, including {{ cov.bungieGames }} newer games from Bungie</span>
+      }.
+      @if (cov.d1GamesNotCounted) {
+        <span>{{ cov.d1GamesNotCounted }} Destiny 1 games are not counted (Played With covers Destiny 2 only).</span>
+      }
+    </p>
+  }
 
   <!-- Internal match-history counts stay on the session. Do not show coverage wording. -->
-  <p *ngIf="prefetchActive && prefetchRemaining > 0" class="text-xs text-amber-300/90">
-    {{ uiI18n.t('playedWith.downloading') }}
-    <span class="font-mono">{{ prefetchRemaining }} {{ uiI18n.t('playedWith.remaining') }}</span>
-  </p>
+  @if (prefetchActive && prefetchRemaining > 0) {
+    <p class="text-xs text-amber-300/90">
+      {{ uiI18n.t('playedWith.downloading') }}
+      <span class="font-mono">{{ prefetchRemaining }} {{ uiI18n.t('playedWith.remaining') }}</span>
+    </p>
+  }
 
-  <div *ngIf="loading && !sortedPartners.length" class="flex items-center gap-2 py-6 text-slate-400 text-sm">
-    <app-destiny-loader size="sm"></app-destiny-loader>
-    {{ uiI18n.t('playedWith.loading') }}
-  </div>
-
-  <div *ngIf="building && !sortedPartners.length" class="played-with-panel rounded-lg border border-amber-700/50 p-6 text-center text-amber-100 text-sm space-y-2">
-    <div class="flex items-center justify-center gap-2">
+  @if (loading && !sortedPartners.length) {
+    <div class="flex items-center gap-2 py-6 text-slate-400 text-sm">
       <app-destiny-loader size="sm"></app-destiny-loader>
-      <span>{{ uiI18n.t('playedWith.building') }}</span>
+      {{ uiI18n.t('playedWith.loading') }}
     </div>
-    <p *ngIf="buildingProgress" class="text-sm text-amber-200 font-mono break-words" role="status" aria-live="polite">{{ buildingProgress }}</p>
-    <progress
-      *ngIf="game === 'D1' && buildingProgressData?.stage === 'scanning' && buildingProgressData?.batchesTotal"
-      class="w-full h-2"
-      aria-label="Destiny 1 Played With progress"
-      [value]="buildingProgressData?.batchesDone || 0"
-      [max]="buildingProgressData?.batchesTotal || 1"></progress>
-    <p class="text-xs text-slate-400">{{ uiI18n.t('playedWith.buildingHint') }}</p>
-  </div>
+  }
 
-  <ng-container *ngIf="game === 'D1' && !building">
-    <ng-container *ngFor="let a of session?.accounts || []">
-      <p *ngIf="a.refreshing" class="text-xs text-slate-400 break-words" role="status">
-        {{ uiI18n.t('playedWith.d1Refreshing') }}
-        {{ d1RefreshProgress(a.progress) }}
-      </p>
-    </ng-container>
-  </ng-container>
-
-  <div *ngIf="buildTimedOut && !sortedPartners.length" class="played-with-panel rounded-lg border border-red-700/50 p-6 text-center text-red-200 text-sm">
-    {{ uiI18n.t('playedWith.buildTimeout') }}
-  </div>
-
-  <div
-    *ngIf="!d1Error && !loading && !building && !buildTimedOut && coverage && coverage.pgcrCached === 0 && !sortedPartners.length"
-    class="played-with-panel rounded-lg p-6 text-center text-slate-300 text-sm">
-    {{ uiI18n.t('playedWith.empty') }}
-  </div>
-
-  <div
-    *ngIf="!d1Error && !d1NotAvailable && !building && coverage && coverage.pgcrCached > 0 && sortedPartners.length === 0 && !loading"
-    class="played-with-panel rounded-lg p-6 text-center text-slate-300 text-sm">
-    {{ uiI18n.t('playedWith.noPartners') }}
-  </div>
-
-  <div *ngIf="text.enabled() && sortedPartners.length > 0" class="text-day">
-    <p class="text-day-dim">Games shared. No ranking of people.</p>
-    <ng-container *ngIf="textPartners() as page">
-      <div class="text-prow text-prow-head">
-        <span>{{ uiI18n.t('playedWith.player') }}</span>
-        <span>{{ uiI18n.t('playedWith.activities') }}</span>
-        <span>{{ uiI18n.t('playedWith.firstPlayed') }}</span>
-        <span>{{ uiI18n.t('playedWith.lastPlayed') }}</span>
+  @if (building && !sortedPartners.length) {
+    <div class="played-with-panel rounded-lg border border-amber-700/50 p-6 text-center text-amber-100 text-sm space-y-2">
+      <div class="flex items-center justify-center gap-2">
+        <app-destiny-loader size="sm"></app-destiny-loader>
+        <span>{{ uiI18n.t('playedWith.building') }}</span>
       </div>
-      <div *ngFor="let row of page.sections[0]?.rows || []" class="text-prow">
-        <span class="text-day-name inline-flex flex-wrap items-center gap-1.5 min-w-0">
-          <button
-            type="button"
-            class="text-day-name text-left underline underline-offset-2 decoration-white/50 hover:decoration-white focus-visible:decoration-white min-h-[44px] inline-flex items-center bg-transparent border-0 p-0 cursor-pointer"
-            (click)="openSharedChronicle(row)">
-            {{ partnerName(row.displayName) }}
-          </button>
-          <span
-            *ngIf="hasExactOtherGameMatch(row)"
-            class="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase tracking-wide bg-amber-500/15 text-amber-200 border border-amber-400/30 shrink-0"
-            data-d1-d2-badge>D1 + D2</span>
-        </span>
-        <span>{{ row.activitiesTogether }}</span>
-        <button type="button" class="text-day-link" (click)="openPartnerGame(row, 'first')">{{ formatDate(row.firstPlayedTogether) }}</button>
-        <button type="button" class="text-day-link" (click)="openPartnerGame(row, 'last')">{{ formatDate(row.lastPlayedTogether) }}</button>
-      </div>
-      <button *ngIf="page.shown < page.total" type="button" class="text-day-more" (click)="showMoreTextRows()">
-        Show more ({{ page.shown }} of {{ page.total }})
-      </button>
-    </ng-container>
-  </div>
+      @if (buildingProgress) {
+        <p class="text-sm text-amber-200 font-mono break-words" role="status" aria-live="polite">{{ buildingProgress }}</p>
+      }
+      @if (game === 'D1' && buildingProgressData?.stage === 'scanning' && buildingProgressData?.batchesTotal) {
+        <progress
+          class="w-full h-2"
+          aria-label="Destiny 1 Played With progress"
+          [value]="buildingProgressData?.batchesDone || 0"
+        [max]="buildingProgressData?.batchesTotal || 1"></progress>
+      }
+      <p class="text-xs text-slate-400">{{ uiI18n.t('playedWith.buildingHint') }}</p>
+    </div>
+  }
 
-  <div
-    *ngIf="!text.enabled() && sortedPartners.length > 0"
-    class="played-with-panel played-with-desktop-table overflow-x-auto rounded-lg">
-    <table class="w-full text-sm text-left">
-      <thead class="text-xs uppercase text-slate-400 border-b border-[rgba(255,220,160,0.12)]">
-        <tr>
-          <th class="py-3 px-4 font-medium">#</th>
-          <th class="py-3 px-4 font-medium">{{ uiI18n.t('playedWith.player') }}</th>
-          <th class="py-3 px-4 font-medium text-right">
-            <button type="button" class="sortable-th" (click)="toggleSort('activities')">
-              {{ uiI18n.t('playedWith.activities') }}<span class="text-yellow-400/80">{{ sortIndicator('activities') }}</span>
-            </button>
-          </th>
-          <th class="py-3 px-4 font-medium text-right">
-            <button type="button" class="sortable-th" (click)="toggleSort('time')">
-              {{ uiI18n.t('playedWith.time') }}<span class="text-yellow-400/80">{{ sortIndicator('time') }}</span>
-            </button>
-          </th>
-          <th class="py-3 px-4 font-medium text-right hidden sm:table-cell">
-            <button type="button" class="sortable-th" (click)="toggleSort('firstPlayed')">
-              {{ uiI18n.t('playedWith.firstPlayed') }}<span class="text-yellow-400/80">{{ sortIndicator('firstPlayed') }}</span>
-            </button>
-          </th>
-          <th class="py-3 px-4 font-medium text-right hidden sm:table-cell">
-            <button type="button" class="sortable-th" (click)="toggleSort('lastPlayed')">
-              {{ uiI18n.t('playedWith.lastPlayed') }}<span class="text-yellow-400/80">{{ sortIndicator('lastPlayed') }}</span>
-            </button>
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr
-          *ngFor="let row of sortedPartners; let i = index"
-          class="border-b border-[rgba(255,220,160,0.08)] hover:bg-[rgba(228,192,74,0.06)]"
-          [class.played-with-row--focus]="isFocusedPartner(row)">
-          <td class="py-2.5 px-4 text-slate-500">{{ i + 1 }}</td>
-          <td class="py-1.5 px-4">
-            <div class="inline-flex flex-wrap items-center gap-2 min-w-0">
+  @if (game === 'D1' && !building) {
+    @for (a of session?.accounts || []; track a) {
+      @if (a.refreshing) {
+        <p class="text-xs text-slate-400 break-words" role="status">
+          {{ uiI18n.t('playedWith.d1Refreshing') }}
+          {{ d1RefreshProgress(a.progress) }}
+        </p>
+      }
+    }
+  }
+
+  @if (buildTimedOut && !sortedPartners.length) {
+    <div class="played-with-panel rounded-lg border border-red-700/50 p-6 text-center text-red-200 text-sm">
+      {{ uiI18n.t('playedWith.buildTimeout') }}
+    </div>
+  }
+
+  @if (!d1Error && !loading && !building && !buildTimedOut && coverage && coverage.pgcrCached === 0 && !sortedPartners.length) {
+    <div
+      class="played-with-panel rounded-lg p-6 text-center text-slate-300 text-sm">
+      {{ uiI18n.t('playedWith.empty') }}
+    </div>
+  }
+
+  @if (!d1Error && !d1NotAvailable && !building && coverage && coverage.pgcrCached > 0 && sortedPartners.length === 0 && !loading) {
+    <div
+      class="played-with-panel rounded-lg p-6 text-center text-slate-300 text-sm">
+      {{ uiI18n.t('playedWith.noPartners') }}
+    </div>
+  }
+
+  @if (text.enabled() && sortedPartners.length > 0) {
+    <div class="text-day">
+      <p class="text-day-dim">Games shared. No ranking of people.</p>
+      @if (textPartners(); as page) {
+        <div class="text-prow text-prow-head">
+          <span>{{ uiI18n.t('playedWith.player') }}</span>
+          <span>{{ uiI18n.t('playedWith.activities') }}</span>
+          <span>{{ uiI18n.t('playedWith.firstPlayed') }}</span>
+          <span>{{ uiI18n.t('playedWith.lastPlayed') }}</span>
+        </div>
+        @for (row of page.sections[0]?.rows || []; track row) {
+          <div class="text-prow">
+            <span class="text-day-name inline-flex flex-wrap items-center gap-1.5 min-w-0">
               <button
                 type="button"
-                class="text-left text-white font-medium underline underline-offset-2 decoration-white/50 hover:text-[var(--destiny-gold)] hover:decoration-[var(--destiny-gold)] focus-visible:text-[var(--destiny-gold)] focus-visible:decoration-[var(--destiny-gold)] transition-colors min-h-[44px] inline-flex items-center"
+                class="text-day-name text-left underline underline-offset-2 decoration-white/50 hover:decoration-white focus-visible:decoration-white min-h-[44px] inline-flex items-center bg-transparent border-0 p-0 cursor-pointer"
+                (click)="openSharedChronicle(row)">
+                {{ partnerName(row.displayName) }}
+              </button>
+              @if (hasExactOtherGameMatch(row)) {
+                <span
+                  class="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase tracking-wide bg-amber-500/15 text-amber-200 border border-amber-400/30 shrink-0"
+                data-d1-d2-badge>D1 + D2</span>
+              }
+            </span>
+            <span>{{ row.activitiesTogether }}</span>
+            <button type="button" class="text-day-link" (click)="openPartnerGame(row, 'first')">{{ formatDate(row.firstPlayedTogether) }}</button>
+            <button type="button" class="text-day-link" (click)="openPartnerGame(row, 'last')">{{ formatDate(row.lastPlayedTogether) }}</button>
+          </div>
+        }
+        @if (page.shown < page.total) {
+          <button type="button" class="text-day-more" (click)="showMoreTextRows()">
+            Show more ({{ page.shown }} of {{ page.total }})
+          </button>
+        }
+      }
+    </div>
+  }
+
+  @if (!text.enabled() && sortedPartners.length > 0) {
+    <div
+      class="played-with-panel played-with-desktop-table overflow-x-auto rounded-lg">
+      <table class="w-full text-sm text-left">
+        <thead class="text-xs uppercase text-slate-400 border-b border-[rgba(255,220,160,0.12)]">
+          <tr>
+            <th class="py-3 px-4 font-medium">#</th>
+            <th class="py-3 px-4 font-medium">{{ uiI18n.t('playedWith.player') }}</th>
+            <th class="py-3 px-4 font-medium text-right">
+              <button type="button" class="sortable-th" (click)="toggleSort('activities')">
+                {{ uiI18n.t('playedWith.activities') }}<span class="text-yellow-400/80">{{ sortIndicator('activities') }}</span>
+              </button>
+            </th>
+            <th class="py-3 px-4 font-medium text-right">
+              <button type="button" class="sortable-th" (click)="toggleSort('time')">
+                {{ uiI18n.t('playedWith.time') }}<span class="text-yellow-400/80">{{ sortIndicator('time') }}</span>
+              </button>
+            </th>
+            <th class="py-3 px-4 font-medium text-right hidden sm:table-cell">
+              <button type="button" class="sortable-th" (click)="toggleSort('firstPlayed')">
+                {{ uiI18n.t('playedWith.firstPlayed') }}<span class="text-yellow-400/80">{{ sortIndicator('firstPlayed') }}</span>
+              </button>
+            </th>
+            <th class="py-3 px-4 font-medium text-right hidden sm:table-cell">
+              <button type="button" class="sortable-th" (click)="toggleSort('lastPlayed')">
+                {{ uiI18n.t('playedWith.lastPlayed') }}<span class="text-yellow-400/80">{{ sortIndicator('lastPlayed') }}</span>
+              </button>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of sortedPartners; track row; let i = $index) {
+            <tr
+              class="border-b border-[rgba(255,220,160,0.08)] hover:bg-[rgba(228,192,74,0.06)]"
+              [class.played-with-row--focus]="isFocusedPartner(row)">
+              <td class="py-2.5 px-4 text-slate-500">{{ i + 1 }}</td>
+              <td class="py-1.5 px-4">
+                <div class="inline-flex flex-wrap items-center gap-2 min-w-0">
+                  <button
+                    type="button"
+                    class="text-left text-white font-medium underline underline-offset-2 decoration-white/50 hover:text-[var(--destiny-gold)] hover:decoration-[var(--destiny-gold)] focus-visible:text-[var(--destiny-gold)] focus-visible:decoration-[var(--destiny-gold)] transition-colors min-h-[44px] inline-flex items-center"
+                    (click)="openSharedChronicle(row)">
+                    {{ row.displayName }}
+                  </button>
+                  @if (hasExactOtherGameMatch(row)) {
+                    <span
+                      class="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase tracking-wide bg-amber-500/15 text-amber-200 border border-amber-400/30 shrink-0"
+                    data-d1-d2-badge>D1 + D2</span>
+                  }
+                </div>
+              </td>
+              <td class="py-2.5 px-4 text-right font-mono played-with-accent">{{ row.activitiesTogether }}</td>
+              <td class="py-2.5 px-4 text-right font-mono text-slate-300">{{ formatDuration(row.timeTogetherSeconds) }}</td>
+              <td class="py-2.5 px-4 text-right hidden sm:table-cell">
+                <button type="button" class="text-day-link" (click)="openPartnerGame(row, 'first')">{{ formatDate(row.firstPlayedTogether) }}</button>
+              </td>
+              <td class="py-2.5 px-4 text-right hidden sm:table-cell">
+                <button type="button" class="text-day-link" (click)="openPartnerGame(row, 'last')">{{ formatDate(row.lastPlayedTogether) }}</button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+
+  <!-- Phone: partner cards so Time / First / Last are never clipped -->
+  @if (!text.enabled() && sortedPartners.length > 0) {
+    <div class="played-with-mobile-cards">
+      @for (row of sortedPartners; track row; let i = $index) {
+        <article
+          class="played-with-partner-card"
+          [class.played-with-row--focus]="isFocusedPartner(row)">
+          <div class="played-with-partner-card__head">
+            <div class="inline-flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
+              <button
+                type="button"
+                class="played-with-partner-card__name text-left underline underline-offset-2 decoration-white/50 hover:text-[var(--destiny-gold)] hover:decoration-[var(--destiny-gold)] focus-visible:text-[var(--destiny-gold)] focus-visible:decoration-[var(--destiny-gold)] min-h-[44px] inline-flex items-center bg-transparent border-0 p-0 cursor-pointer"
                 (click)="openSharedChronicle(row)">
                 {{ row.displayName }}
               </button>
-              <span
-                *ngIf="hasExactOtherGameMatch(row)"
-                class="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase tracking-wide bg-amber-500/15 text-amber-200 border border-amber-400/30 shrink-0"
+              @if (hasExactOtherGameMatch(row)) {
+                <span
+                  class="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase tracking-wide bg-amber-500/15 text-amber-200 border border-amber-400/30 shrink-0"
                 data-d1-d2-badge>D1 + D2</span>
+              }
             </div>
-          </td>
-          <td class="py-2.5 px-4 text-right font-mono played-with-accent">{{ row.activitiesTogether }}</td>
-          <td class="py-2.5 px-4 text-right font-mono text-slate-300">{{ formatDuration(row.timeTogetherSeconds) }}</td>
-          <td class="py-2.5 px-4 text-right hidden sm:table-cell">
-            <button type="button" class="text-day-link" (click)="openPartnerGame(row, 'first')">{{ formatDate(row.firstPlayedTogether) }}</button>
-          </td>
-          <td class="py-2.5 px-4 text-right hidden sm:table-cell">
-            <button type="button" class="text-day-link" (click)="openPartnerGame(row, 'last')">{{ formatDate(row.lastPlayedTogether) }}</button>
-          </td>
-        </tr>
-      </tbody>
-    </table>
-  </div>
-
-  <!-- Phone: partner cards so Time / First / Last are never clipped -->
-  <div *ngIf="!text.enabled() && sortedPartners.length > 0" class="played-with-mobile-cards">
-    <article *ngFor="let row of sortedPartners; let i = index"
-             class="played-with-partner-card"
-             [class.played-with-row--focus]="isFocusedPartner(row)">
-      <div class="played-with-partner-card__head">
-        <div class="inline-flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
-          <button
-            type="button"
-            class="played-with-partner-card__name text-left underline underline-offset-2 decoration-white/50 hover:text-[var(--destiny-gold)] hover:decoration-[var(--destiny-gold)] focus-visible:text-[var(--destiny-gold)] focus-visible:decoration-[var(--destiny-gold)] min-h-[44px] inline-flex items-center bg-transparent border-0 p-0 cursor-pointer"
-            (click)="openSharedChronicle(row)">
-            {{ row.displayName }}
-          </button>
-          <span
-            *ngIf="hasExactOtherGameMatch(row)"
-            class="px-1.5 py-0.5 rounded text-[10px] font-mono uppercase tracking-wide bg-amber-500/15 text-amber-200 border border-amber-400/30 shrink-0"
-            data-d1-d2-badge>D1 + D2</span>
-        </div>
-        <span class="played-with-partner-card__rank">#{{ i + 1 }}</span>
-      </div>
-      <dl class="played-with-card-stats">
-        <div>
-          <dt>{{ uiI18n.t('playedWith.activities') }}</dt>
-          <dd class="played-with-accent font-mono">{{ row.activitiesTogether }}</dd>
-        </div>
-        <div>
-          <dt>{{ uiI18n.t('playedWith.time') }}</dt>
-          <dd class="font-mono text-slate-300">{{ formatDuration(row.timeTogetherSeconds) }}</dd>
-        </div>
-        <div>
-          <dt>{{ uiI18n.t('playedWith.firstPlayed') }}</dt>
-          <dd>
-            <button type="button" class="text-day-link" (click)="openPartnerGame(row, 'first')">
-              {{ formatDate(row.firstPlayedTogether) }}
-            </button>
-          </dd>
-        </div>
-        <div>
-          <dt>{{ uiI18n.t('playedWith.lastPlayed') }}</dt>
-          <dd>
-            <button type="button" class="text-day-link" (click)="openPartnerGame(row, 'last')">
-              {{ formatDate(row.lastPlayedTogether) }}
-            </button>
-          </dd>
-        </div>
-      </dl>
-    </article>
-  </div>
+            <span class="played-with-partner-card__rank">#{{ i + 1 }}</span>
+          </div>
+          <dl class="played-with-card-stats">
+            <div>
+              <dt>{{ uiI18n.t('playedWith.activities') }}</dt>
+              <dd class="played-with-accent font-mono">{{ row.activitiesTogether }}</dd>
+            </div>
+            <div>
+              <dt>{{ uiI18n.t('playedWith.time') }}</dt>
+              <dd class="font-mono text-slate-300">{{ formatDuration(row.timeTogetherSeconds) }}</dd>
+            </div>
+            <div>
+              <dt>{{ uiI18n.t('playedWith.firstPlayed') }}</dt>
+              <dd>
+                <button type="button" class="text-day-link" (click)="openPartnerGame(row, 'first')">
+                  {{ formatDate(row.firstPlayedTogether) }}
+                </button>
+              </dd>
+            </div>
+            <div>
+              <dt>{{ uiI18n.t('playedWith.lastPlayed') }}</dt>
+              <dd>
+                <button type="button" class="text-day-link" (click)="openPartnerGame(row, 'last')">
+                  {{ formatDate(row.lastPlayedTogether) }}
+                </button>
+              </dd>
+            </div>
+          </dl>
+        </article>
+      }
+    </div>
+  }
 
   <app-shared-chronicle-card
     [card]="selectedPartnerCard"
     (close)="closeSharedChronicle()"
-    (openGame)="onSharedChronicleOpenGame($event)"></app-shared-chronicle-card>
+  (openGame)="onSharedChronicleOpenGame($event)"></app-shared-chronicle-card>
 </div>

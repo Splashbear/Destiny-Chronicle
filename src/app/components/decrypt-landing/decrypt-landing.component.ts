@@ -1,4 +1,4 @@
-import { CommonModule } from '@angular/common';
+
 import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
@@ -29,19 +29,19 @@ const BODY_LOCK_CLASS = 'dc-engram-gate-open';
 @Component({
   selector: 'dc-decrypt-landing',
   standalone: true,
-  imports: [CommonModule, FormsModule, Engram3dComponent, TyraLineComponent],
+  imports: [FormsModule, Engram3dComponent, TyraLineComponent],
   template: `
     <div class="dc-engram-gate"
-         [class.dc-engram-gate--open]="searchOpen"
-         [class.dc-engram-gate--loading]="mode === 'loading'"
-         [class.dc-engram-gate--unzip]="unzipping"
-         [class.dc-engram-gate--pass]="mode === 'loading' && (unzipping || dossierReady)"
-         role="dialog"
-         aria-modal="true"
-         aria-labelledby="dc-engram-cap"
-         (click)="onGateClick($event)">
+      [class.dc-engram-gate--open]="searchOpen"
+      [class.dc-engram-gate--loading]="mode === 'loading'"
+      [class.dc-engram-gate--unzip]="unzipping"
+      [class.dc-engram-gate--pass]="mode === 'loading' && (unzipping || dossierReady)"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="dc-engram-cap"
+      (click)="onGateClick($event)">
       <div class="dc-engram-gate__stars" aria-hidden="true"></div>
-
+    
       <div class="dc-engram-gate__stage" [class.dc-engram-gate__stage--unzip]="unzipping">
         <!-- One continuous engram: facets light per account, then dissolve in place -->
         <dc-engram-3d
@@ -61,95 +61,116 @@ const BODY_LOCK_CLASS = 'dc-engram-gate-open';
           (pointerleave)="onHoldEnd()"
           (pointercancel)="onHoldEnd()">
         </dc-engram-3d>
-
-        <ng-container *ngIf="!unzipping">
+    
+        @if (!unzipping) {
           <div id="dc-engram-cap" class="dc-engram-gate__cap">
-            <dc-tyra-line *ngIf="tyraCaption as tCap; else plainCap"
-                          [text]="tCap"
-                          [iconUrl]="tyra.iconUrl()"
-                          size="caption"></dc-tyra-line>
-            <ng-template #plainCap>{{ displayCaption }}</ng-template>
+            @if (tyraCaption; as tCap) {
+              <dc-tyra-line
+                [text]="tCap"
+                [iconUrl]="tyra.iconUrl()"
+              size="caption"></dc-tyra-line>
+            } @else {
+              {{ displayCaption }}
+            }
           </div>
           <div class="dc-engram-gate__sub">
-            <dc-tyra-line *ngIf="tyraSubline as tSub; else plainSub"
-                          [text]="tSub"
-                          size="body"></dc-tyra-line>
-            <ng-template #plainSub>{{ displaySubline }}</ng-template>
+            @if (tyraSubline; as tSub) {
+              <dc-tyra-line
+                [text]="tSub"
+              size="body"></dc-tyra-line>
+            } @else {
+              {{ displaySubline }}
+            }
           </div>
-
-          <ul class="dc-engram-gate__accounts" *ngIf="mode === 'loading' && accountLines.length">
-            <li *ngFor="let line of accountLines"
-                [class.dc-engram-gate__accounts--on]="line.done"
-                [class.dc-engram-gate__accounts--err]="line.error">
-              <s></s>
-              <span class="dc-engram-gate__accounts-label">{{ line.label }}</span>
-              <b>{{ line.detail }}</b>
-            </li>
-          </ul>
-
-          <div class="dc-engram-gate__ring" *ngIf="mode === 'loading'" aria-hidden="true">
-            <i [style.width.%]="displayProgress"></i>
-          </div>
-        </ng-container>
+          @if (mode === 'loading' && accountLines.length) {
+            <ul class="dc-engram-gate__accounts">
+              @for (line of accountLines; track line) {
+                <li
+                  [class.dc-engram-gate__accounts--on]="line.done"
+                  [class.dc-engram-gate__accounts--err]="line.error">
+                  <s></s>
+                  <span class="dc-engram-gate__accounts-label">{{ line.label }}</span>
+                  <b>{{ line.detail }}</b>
+                </li>
+              }
+            </ul>
+          }
+          @if (mode === 'loading') {
+            <div class="dc-engram-gate__ring" aria-hidden="true">
+              <i [style.width.%]="displayProgress"></i>
+            </div>
+          }
+        }
       </div>
-
+    
       <!-- Idle: search slides out from the engram (same lookup as the site) -->
-      <aside class="dc-engram-gate__panel"
-             *ngIf="mode === 'idle'"
-             [class.dc-engram-gate__panel--open]="searchOpen"
-             aria-label="Decrypt user data"
-             (click)="$event.stopPropagation()">
-        <div class="dc-engram-gate__panel-inner">
-          <h4 class="dc-engram-gate__panel-title">Decrypt user data</h4>
-          <input type="text"
-                 class="dc-engram-gate__input"
-                 [ngModel]="searchUsername"
-                 (ngModelChange)="searchUsernameChange.emit($event)"
-                 (keydown.enter)="onSearchEnter($event)"
-                 placeholder="Name#1234 · e.g. Splashbear#1078"
-                 autocomplete="off"
-                 autocorrect="off"
-                 autocapitalize="off"
-                 spellcheck="false"
-                 name="dc-engram-search"
-                 aria-label="Destiny username" />
-          <div class="dc-engram-gate__chips" *ngIf="selectedNames.length">
-            <span *ngFor="let n of selectedNames; let i = index">
-              {{ n }}
-              <button type="button"
-                      class="dc-engram-gate__chip-x"
-                      (click)="removeName.emit(i)"
+      @if (mode === 'idle') {
+        <aside class="dc-engram-gate__panel"
+          [class.dc-engram-gate__panel--open]="searchOpen"
+          aria-label="Decrypt user data"
+          (click)="$event.stopPropagation()">
+          <div class="dc-engram-gate__panel-inner">
+            <h4 class="dc-engram-gate__panel-title">Decrypt user data</h4>
+            <input type="text"
+              class="dc-engram-gate__input"
+              [ngModel]="searchUsername"
+              (ngModelChange)="searchUsernameChange.emit($event)"
+              (keydown.enter)="onSearchEnter($event)"
+              placeholder="Name#1234 · e.g. Splashbear#1078"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="off"
+              spellcheck="false"
+              name="dc-engram-search"
+              aria-label="Destiny username" />
+              @if (selectedNames.length) {
+                <div class="dc-engram-gate__chips">
+                  @for (n of selectedNames; track n; let i = $index) {
+                    <span>
+                      {{ n }}
+                      <button type="button"
+                        class="dc-engram-gate__chip-x"
+                        (click)="removeName.emit(i)"
                       [attr.aria-label]="'Remove ' + n">×</button>
-            </span>
-          </div>
-          <button type="button"
-                  class="dc-engram-gate__btn"
-                  [disabled]="!canDecrypt || searching"
-                  (click)="search.emit()">
-            {{ searching ? 'Searching…' : decryptLabel }}
-          </button>
-          <p class="dc-engram-gate__error" *ngIf="errorMessage" role="alert">{{ errorMessage }}</p>
-          <button type="button" class="dc-engram-gate__link" (click)="favorites.emit()">
-            ★ Favorites
-          </button>
-          <p class="dc-engram-gate__panel-help">
-            Enter after each name, then Decrypt.
+                    </span>
+                  }
+                </div>
+              }
+              <button type="button"
+                class="dc-engram-gate__btn"
+                [disabled]="!canDecrypt || searching"
+                (click)="search.emit()">
+                {{ searching ? 'Searching…' : decryptLabel }}
+              </button>
+              @if (errorMessage) {
+                <p class="dc-engram-gate__error" role="alert">{{ errorMessage }}</p>
+              }
+              <button type="button" class="dc-engram-gate__link" (click)="favorites.emit()">
+                ★ Favorites
+              </button>
+              <p class="dc-engram-gate__panel-help">
+                Enter after each name, then Decrypt.
+              </p>
+            </div>
+          </aside>
+        }
+    
+        @if (mode === 'idle' && !searchOpen) {
+          <p class="dc-engram-gate__tap-hint" aria-hidden="true">
+            Tap the engram to begin
           </p>
-        </div>
-      </aside>
-
-      <p class="dc-engram-gate__tap-hint" *ngIf="mode === 'idle' && !searchOpen" aria-hidden="true">
-        Tap the engram to begin
-      </p>
-
-      <button type="button"
-              class="dc-engram-gate__skip"
-              (click)="onSkipClick($event)"
-              *ngIf="mode === 'loading' || unzipping">
-        Skip ›
-      </button>
-    </div>
-  `,
+        }
+    
+        @if (mode === 'loading' || unzipping) {
+          <button type="button"
+            class="dc-engram-gate__skip"
+            (click)="onSkipClick($event)"
+            >
+            Skip ›
+          </button>
+        }
+      </div>
+    `,
   styles: [`
     /* Host never captures; only the gate (or Skip) opts into hits. */
     :host {

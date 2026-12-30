@@ -47,48 +47,66 @@ interface LitePlayerRow {
         <div class="flex items-start justify-between gap-2 relative z-10">
           <div>
             <h2 class="text-lg font-semibold m-0 font-d2-headline text-gradient">{{ data.activityLabel || i18n.t('pgcr.title') }}</h2>
-            <p *ngIf="period" class="text-sm text-slate-400 m-0 mt-1">{{ period | date:'medium':'':intlLocale }}</p>
-            <p *ngIf="durationSeconds > 0" class="text-xs text-slate-500 m-0 mt-0.5">
-              Activity duration: {{ formatTime(durationSeconds) }}
-            </p>
+            @if (period) {
+              <p class="text-sm text-slate-400 m-0 mt-1">{{ period | date:'medium':'':intlLocale }}</p>
+            }
+            @if (durationSeconds > 0) {
+              <p class="text-xs text-slate-500 m-0 mt-0.5">
+                Activity duration: {{ formatTime(durationSeconds) }}
+              </p>
+            }
           </div>
           <button type="button" mat-dialog-close class="text-slate-400 hover:text-white text-xl leading-none" [attr.aria-label]="i18n.t('common.close')">&times;</button>
         </div>
       </div>
-
+    
       <div class="px-4 pb-4">
-      <div *ngIf="loading" class="py-6 flex justify-center">
-        <app-destiny-loader [label]="i18n.t('pgcr.loading')"></app-destiny-loader>
-      </div>
-      <div *ngIf="!loading && error" class="py-4 px-3 rounded bg-amber-900/30 border border-amber-600/40 text-amber-200 text-sm mb-3">{{ error }}</div>
-
-      <ul *ngIf="!loading && !error && players.length" class="space-y-2 max-h-[50vh] overflow-y-auto mb-4">
-        <li *ngFor="let p of players"
-            class="flex items-center justify-between gap-2 destiny-panel rounded px-3 py-2 text-sm">
-          <span class="text-slate-200 truncate" [title]="p.name">{{ p.name }}</span>
-          <span class="text-slate-400 shrink-0 font-mono text-xs">{{ formatTime(p.timeSeconds) }}</span>
-        </li>
-      </ul>
-      <p *ngIf="!loading && !error && !players.length" class="text-slate-400 text-sm mb-4">{{ i18n.t('pgcr.noPlayers') }}</p>
-
-      <div class="flex flex-wrap gap-2 justify-end border-t border-slate-700 pt-3">
-        <button type="button" mat-dialog-close class="px-3 py-1.5 text-sm text-slate-300 hover:text-white rounded">
-          {{ i18n.t('pgcr.close') }}
-        </button>
-        <button *ngIf="!isOfflineMode && !data.isD1" type="button"
-                (click)="openOnBungie()"
-                class="px-3 py-1.5 text-sm text-slate-400 hover:text-white border border-slate-600 hover:border-slate-400 rounded">
-          {{ i18n.t('pgcr.bungie') }}
-        </button>
-        <button *ngIf="!isOfflineMode" type="button"
-                (click)="openFullPgcr()"
-                class="px-3 py-1.5 text-sm bg-[var(--destiny-gold)] hover:brightness-110 text-slate-900 font-medium rounded">
-          {{ i18n.t('pgcr.full') }}
-        </button>
-      </div>
+        @if (loading) {
+          <div class="py-6 flex justify-center">
+            <app-destiny-loader [label]="i18n.t('pgcr.loading')"></app-destiny-loader>
+          </div>
+        }
+        @if (!loading && error) {
+          <div class="py-4 px-3 rounded bg-amber-900/30 border border-amber-600/40 text-amber-200 text-sm mb-3">{{ error }}</div>
+        }
+    
+        @if (!loading && !error && players.length) {
+          <ul class="space-y-2 max-h-[50vh] overflow-y-auto mb-4">
+            @for (p of players; track p) {
+              <li
+                class="flex items-center justify-between gap-2 destiny-panel rounded px-3 py-2 text-sm">
+                <span class="text-slate-200 truncate" [title]="p.name">{{ p.name }}</span>
+                <span class="text-slate-400 shrink-0 font-mono text-xs">{{ formatTime(p.timeSeconds) }}</span>
+              </li>
+            }
+          </ul>
+        }
+        @if (!loading && !error && !players.length) {
+          <p class="text-slate-400 text-sm mb-4">{{ i18n.t('pgcr.noPlayers') }}</p>
+        }
+    
+        <div class="flex flex-wrap gap-2 justify-end border-t border-slate-700 pt-3">
+          <button type="button" mat-dialog-close class="px-3 py-1.5 text-sm text-slate-300 hover:text-white rounded">
+            {{ i18n.t('pgcr.close') }}
+          </button>
+          @if (!isOfflineMode && !data.isD1) {
+            <button type="button"
+              (click)="openOnBungie()"
+              class="px-3 py-1.5 text-sm text-slate-400 hover:text-white border border-slate-600 hover:border-slate-400 rounded">
+              {{ i18n.t('pgcr.bungie') }}
+            </button>
+          }
+          @if (!isOfflineMode) {
+            <button type="button"
+              (click)="openFullPgcr()"
+              class="px-3 py-1.5 text-sm bg-[var(--destiny-gold)] hover:brightness-110 text-slate-900 font-medium rounded">
+              {{ i18n.t('pgcr.full') }}
+            </button>
+          }
+        </div>
       </div>
     </div>
-  `,
+    `,
   styles: [`
     :host { display: block; }
     .pgcr-lite { background: #0c0a14; }

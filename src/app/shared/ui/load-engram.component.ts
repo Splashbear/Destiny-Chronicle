@@ -1,4 +1,4 @@
-import { CommonModule } from '@angular/common';
+
 import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 import { DecryptingEngramComponent } from '../../components/decrypting-engram/decrypting-engram.component';
 
@@ -9,22 +9,28 @@ import { DecryptingEngramComponent } from '../../components/decrypting-engram/de
 @Component({
   selector: 'dc-load-engram',
   standalone: true,
-  imports: [CommonModule, DecryptingEngramComponent],
+  imports: [DecryptingEngramComponent],
   template: `
     <div class="dc-load-engram"
-         [class.dc-load-engram--centered]="centered && layout === 'stack'"
-         [class.dc-load-engram--row]="layout === 'row'">
+      [class.dc-load-engram--centered]="centered && layout === 'stack'"
+      [class.dc-load-engram--row]="layout === 'row'">
       <app-decrypting-engram
         [size]="size"
         [progress]="progress"
-        [ariaLabel]="caption || 'Decrypting history'"></app-decrypting-engram>
-      <div class="dc-load-engram__text" *ngIf="caption || subline || hasProjected">
-        <div *ngIf="caption" class="engram-decrypt-cap">{{ caption }}</div>
-        <div *ngIf="subline" class="engram-decrypt-sub">{{ subline }}</div>
-        <ng-content></ng-content>
-      </div>
+      [ariaLabel]="caption || 'Decrypting history'"></app-decrypting-engram>
+      @if (caption || subline || hasProjected) {
+        <div class="dc-load-engram__text">
+          @if (caption) {
+            <div class="engram-decrypt-cap">{{ caption }}</div>
+          }
+          @if (subline) {
+            <div class="engram-decrypt-sub">{{ subline }}</div>
+          }
+          <ng-content></ng-content>
+        </div>
+      }
     </div>
-  `,
+    `,
   styles: [`
     .dc-load-engram { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
     .dc-load-engram--centered { align-items: center; text-align: center; }

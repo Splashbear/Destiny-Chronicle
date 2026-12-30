@@ -21,7 +21,7 @@ describe('decrypt overlay source guard', () => {
       resolve('src/app/components/player-search/player-search.component.html'),
       'utf8'
     );
-    expect(html).toContain('*ngIf="decryptLanding.visible() && selectedPlayers.length > 0"');
+    expect(html).toContain('@if (decryptLanding.visible() && selectedPlayers.length > 0) {');
   });
 
   it('activity cards expose data-instance-id for PGCR clicks', () => {

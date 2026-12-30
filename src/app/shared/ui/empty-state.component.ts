@@ -1,4 +1,4 @@
-import { CommonModule } from '@angular/common';
+
 import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 
 /**
@@ -8,7 +8,7 @@ import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 @Component({
   selector: 'dc-empty-state',
   standalone: true,
-  imports: [CommonModule],
+  imports: [],
   template: `
     <div class="destiny-empty-state" [attr.data-kind]="kind">
       <ng-content></ng-content>

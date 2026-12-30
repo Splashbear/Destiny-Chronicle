@@ -1,4 +1,4 @@
-import { CommonModule } from '@angular/common';
+
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DestinyLoaderComponent } from '../../components/destiny-loader/destiny-loader.component';
@@ -16,7 +16,7 @@ import { YEAR_IN_REVIEW_HOST } from './year-in-review-host.token';
 @Component({
   selector: 'app-year-in-review-tab',
   standalone: true,
-  imports: [CommonModule, FormsModule, DestinyLoaderComponent, TyraLineComponent],
+  imports: [FormsModule, DestinyLoaderComponent, TyraLineComponent],
   templateUrl: './year-in-review-tab.component.html',
   styleUrls: [
     '../../components/player-search/player-search-tab-shared.scss',

@@ -1,5 +1,5 @@
 ﻿import { Component, Input, Output, EventEmitter, inject } from '@angular/core';
-import { CommonModule } from '@angular/common';
+
 import { AssetUrlService } from '../../services/asset-url.service';
 import { ActivityIconService } from '../../services/activity-icon.service';
 import { ActivityStore } from '../../core/state/activity.store';
@@ -22,7 +22,7 @@ export interface AccountCardPlatformStats {
 @Component({
   selector: 'app-account-card-grid',
   standalone: true,
-  imports: [CommonModule],
+  imports: [],
   styles: [
     `
       .account-card-grid {
@@ -65,57 +65,71 @@ export interface AccountCardPlatformStats {
     `,
   ],
   template: `
-    <div *ngIf="displayStats.length > 0" class="platform-breakdown">
-      <p *ngIf="hint" class="text-sm text-slate-300 mb-2">{{ hint }}</p>
-      <div class="account-card-grid gap-4"
-           (click)="onGridClick($event)"
-           (keydown)="onGridKey($event)">
-        <div *ngFor="let plat of displayStats; trackBy: trackAccount"
-             class="emblem-card relative rounded-lg overflow-hidden shadow-lg cursor-pointer transition-all duration-200 hover:ring-2 hover:ring-yellow-400/80 bg-slate-950"
-             [class.ring-2]="selectedAccountKeys?.has(plat.accountKey)"
-             [class.ring-yellow-400]="selectedAccountKeys?.has(plat.accountKey)"
-             [class.opacity-90]="selectedAccountKeys && selectedAccountKeys.size > 0 && !selectedAccountKeys.has(plat.accountKey)"
-             role="button"
-             tabindex="0"
-             [attr.data-account-key]="plat.accountKey"
-             [attr.aria-pressed]="selectedAccountKeys?.has(plat.accountKey)"
-             [attr.aria-label]="'Filter by ' + (plat.displayName || plat.platform) + ' ' + plat.platform + ' ' + plat.game">
-          <div class="emblem-banner">
-            <img *ngIf="plat.emblemBackground"
-                 [src]="resolveBungie(plat.emblemBackground)"
-                 class="emblem-banner__image"
-                 alt="emblem bg"
-                 (error)="hideBrokenImage($event)"
-                 (load)="showLoadedImage($event)" />
-            <div class="emblem-banner__shade"></div>
-            <img *ngIf="plat.emblemIcon"
-                 [src]="resolveBungie(plat.emblemIcon)"
-                 class="emblem-banner__icon"
-                 alt="emblem icon"
-                 (error)="hideBrokenImage($event)"
-                 (load)="showLoadedImage($event)" />
-          </div>
-          <div class="p-3 flex flex-col gap-0.5">
-            <div class="flex items-center justify-between">
-              <span class="text-slate-100 font-bold truncate">{{ plat.displayName || plat.platform }}</span>
+    @if (displayStats.length > 0) {
+      <div class="platform-breakdown">
+        @if (hint) {
+          <p class="text-sm text-slate-300 mb-2">{{ hint }}</p>
+        }
+        <div class="account-card-grid gap-4"
+          (click)="onGridClick($event)"
+          (keydown)="onGridKey($event)">
+          @for (plat of displayStats; track trackAccount($index, plat)) {
+            <div
+              class="emblem-card relative rounded-lg overflow-hidden shadow-lg cursor-pointer transition-all duration-200 hover:ring-2 hover:ring-yellow-400/80 bg-slate-950"
+              [class.ring-2]="selectedAccountKeys?.has(plat.accountKey)"
+              [class.ring-yellow-400]="selectedAccountKeys?.has(plat.accountKey)"
+              [class.opacity-90]="selectedAccountKeys && selectedAccountKeys.size > 0 && !selectedAccountKeys.has(plat.accountKey)"
+              role="button"
+              tabindex="0"
+              [attr.data-account-key]="plat.accountKey"
+              [attr.aria-pressed]="selectedAccountKeys?.has(plat.accountKey)"
+              [attr.aria-label]="'Filter by ' + (plat.displayName || plat.platform) + ' ' + plat.platform + ' ' + plat.game">
+              <div class="emblem-banner">
+                @if (plat.emblemBackground) {
+                  <img
+                    [src]="resolveBungie(plat.emblemBackground)"
+                    class="emblem-banner__image"
+                    alt="emblem bg"
+                    (error)="hideBrokenImage($event)"
+                    (load)="showLoadedImage($event)" />
+                }
+                <div class="emblem-banner__shade"></div>
+                @if (plat.emblemIcon) {
+                  <img
+                    [src]="resolveBungie(plat.emblemIcon)"
+                    class="emblem-banner__icon"
+                    alt="emblem icon"
+                    (error)="hideBrokenImage($event)"
+                    (load)="showLoadedImage($event)" />
+                }
+              </div>
+              <div class="p-3 flex flex-col gap-0.5">
+                <div class="flex items-center justify-between">
+                  <span class="text-slate-100 font-bold truncate">{{ plat.displayName || plat.platform }}</span>
+                </div>
+                <div class="flex items-center gap-2 text-slate-300 text-sm">
+                  <img [src]="getPlatformIconUrl(getPlatformId(plat.platform))" class="w-4 h-4" alt="platform icon" />
+                  <img [src]="getGameIconUrl(plat.game)" class="w-4 h-4 object-contain" alt="game" />
+                  <span>{{ plat.platform }}</span>
+                  @if (plat.className) {
+                    <span>· {{ plat.className }}</span>
+                  }
+                  <span>· {{ plat.lightLevel || '—' }}</span>
+                </div>
+                <div class="text-yellow-300 font-mono text-sm"
+                  title="Bungie character playtime, including orbit, Tower, and social spaces">
+                  <span class="text-[10px] uppercase tracking-wide text-yellow-200/80 mr-1">Bungie playtime</span>{{ displayPending || plat.activityCountLoaded === false ? '—' : formatDuration(plat.totalTime) }}
+                </div>
+                <div class="text-xs text-slate-400">{{ displayPending || plat.activityCountLoaded === false ? '—' : plat.totalActivities }} activities@if (plat.game === 'D2') {
+                  <span> · {{ (displayPending || sealsPending) ? '—' : plat.totalSeals }} seals</span>
+                }</div>
+              </div>
             </div>
-            <div class="flex items-center gap-2 text-slate-300 text-sm">
-              <img [src]="getPlatformIconUrl(getPlatformId(plat.platform))" class="w-4 h-4" alt="platform icon" />
-              <img [src]="getGameIconUrl(plat.game)" class="w-4 h-4 object-contain" alt="game" />
-              <span>{{ plat.platform }}</span>
-              <span *ngIf="plat.className">· {{ plat.className }}</span>
-              <span>· {{ plat.lightLevel || '—' }}</span>
-            </div>
-            <div class="text-yellow-300 font-mono text-sm"
-                 title="Bungie character playtime, including orbit, Tower, and social spaces">
-              <span class="text-[10px] uppercase tracking-wide text-yellow-200/80 mr-1">Bungie playtime</span>{{ displayPending || plat.activityCountLoaded === false ? '—' : formatDuration(plat.totalTime) }}
-            </div>
-            <div class="text-xs text-slate-400">{{ displayPending || plat.activityCountLoaded === false ? '—' : plat.totalActivities }} activities<span *ngIf="plat.game === 'D2'"> · {{ (displayPending || sealsPending) ? '—' : plat.totalSeals }} seals</span></div>
-          </div>
+          }
         </div>
       </div>
-    </div>
-  `,
+    }
+    `,
 })
 export class AccountCardGridComponent {
   private readonly activityStore = inject(ActivityStore);

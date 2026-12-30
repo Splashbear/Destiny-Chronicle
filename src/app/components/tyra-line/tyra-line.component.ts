@@ -11,29 +11,32 @@ import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from 
   standalone: true,
   imports: [CommonModule],
   template: `
-    <button *ngIf="tappable; else plain"
-            type="button"
-            class="dc-tyra-line dc-tyra-line--tap"
-            [class.dc-tyra-line--caption]="size === 'caption'"
-            (click)="activated.emit()">
-      <ng-container *ngTemplateOutlet="inner"></ng-container>
-    </button>
-    <ng-template #plain>
+    @if (tappable) {
+      <button
+        type="button"
+        class="dc-tyra-line dc-tyra-line--tap"
+        [class.dc-tyra-line--caption]="size === 'caption'"
+        (click)="activated.emit()">
+        <ng-container *ngTemplateOutlet="inner"></ng-container>
+      </button>
+    } @else {
       <div class="dc-tyra-line" [class.dc-tyra-line--caption]="size === 'caption'">
         <ng-container *ngTemplateOutlet="inner"></ng-container>
       </div>
-    </ng-template>
+    }
     <ng-template #inner>
-      <img *ngIf="iconUrl"
-           class="dc-tyra-line__icon"
-           [src]="iconUrl"
-           alt=""
-           width="28"
-           height="28"
-           decoding="async" />
+      @if (iconUrl) {
+        <img
+          class="dc-tyra-line__icon"
+          [src]="iconUrl"
+          alt=""
+          width="28"
+          height="28"
+          decoding="async" />
+      }
       <span class="dc-tyra-line__text">{{ text }}</span>
     </ng-template>
-  `,
+    `,
   styles: [`
     .dc-tyra-line {
       display: inline-flex;

@@ -9,98 +9,112 @@ import { MatIconModule } from '@angular/material/icon';
   standalone: true,
   imports: [CommonModule, MatDialogModule, MatButtonModule, MatIconModule],
   template: `
-    <div class="pgcr-details" *ngIf="pgcr">
-      <div class="pgcr-header">
-        <h2>{{ pgcr.activityName }}</h2>
-        <p class="timestamp">{{ pgcr.period | date:'medium' }}</p>
-      </div>
-
-      <!-- Activity Details -->
-      <div class="activity-details">
-        <div class="activity-info">
-          <img [src]="pgcr.activityImage" alt="Activity" class="activity-image" *ngIf="pgcr.activityImage">
-          <div class="activity-stats">
-            <p><strong>Activity Type:</strong> {{ pgcr.activityType }}</p>
-            <p><strong>Light Level:</strong> {{ pgcr.lightLevel }}</p>
-            <p><strong>Duration:</strong> {{ formatDuration(pgcr.duration) }}</p>
-          </div>
+    @if (pgcr) {
+      <div class="pgcr-details">
+        <div class="pgcr-header">
+          <h2>{{ pgcr.activityName }}</h2>
+          <p class="timestamp">{{ pgcr.period | date:'medium' }}</p>
         </div>
-      </div>
-
-      <!-- Player Stats -->
-      <div class="stats-section">
-        <h3>Player Stats</h3>
-        <div class="stats-grid">
-          <div class="stat-item">
-            <span class="stat-label">Kills</span>
-            <span class="stat-value">{{ pgcr.kills }}</span>
-          </div>
-          <div class="stat-item">
-            <span class="stat-label">Deaths</span>
-            <span class="stat-value">{{ pgcr.deaths }}</span>
-          </div>
-          <div class="stat-item">
-            <span class="stat-label">Assists</span>
-            <span class="stat-value">{{ pgcr.assists }}</span>
-          </div>
-          <div class="stat-item">
-            <span class="stat-label">K/D Ratio</span>
-            <span class="stat-value">{{ pgcr.kdRatio }}</span>
-          </div>
-          <div class="stat-item">
-            <span class="stat-label">Score</span>
-            <span class="stat-value">{{ pgcr.score }}</span>
-          </div>
-          <div class="stat-item">
-            <span class="stat-label">Time Played</span>
-            <span class="stat-value">{{ formatDuration(pgcr.timePlayed) }}</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Weapon Kills -->
-      <div class="weapon-kills" *ngIf="pgcr.weaponKills?.length">
-        <h3>Weapon Kills</h3>
-        <div class="weapon-grid">
-          <div class="weapon-item" *ngFor="let weapon of pgcr.weaponKills">
-            <img [src]="weapon.icon" alt="Weapon" class="weapon-icon" *ngIf="weapon.icon">
-            <div class="weapon-info">
-              <span class="weapon-name">{{ weapon.name }}</span>
-              <span class="weapon-kills">{{ weapon.kills }} kills</span>
+        <!-- Activity Details -->
+        <div class="activity-details">
+          <div class="activity-info">
+            @if (pgcr.activityImage) {
+              <img [src]="pgcr.activityImage" alt="Activity" class="activity-image">
+            }
+            <div class="activity-stats">
+              <p><strong>Activity Type:</strong> {{ pgcr.activityType }}</p>
+              <p><strong>Light Level:</strong> {{ pgcr.lightLevel }}</p>
+              <p><strong>Duration:</strong> {{ formatDuration(pgcr.duration) }}</p>
             </div>
           </div>
         </div>
-      </div>
-
-      <!-- Team Information -->
-      <div class="team-section" *ngIf="pgcr.teams?.length">
-        <h3>Teams</h3>
-        <div class="team-grid">
-          <div class="team" *ngFor="let team of pgcr.teams">
-            <h4>Team {{ team.teamId }}</h4>
-            <div class="team-stats">
-              <p>Score: {{ team.score }}</p>
-              <p>Standing: {{ team.standing }}</p>
+        <!-- Player Stats -->
+        <div class="stats-section">
+          <h3>Player Stats</h3>
+          <div class="stats-grid">
+            <div class="stat-item">
+              <span class="stat-label">Kills</span>
+              <span class="stat-value">{{ pgcr.kills }}</span>
             </div>
-            <div class="team-players">
-              <div class="player" *ngFor="let player of team.players">
-                <img [src]="player.emblemPath" alt="Emblem" class="player-emblem" *ngIf="player.emblemPath">
-                <div class="player-info">
-                  <span class="player-name">{{ player.displayName }}</span>
-                  <span class="player-class">{{ player.characterClass }}</span>
-                  <span class="player-light">{{ player.lightLevel }}</span>
+            <div class="stat-item">
+              <span class="stat-label">Deaths</span>
+              <span class="stat-value">{{ pgcr.deaths }}</span>
+            </div>
+            <div class="stat-item">
+              <span class="stat-label">Assists</span>
+              <span class="stat-value">{{ pgcr.assists }}</span>
+            </div>
+            <div class="stat-item">
+              <span class="stat-label">K/D Ratio</span>
+              <span class="stat-value">{{ pgcr.kdRatio }}</span>
+            </div>
+            <div class="stat-item">
+              <span class="stat-label">Score</span>
+              <span class="stat-value">{{ pgcr.score }}</span>
+            </div>
+            <div class="stat-item">
+              <span class="stat-label">Time Played</span>
+              <span class="stat-value">{{ formatDuration(pgcr.timePlayed) }}</span>
+            </div>
+          </div>
+        </div>
+        <!-- Weapon Kills -->
+        @if (pgcr.weaponKills?.length) {
+          <div class="weapon-kills">
+            <h3>Weapon Kills</h3>
+            <div class="weapon-grid">
+              @for (weapon of pgcr.weaponKills; track weapon) {
+                <div class="weapon-item">
+                  @if (weapon.icon) {
+                    <img [src]="weapon.icon" alt="Weapon" class="weapon-icon">
+                  }
+                  <div class="weapon-info">
+                    <span class="weapon-name">{{ weapon.name }}</span>
+                    <span class="weapon-kills">{{ weapon.kills }} kills</span>
+                  </div>
                 </div>
-                <div class="player-stats">
-                  <span>K/D/A: {{ player.kills }}/{{ player.deaths }}/{{ player.assists }}</span>
-                  <span>Score: {{ player.score }}</span>
-                </div>
-              </div>
+              }
             </div>
           </div>
-        </div>
+        }
+        <!-- Team Information -->
+        @if (pgcr.teams?.length) {
+          <div class="team-section">
+            <h3>Teams</h3>
+            <div class="team-grid">
+              @for (team of pgcr.teams; track team) {
+                <div class="team">
+                  <h4>Team {{ team.teamId }}</h4>
+                  <div class="team-stats">
+                    <p>Score: {{ team.score }}</p>
+                    <p>Standing: {{ team.standing }}</p>
+                  </div>
+                  <div class="team-players">
+                    @for (player of team.players; track player) {
+                      <div class="player">
+                        @if (player.emblemPath) {
+                          <img [src]="player.emblemPath" alt="Emblem" class="player-emblem">
+                        }
+                        <div class="player-info">
+                          <span class="player-name">{{ player.displayName }}</span>
+                          <span class="player-class">{{ player.characterClass }}</span>
+                          <span class="player-light">{{ player.lightLevel }}</span>
+                        </div>
+                        <div class="player-stats">
+                          <span>K/D/A: {{ player.kills }}/{{ player.deaths }}/{{ player.assists }}</span>
+                          <span>Score: {{ player.score }}</span>
+                        </div>
+                      </div>
+                    }
+                  </div>
+                </div>
+              }
+            </div>
+          </div>
+        }
       </div>
-    </div>
-  `,
+    }
+    `,
   styles: [`
     .pgcr-details {
       padding: 20px;

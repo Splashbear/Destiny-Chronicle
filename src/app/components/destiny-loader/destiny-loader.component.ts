@@ -1,10 +1,10 @@
 import { Component, Input } from '@angular/core';
-import { CommonModule } from '@angular/common';
+
 
 @Component({
   selector: 'app-destiny-loader',
   standalone: true,
-  imports: [CommonModule],
+  imports: [],
   template: `
     <div class="destiny-loader" [class.destiny-loader--sm]="size === 'sm'" [class.destiny-loader--lg]="size === 'lg'" role="status" [attr.aria-label]="label">
       <svg class="destiny-loader__svg" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -22,9 +22,11 @@ import { CommonModule } from '@angular/common';
         <circle class="destiny-loader__core" cx="32" cy="32" r="3"/>
         <circle class="destiny-loader__scan" cx="32" cy="32" r="20" fill="none" stroke-width="1" stroke-dasharray="8 120"/>
       </svg>
-      <span *ngIf="label" class="destiny-loader__label">{{ label }}</span>
+      @if (label) {
+        <span class="destiny-loader__label">{{ label }}</span>
+      }
     </div>
-  `,
+    `,
   styles: [`
     .destiny-loader {
       display: inline-flex;

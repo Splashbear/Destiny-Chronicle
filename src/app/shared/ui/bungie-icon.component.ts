@@ -1,4 +1,4 @@
-import { CommonModule } from '@angular/common';
+
 import { ChangeDetectionStrategy, Component, Input, inject } from '@angular/core';
 import { AssetUrlService } from '../../services/asset-url.service';
 
@@ -9,24 +9,25 @@ import { AssetUrlService } from '../../services/asset-url.service';
 @Component({
   selector: 'dc-bungie-icon',
   standalone: true,
-  imports: [CommonModule],
+  imports: [],
   template: `
-    <img *ngIf="src; else placeholder"
-         [src]="src"
-         [attr.width]="size"
-         [attr.height]="size"
-         [style.width.px]="size"
-         [style.height.px]="size"
-         class="dc-bungie-icon"
-         loading="lazy"
-         alt="" />
-    <ng-template #placeholder>
+    @if (src) {
+      <img
+        [src]="src"
+        [attr.width]="size"
+        [attr.height]="size"
+        [style.width.px]="size"
+        [style.height.px]="size"
+        class="dc-bungie-icon"
+        loading="lazy"
+        alt="" />
+    } @else {
       <span class="dc-bungie-icon dc-bungie-icon--empty"
-            [style.width.px]="size"
-            [style.height.px]="size"
-            aria-hidden="true"></span>
-    </ng-template>
-  `,
+        [style.width.px]="size"
+        [style.height.px]="size"
+      aria-hidden="true"></span>
+    }
+    `,
   styles: [`
     :host { display: inline-flex; flex-shrink: 0; line-height: 0; }
     .dc-bungie-icon { object-fit: contain; display: block; border-radius: 0.25rem; }

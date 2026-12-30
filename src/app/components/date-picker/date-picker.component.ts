@@ -1,30 +1,34 @@
 import { Component, Input, Output, EventEmitter, OnInit, ChangeDetectionStrategy } from '@angular/core';
-import { CommonModule } from '@angular/common';
+
 import { FormsModule } from '@angular/forms';
 
 @Component({
   selector: 'app-date-picker',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [FormsModule],
   template: `
     <div class="flex flex-col sm:flex-row gap-3 items-center">
       <!-- Month Selector -->
-      <select 
+      <select
         [(ngModel)]="selectedMonth"
         (ngModelChange)="onDateChange()"
         class="px-3 py-2 bg-slate-700/95 text-white rounded-lg border border-slate-600 focus:border-blue-400 focus:ring-1 focus:ring-blue-400 transition-colors">
-        <option *ngFor="let month of months" [value]="month.value">{{ month.label }}</option>
+        @for (month of months; track month) {
+          <option [value]="month.value">{{ month.label }}</option>
+        }
       </select>
-
+    
       <!-- Day Selector -->
-      <select 
+      <select
         [(ngModel)]="selectedDay"
         (ngModelChange)="onDateChange()"
         class="px-3 py-2 bg-slate-700/95 text-white rounded-lg border border-slate-600 focus:border-blue-400 focus:ring-1 focus:ring-blue-400 transition-colors">
-        <option *ngFor="let day of availableDays" [value]="day">{{ day }}</option>
+        @for (day of availableDays; track day) {
+          <option [value]="day">{{ day }}</option>
+        }
       </select>
     </div>
-  `
+    `
 })
 export class DatePickerComponent implements OnInit {
   @Input() selectedMonth: number = new Date().getMonth() + 1;

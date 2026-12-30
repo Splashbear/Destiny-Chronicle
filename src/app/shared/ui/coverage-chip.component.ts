@@ -17,11 +17,13 @@ export interface CoverageChipInput {
   standalone: true,
   imports: [CommonModule],
   template: `
-    <p *ngIf="coverage as cov"
-       class="engram-cov"
-       [ngClass]="chipClass(cov)"
-       [attr.title]="tooltip(cov)">{{ line(cov) }}</p>
-  `,
+    @if (coverage; as cov) {
+      <p
+        class="engram-cov"
+        [ngClass]="chipClass(cov)"
+      [attr.title]="tooltip(cov)">{{ line(cov) }}</p>
+    }
+    `,
   styleUrls: ['./coverage-chip.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

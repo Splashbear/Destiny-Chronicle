@@ -1,482 +1,622 @@
 
-        <div *ngIf="text.enabled()" class="text-day">
-          <h2>Account Summary</h2>
-          <p *ngIf="activityStore.accountStatsSnapshot() as stats">
-            Time in activities <strong [class.text-day-no]="!activityStore.statsPending() && !stats.totalActivityTimeLoaded">{{ activityStore.statsPending() ? '—' : (stats.totalActivityTimeLoaded ? ps.formatSecondsToHoursMinutes(stats.totalActivityTime, { atLeast: !!stats.totalActivityTimeAtLeast }) : 'not loaded') }}</strong>
-            <span *ngIf="!activityStore.statsPending() && stats.bungieTotalTime"
-                  class="text-day-dim"
-                  title="Bungie character playtime including orbit, Tower, and social spaces">
-              · Bungie total {{ ps.formatSecondsToHoursMinutes(stats.bungieTotalTime) }}
-            </span>
-            · Seals <strong>{{ activityStore.statsPending() ? '—' : (stats.totalSeals || 0) }}</strong>
-            · Activities <strong>{{ activityStore.statsPending() ? '—' : stats.totalActivityCount }}</strong>
-          </p>
-          <div *ngIf="ps.perPlatformStats.length > 0" class="text-accounts">
-            <p class="text-day-dim">Accounts. Select one or more. No selection = all accounts.</p>
-            <button *ngFor="let plat of ps.perPlatformStats"
-                    type="button"
-                    class="text-account"
-                    [class.on]="ps.selectedAccountKeysForActivities.has(plat.accountKey)"
-                    (click)="ps.onAccountSummaryCardToggle(plat.accountKey)">
-              {{ plat.displayName || plat.platform }} · {{ plat.platform }} · {{ plat.game }}
-              · <span [class.text-day-no]="!activityStore.statsPending() && (!!plat.timeInActivitiesIncomplete || !plat.timeInActivitiesLoaded)">{{ timeInActivitiesLabel(plat) }}</span>
-            </button>
-          </div>
-          <p class="text-day-date">Date: <strong>{{ ps.formatSelectedDateLabel() }}</strong>
-            <span class="text-day-dim" *ngIf="!ps.loadingActivities[ps.selectedDate] && !ps.profileLoadInProgress"> · {{ ps.formatSecondsToHoursMinutes(ps.totalTimeForSelectedDate) }}</span>
-          </p>
-          <div *ngIf="ps.showAnniversaryBanner && ps.anniversaryFirsts.length > 0" class="text-day-banner">
-            <p *ngFor="let anniversary of ps.anniversaryFirsts">
-              Guardian Firsts anniversary — {{ anniversary.yearsAgo }} years ago today:
-              <strong>{{ anniversary.activityName }}</strong>
-              ({{ anniversary.dateLabel || ps.formatDate(anniversary.completionDate) }})
-            </p>
-          </div>
-          <p *ngIf="ps.loadingActivities[ps.selectedDate] || ps.profileLoadInProgress" class="text-day-dim">Loading activities…</p>
-          <ng-container *ngIf="!ps.loadingActivities[ps.selectedDate] && !ps.profileLoadInProgress">
-            <ng-container *ngIf="textDay() as day">
-              <section *ngFor="let section of day.sections">
-                <h2>{{ section.year }} <span class="text-day-dim">{{ section.game === 'D1' ? 'Destiny 1' : 'Destiny 2' }}</span></h2>
-                <div *ngFor="let row of section.rows; trackBy: ps.trackByChronologicalRow" class="text-day-row">
-                  <span class="text-day-dim">{{ ps.formatTime(row.activity.period) }}</span>
-                  <span class="text-day-name">{{ row.activityName }}</span>
-                  <span>{{ row.activityType }}</span>
-                  <span [class.text-day-ok]="ps.isActivityCompleted(row.activity)" [class.text-day-no]="!ps.isActivityCompleted(row.activity)">
-                    {{ ps.isActivityCompleted(row.activity) ? 'Completed' : 'Not completed' }}
-                  </span>
-                  <span>{{ ps.formatSecondsToHoursMinutes(ps.getActivityDurationSeconds(row.activity)) }}</span>
-                  <button type="button" class="text-day-link" (click)="ps.openExternalPGCR(row.activity, row.isD1, $event)">PGCR</button>
-                </div>
-              </section>
-              <p *ngIf="day.total === 0" class="text-day-dim">No activities found for this date.</p>
-            </ng-container>
-          </ng-container>
-        </div>
-
-        <!-- Headline stats + account cards live in the dossier header -->
-
-        <!-- Mobile Phase 1: today card leads On This Day -->
-        <section *ngIf="!text.enabled()"
-                 class="dc-today-card"
-                 aria-label="Today summary">
-          <dc-tyra-line *ngIf="tyra.enabled() && tyra.inlineLine() as tip; else todayKicker"
-                        class="dc-today-card__kicker"
-                        [text]="tip.text"
-                        [iconUrl]="tyra.iconUrl()"
-                        [tappable]="!!tip.tap"
-                        (activated)="tyra.activateInsightTap(tip.tap)"
-                        size="caption"></dc-tyra-line>
-          <ng-template #todayKicker>
-            <p class="dc-today-card__kicker">On this day · {{ ps.formatSelectedDateLabel() }}</p>
-          </ng-template>
-          <p class="dc-today-card__stats">
-            <em>{{ ps.loadingActivities[ps.selectedDate] || ps.profileLoadInProgress ? '—' : ps.todayCardSummary.activityCount }}</em> activities
-            · <em>{{ ps.loadingActivities[ps.selectedDate] || ps.profileLoadInProgress ? '—' : ps.todayCardSummary.yearCount }}</em> years
-            · <em>{{ ps.todayCardSummary.durationLabel }}</em>
-          </p>
-          <button *ngIf="ps.todayFeaturedMoment as feat"
-                  type="button"
-                  class="dc-today-card__feature"
-                  (click)="ps.scrollToActivityYear(feat.game, feat.year)">
-            <img *ngIf="feat.thumbUrl" [src]="feat.thumbUrl" alt="" width="48" height="48" />
-            <div class="dc-today-card__feature-body">
-              <div class="dc-today-card__feature-lbl">Featured · {{ feat.year }} {{ feat.kind | lowercase }}</div>
-              <div class="dc-today-card__feature-name">{{ feat.name }}</div>
-              <p *ngIf="feat.detail" class="dc-today-card__feature-detail">{{ feat.detail }}</p>
-            </div>
+@if (text.enabled()) {
+  <div class="text-day">
+    <h2>Account Summary</h2>
+    @if (activityStore.accountStatsSnapshot(); as stats) {
+      <p>
+        Time in activities <strong [class.text-day-no]="!activityStore.statsPending() && !stats.totalActivityTimeLoaded">{{ activityStore.statsPending() ? '—' : (stats.totalActivityTimeLoaded ? ps.formatSecondsToHoursMinutes(stats.totalActivityTime, { atLeast: !!stats.totalActivityTimeAtLeast }) : 'not loaded') }}</strong>
+        @if (!activityStore.statsPending() && stats.bungieTotalTime) {
+          <span
+            class="text-day-dim"
+            title="Bungie character playtime including orbit, Tower, and social spaces">
+            · Bungie total {{ ps.formatSecondsToHoursMinutes(stats.bungieTotalTime) }}
+          </span>
+        }
+        · Seals <strong>{{ activityStore.statsPending() ? '—' : (stats.totalSeals || 0) }}</strong>
+        · Activities <strong>{{ activityStore.statsPending() ? '—' : stats.totalActivityCount }}</strong>
+      </p>
+    }
+    @if (ps.perPlatformStats.length > 0) {
+      <div class="text-accounts">
+        <p class="text-day-dim">Accounts. Select one or more. No selection = all accounts.</p>
+        @for (plat of ps.perPlatformStats; track plat) {
+          <button
+            type="button"
+            class="text-account"
+            [class.on]="ps.selectedAccountKeysForActivities.has(plat.accountKey)"
+            (click)="ps.onAccountSummaryCardToggle(plat.accountKey)">
+            {{ plat.displayName || plat.platform }} · {{ plat.platform }} · {{ plat.game }}
+            · <span [class.text-day-no]="!activityStore.statsPending() && (!!plat.timeInActivitiesIncomplete || !plat.timeInActivitiesLoaded)">{{ timeInActivitiesLabel(plat) }}</span>
           </button>
-          <div *ngIf="ps.todayYearChips.length"
-               class="dc-today-card__chips"
-               aria-label="Jump to year"
-               (touchstart)="$event.stopPropagation()"
-               (touchend)="$event.stopPropagation()">
-            <button *ngFor="let card of ps.todayYearChips; trackBy: ps.trackByTodayYearChip"
-                    type="button"
-                    class="dc-today-card__chip"
-                    [class.is-on]="ps.isTodayYearChipSelected(card.year)"
-                    (click)="ps.scrollToActivityYear(card.game, card.year)">
-              {{ card.year }}
-            </button>
-          </div>
-        </section>
-        
-        <!-- Anniversary Celebration Banner -->
-        <app-anniversary-celebration-banner
-          *ngIf="!text.enabled() && ps.showAnniversaryBanner && ps.anniversaryFirsts.length > 0"
-          [anniversaries]="ps.anniversaryFirsts"
-          [selectedDate]="ps.selectedDate"
-          (dismiss)="ps.onDismissAnniversaryBanner()"
-          (navigateToFirst)="ps.onNavigateToAnniversary($event)"
-          (shareMemory)="ps.onShareAnniversaryMemory($event)">
-        </app-anniversary-celebration-banner>
-        
-        <!-- Date/new-lookup progress is the header strip only — no second engram here -->
-        
-        <!-- Skeleton Loader for Activities to Prevent Layout Shifts -->
-        <div *ngIf="!text.enabled() && ps.loadingActivities[ps.selectedDate]" class="space-y-6 w-full min-w-0">
-          <!-- Destiny 2 Skeleton -->
-          <div class="space-y-6">
-            <div class="flex items-center mb-4">
-              <div class="w-6 h-6 destiny-skeleton mr-2"></div>
-              <div class="w-32 h-8 destiny-skeleton"></div>
-                </div>
-            <div class="destiny-surface-panel overflow-hidden p-4">
-              <div class="mb-8 destiny-year-block p-4">
-                <div class="flex items-center mb-4">
-                  <div class="w-20 h-8 destiny-skeleton mr-3"></div>
-                  <div class="w-48 h-6 destiny-skeleton"></div>
-              </div>
-                <div *ngIf="ps.activitiesViewMode === 'cards'" class="flex flex-col md:flex-row md:flex-wrap gap-6">
-                  <div class="w-full md:flex-1 md:min-w-[280px] md:max-w-[400px]">
-                    <div class="flex items-center mb-2 gap-3">
-                      <div class="w-20 h-20 destiny-skeleton"></div>
-                      <div class="w-32 h-6 destiny-skeleton"></div>
-              </div>
-                    <div class="space-y-2">
-                      <div class="h-12 destiny-skeleton"></div>
-                      <div class="h-12 destiny-skeleton"></div>
-                      <div class="h-12 destiny-skeleton"></div>
-            </div>
-              </div>
-              </div>
-                <div *ngIf="ps.activitiesViewMode === 'chronological'" class="space-y-2">
-                  <div class="h-14 destiny-skeleton"></div>
-                  <div class="h-14 destiny-skeleton"></div>
-                  <div class="h-14 destiny-skeleton"></div>
-                  <div class="h-14 destiny-skeleton"></div>
-                </div>
-              </div>
-            </div>
-              </div>
-          
-          <!-- Destiny 1 Skeleton -->
-          <div class="space-y-6 mt-10">
-            <div class="flex items-center mb-4">
-              <div class="w-6 h-6 destiny-skeleton mr-2"></div>
-              <div class="w-32 h-8 destiny-skeleton"></div>
-            </div>
-            <div class="destiny-surface-panel overflow-hidden p-4">
-              <div class="mb-8 destiny-year-block p-4">
-                <div class="flex items-center mb-4">
-                  <div class="w-20 h-8 destiny-skeleton mr-3"></div>
-                  <div class="w-32 h-6 destiny-skeleton"></div>
-                    </div>
-                <div *ngIf="ps.activitiesViewMode === 'cards'" class="flex flex-col md:flex-row md:flex-wrap gap-6">
-                  <div class="w-full md:flex-1 md:min-w-[280px] md:max-w-[400px]">
-                    <div class="flex items-center mb-2 gap-3">
-                      <div class="w-20 h-20 destiny-skeleton"></div>
-                      <div class="w-32 h-6 destiny-skeleton"></div>
-                    </div>
-                    <div class="space-y-2">
-                      <div class="h-12 destiny-skeleton"></div>
-                      <div class="h-12 destiny-skeleton"></div>
-                      <div class="h-12 destiny-skeleton"></div>
-                  </div>
-                </div>
-              </div>
-                <div *ngIf="ps.activitiesViewMode === 'chronological'" class="space-y-2">
-                  <div class="h-14 destiny-skeleton"></div>
-                  <div class="h-14 destiny-skeleton"></div>
-                  <div class="h-14 destiny-skeleton"></div>
-                  <div class="h-14 destiny-skeleton"></div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div *ngIf="!text.enabled() && !ps.loadingActivities[ps.selectedDate] && (ps.groupedActivitiesByAccount && ps.groupedActivitiesByAccount.length > 0)"
-             class="space-y-6 w-full min-w-0 activities-glass-view">
-          <!-- Duration copy is desktop-only (today card shows it on phone); keep collapse/view controls on mobile -->
-          <div class="destiny-surface-panel p-4 flex flex-wrap items-center justify-between gap-2 dc-otd-toolbar">
-            <span class="text-slate-300 dc-otd-toolbar__duration">Total time on the selected date for all activities ({{ ps.formatSelectedDateLabel() }})<span *ngIf="ps.hasAccountFilterForActivities" class="block text-xs text-[var(--destiny-gold)]/90 mt-1">Showing selected accounts only</span></span>
-            <div class="flex flex-wrap items-center gap-2">
-              <button type="button"
-                      class="activity-toolbar-btn"
-                      [class.activity-segment-btn-active]="fireteam.enabled()"
-                      [attr.aria-pressed]="fireteam.enabled()"
-                      aria-label="Show fireteam on today’s activities"
-                      (click)="onFireteamToggle()">
-                Fireteam
-              </button>
-              <span *ngIf="fireteam.enabled() && fireteamRosters.loading()"
-                    class="text-[11px] text-slate-400 whitespace-nowrap"
-                    aria-live="polite">Loading fireteam…</span>
-              <button type="button"
-                      class="activity-toolbar-btn"
-                      (click)="onCollapseAllActivityYears()">
-                {{ ps.uiI18n.t('activities.collapseAllYears') }}
-              </button>
-              <button type="button"
-                      class="activity-toolbar-btn"
-                      (click)="onExpandAllActivityYears()">
-                {{ ps.uiI18n.t('activities.expandAllYears') }}
-              </button>
-              <div class="activity-view-segment" role="group" [attr.aria-label]="ps.uiI18n.t('activities.viewCards')">
-                <button type="button"
-                        class="activity-segment-btn"
-                        [class.activity-segment-btn-active]="ps.activitiesViewMode === 'cards'"
-                        (click)="ps.setActivitiesViewMode('cards')">
-                  {{ ps.uiI18n.t('activities.viewCards') }}
-                </button>
-                <button type="button"
-                        class="activity-segment-btn"
-                        [class.activity-segment-btn-active]="ps.activitiesViewMode === 'chronological'"
-                        (click)="ps.setActivitiesViewMode('chronological')">
-                  {{ ps.uiI18n.t('activities.viewChronological') }}
-                </button>
-              </div>
-              <div *ngIf="ps.activitiesViewMode === 'chronological'"
-                   class="activity-view-segment"
-                   role="group"
-                   [attr.aria-label]="ps.uiI18n.t('activities.sortOldest')">
-                <button type="button"
-                        class="activity-segment-btn"
-                        [class.activity-segment-btn-active]="ps.activitiesChronologicalSort === 'oldest'"
-                        (click)="ps.setActivitiesChronologicalSort('oldest')">
-                  {{ ps.uiI18n.t('activities.sortOldest') }}
-                </button>
-                <button type="button"
-                        class="activity-segment-btn"
-                        [class.activity-segment-btn-active]="ps.activitiesChronologicalSort === 'newest'"
-                        (click)="ps.setActivitiesChronologicalSort('newest')">
-                  {{ ps.uiI18n.t('activities.sortNewest') }}
-                </button>
-              </div>
-              <span class="text-xl font-bold text-[var(--destiny-gold)] font-mono dc-otd-toolbar__duration">{{ ps.formatSecondsToHoursMinutes(ps.totalTimeForSelectedDate) }}</span>
-            </div>
-          </div>
-          <!-- Destiny 2 Panel -->
-          <div *ngIf="ps.getDisplayedAccountGroupsForGame('D2').length > 0" class="space-y-6">
-            <button type="button"
-                    class="activity-collapse-toggle flex items-center gap-2 mb-4 w-full text-left group"
-                    (click)="onToggleActivityGameCollapsed('D2')"
-                    [attr.aria-expanded]="!ps.isActivityGameCollapsed('D2')"
-                    [attr.aria-label]="ps.isActivityGameCollapsed('D2') ? ps.uiI18n.t('activities.show') + ' Destiny 2' : ps.uiI18n.t('activities.hide') + ' Destiny 2'">
-              <img [src]="ps.getGameIconUrl('D2')" class="w-6 h-6 flex-shrink-0" alt="" />
-              <h2 class="text-2xl font-bold text-d2-gold m-0">Destiny 2</h2>
-              <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 ml-auto text-slate-400 group-hover:text-slate-200 flex-shrink-0 transition-transform"
-                   fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"
-                   [class.-rotate-90]="ps.isActivityGameCollapsed('D2')">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-              </svg>
-            </button>
-            <div *ngIf="!ps.isActivityGameCollapsed('D2')">
-            <div *ngFor="let gameGroup of ps.getDisplayedAccountGroupsForGame('D2'); trackBy: ps.trackByAccountGroup; let gi = index" class="destiny-surface-panel p-4">
-              <div *ngFor="let yearGroup of gameGroup.yearGroups; trackBy: ps.trackByYearGroup; let yi = index"
-                   class="destiny-year-block mb-8 p-4"
-                   [attr.data-activity-year]="'D2-' + yearGroup.year"
-                   [attr.data-tyra-year]="yearGroup.year"
-                   [attr.id]="'activity-year-D2-' + yearGroup.year + '-' + gi + '-' + yi">
-                <button type="button"
-                        class="activity-collapse-toggle activity-year-heading flex items-center mb-4 w-full text-left group"
-                        (click)="onToggleActivityYearCollapsed('D2', yearGroup.year)"
-                        [attr.aria-expanded]="!ps.isActivityYearCollapsed('D2', yearGroup.year)"
-                        [attr.aria-label]="(ps.isActivityYearCollapsed('D2', yearGroup.year) ? ps.uiI18n.t('activities.expand') : ps.uiI18n.t('activities.collapse')) + ' ' + yearGroup.year">
-                  <ng-container *ngIf="ps.getActivityYearHeadingMeta('D2', yearGroup) as meta">
-                    <span class="activity-year-heading__main">
-                      <span class="activity-year-label text-2xl font-bold text-[var(--destiny-gold)] mr-3">{{ yearGroup.year }}</span>
-                      <span *ngIf="meta.season" class="activity-year-season text-[#f0e6c8]/80 text-lg">({{ meta.season }})</span>
-                    </span>
-                    <span *ngIf="ps.isActivityYearCollapsed('D2', yearGroup.year)"
-                          class="activity-year-heading__count">{{ meta.count }} activities</span>
-                    <span *ngIf="ps.isActivityYearCollapsed('D2', yearGroup.year)"
-                          class="activity-year-heading__sum">{{ meta.line }}</span>
-                  </ng-container>
-                  <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 ml-auto text-slate-400 group-hover:text-slate-200 flex-shrink-0 transition-transform activity-year-heading__chevron"
-                       fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"
-                       [class.-rotate-90]="ps.isActivityYearCollapsed('D2', yearGroup.year)">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-                  </svg>
-                </button>
-                <div *ngIf="!ps.isActivityYearCollapsed('D2', yearGroup.year)">
-                  <ng-container *ngIf="ps.activitiesViewMode === 'cards'">
-                    <ng-container *ngTemplateOutlet="yearActivitiesCards; context: { game: 'D2', yearGroup: yearGroup, gameGroup: gameGroup }"></ng-container>
-                  </ng-container>
-                  <ng-container *ngIf="ps.activitiesViewMode === 'chronological'">
-                    <ng-container *ngTemplateOutlet="yearActivitiesChronological; context: { game: 'D2', yearGroup: yearGroup }"></ng-container>
-                  </ng-container>
-                </div>
-              </div>
-            </div>
-            </div>
-          </div>
-
-          <!-- Destiny 1 Panel -->
-          <div *ngIf="ps.getDisplayedAccountGroupsForGame('D1').length > 0" class="space-y-6 mt-10">
-            <button type="button"
-                    class="activity-collapse-toggle flex items-center gap-2 mb-4 w-full text-left group"
-                    (click)="ps.toggleActivityGameCollapsed('D1')"
-                    [attr.aria-expanded]="!ps.isActivityGameCollapsed('D1')"
-                    [attr.aria-label]="ps.isActivityGameCollapsed('D1') ? ps.uiI18n.t('activities.show') + ' Destiny 1' : ps.uiI18n.t('activities.hide') + ' Destiny 1'">
-              <img [src]="ps.getGameIconUrl('D1')" class="w-6 h-6 flex-shrink-0" alt="" />
-              <h2 class="text-2xl font-bold text-d1-silver m-0">Destiny 1</h2>
-              <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 ml-auto text-slate-400 group-hover:text-slate-200 flex-shrink-0 transition-transform"
-                   fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"
-                   [class.-rotate-90]="ps.isActivityGameCollapsed('D1')">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-              </svg>
-            </button>
-            <div *ngIf="!ps.isActivityGameCollapsed('D1')">
-            <div *ngFor="let gameGroup of ps.getDisplayedAccountGroupsForGame('D1'); trackBy: ps.trackByAccountGroup; let gi = index" class="destiny-surface-panel p-4">
-              <div *ngFor="let yearGroup of gameGroup.yearGroups; trackBy: ps.trackByYearGroup; let yi = index"
-                   class="destiny-year-block mb-8 p-4"
-                   [attr.data-activity-year]="'D1-' + yearGroup.year"
-                   [attr.data-tyra-year]="yearGroup.year"
-                   [attr.id]="'activity-year-D1-' + yearGroup.year + '-' + gi + '-' + yi">
-                <button type="button"
-                        class="activity-collapse-toggle activity-year-heading flex items-center mb-4 w-full text-left group"
-                        (click)="ps.toggleActivityYearCollapsed('D1', yearGroup.year)"
-                        [attr.aria-expanded]="!ps.isActivityYearCollapsed('D1', yearGroup.year)"
-                        [attr.aria-label]="(ps.isActivityYearCollapsed('D1', yearGroup.year) ? ps.uiI18n.t('activities.expand') : ps.uiI18n.t('activities.collapse')) + ' ' + yearGroup.year">
-                  <ng-container *ngIf="ps.getActivityYearHeadingMeta('D1', yearGroup) as meta">
-                    <span class="activity-year-heading__main">
-                      <span class="activity-year-label text-2xl font-bold text-d1-silver mr-3">{{ yearGroup.year }}</span>
-                      <span *ngIf="meta.season" class="activity-year-season text-slate-300/80 text-lg">({{ meta.season }})</span>
-                    </span>
-                    <span *ngIf="ps.isActivityYearCollapsed('D1', yearGroup.year)"
-                          class="activity-year-heading__count">{{ meta.count }} activities</span>
-                    <span *ngIf="ps.isActivityYearCollapsed('D1', yearGroup.year)"
-                          class="activity-year-heading__sum">{{ meta.line }}</span>
-                  </ng-container>
-                  <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 ml-auto text-slate-400 group-hover:text-slate-200 flex-shrink-0 transition-transform activity-year-heading__chevron"
-                       fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"
-                       [class.-rotate-90]="ps.isActivityYearCollapsed('D1', yearGroup.year)">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-                  </svg>
-                </button>
-                <div *ngIf="!ps.isActivityYearCollapsed('D1', yearGroup.year)">
-                  <ng-container *ngIf="ps.activitiesViewMode === 'cards'">
-                    <ng-container *ngTemplateOutlet="yearActivitiesCards; context: { game: 'D1', yearGroup: yearGroup, gameGroup: gameGroup }"></ng-container>
-                  </ng-container>
-                  <ng-container *ngIf="ps.activitiesViewMode === 'chronological'">
-                    <ng-container *ngTemplateOutlet="yearActivitiesChronological; context: { game: 'D1', yearGroup: yearGroup }"></ng-container>
-                  </ng-container>
-                </div>
-              </div>
-            </div>
-            </div>
-          </div>
-          <dc-empty-state *ngIf="(ps.activityFilterPreset !== 'all' || ps.timeStoryGroupFilter || ps.timeStoryYearFilter) && ps.getDisplayedAccountGroupsForGame('D2').length === 0 && ps.getDisplayedAccountGroupsForGame('D1').length === 0"
-               kind="none"
-               class="p-4 text-sm">
-            No activities match the selected filter for this date.
-          </dc-empty-state>
-        </div>
-        <dc-empty-state *ngIf="!text.enabled() && !ps.loadingActivities[ps.selectedDate] && (!ps.groupedActivitiesByAccount || ps.groupedActivitiesByAccount.length === 0)"
-             kind="none">
-          No activities found for this date.
-        </dc-empty-state>
-<ng-template #yearActivitiesCards let-game="game" let-yearGroup="yearGroup" let-gameGroup="gameGroup">
-  <div class="activity-cards-grid" (click)="ps.onActivityReportClick($event)">
-    <div *ngFor="let typeGroup of yearGroup.typeGroups; trackBy: ps.trackByTypeGroup" class="activity-card-column">
-      <div class="flex items-start mb-2 gap-3 min-w-0">
-        <ng-container *ngIf="ps.getActivityImage(typeGroup.activities[0], typeGroup.activities[0]?.game === 'D1') as img">
-          <img *ngIf="img && typeof img === 'string'" [src]="img" class="w-16 h-16 object-cover rounded shadow shrink-0 pgcr-thumb" [alt]="typeGroup.name || 'Activity'" />
-          <span *ngIf="img && typeof img !== 'string'" class="activity-image shrink-0" [innerHTML]="img"></span>
-        </ng-container>
-        <span class="font-semibold text-slate-200 text-base min-w-0 break-words leading-snug">
-          {{ typeGroup.name }}<span *ngIf="typeGroup.type && typeGroup.type !== 'other'"> / {{ typeGroup.type | titlecase }}</span>
-        </span>
+        }
       </div>
-      <div class="grid grid-cols-1 gap-2">
-        <div *ngFor="let versionGroup of ps.getVersionGroups(typeGroup.activities); trackBy: ps.trackByVersionGroup" class="mb-3 pl-2 min-w-0 border-l border-[rgba(201,162,39,0.15)]">
-          <div class="activity-version-head flex flex-wrap items-center gap-1 mb-1.5">
-            <span class="activity-version-label">{{ versionGroup.version }}</span>
-            <span class="activity-version-count">
-              ({{ versionGroup.activities.length }} {{ versionGroup.activities.length === 1 ? 'completion' : 'completions' }})
-            </span>
-          </div>
-          <div *ngFor="let activity of versionGroup.activities; trackBy: ps.trackByActivity"
-               class="activity-card-block min-w-0"
-               [ngStyle]="{ '--activity-accent': ps.getActivityTypeAccent(typeGroup.type) }">
-            <div class="activity-card-row activity-row min-w-0">
-              <div class="activity-row-meta" *ngIf="ps.selectedPlayers.length > 1">
-                <img [src]="ps.getGameIconUrl((activity.game || gameGroup.game) === 'D1' ? 'D1' : 'D2')" class="w-4 h-4 shrink-0 object-contain" alt="game" />
-                <img [src]="ps.getPlatformIconUrl(activity.membershipType || 0)" class="w-4 h-4 platform-icon" alt="platform" />
-                <img *ngIf="activity.characterClass as cls" [src]="ps.getClassIconUrl(cls)" class="w-4 h-4 shrink-0" [title]="cls" alt="class" />
-              </div>
-              <!-- Phone/tablet: always activity + version. Desktop multi-account: player label only (compact hidden). -->
-              <span class="activity-row-name activity-row-name--compact"
-                    [class.activity-row-name--compact-multi]="ps.selectedPlayers.length > 1">
-                <span class="activity-row-line1">{{ typeGroup.name }}<span *ngIf="typeGroup.type && typeGroup.type !== 'other'"> / {{ typeGroup.type | titlecase }}</span></span>
-                <span class="activity-row-line2">
-                  {{ versionGroup.version }}<span *ngIf="ps.selectedPlayers.length > 1"> · {{ ps.getActivityDisplayName(activity) }}</span>
-                </span>
+    }
+    <p class="text-day-date">Date: <strong>{{ ps.formatSelectedDateLabel() }}</strong>
+    @if (!ps.loadingActivities[ps.selectedDate] && !ps.profileLoadInProgress) {
+      <span class="text-day-dim"> · {{ ps.formatSecondsToHoursMinutes(ps.totalTimeForSelectedDate) }}</span>
+    }
+  </p>
+  @if (ps.showAnniversaryBanner && ps.anniversaryFirsts.length > 0) {
+    <div class="text-day-banner">
+      @for (anniversary of ps.anniversaryFirsts; track anniversary) {
+        <p>
+          Guardian Firsts anniversary — {{ anniversary.yearsAgo }} years ago today:
+          <strong>{{ anniversary.activityName }}</strong>
+          ({{ anniversary.dateLabel || ps.formatDate(anniversary.completionDate) }})
+        </p>
+      }
+    </div>
+  }
+  @if (ps.loadingActivities[ps.selectedDate] || ps.profileLoadInProgress) {
+    <p class="text-day-dim">Loading activities…</p>
+  }
+  @if (!ps.loadingActivities[ps.selectedDate] && !ps.profileLoadInProgress) {
+    @if (textDay(); as day) {
+      @for (section of day.sections; track section) {
+        <section>
+          <h2>{{ section.year }} <span class="text-day-dim">{{ section.game === 'D1' ? 'Destiny 1' : 'Destiny 2' }}</span></h2>
+          @for (row of section.rows; track ps.trackByChronologicalRow($index, row)) {
+            <div class="text-day-row">
+              <span class="text-day-dim">{{ ps.formatTime(row.activity.period) }}</span>
+              <span class="text-day-name">{{ row.activityName }}</span>
+              <span>{{ row.activityType }}</span>
+              <span [class.text-day-ok]="ps.isActivityCompleted(row.activity)" [class.text-day-no]="!ps.isActivityCompleted(row.activity)">
+                {{ ps.isActivityCompleted(row.activity) ? 'Completed' : 'Not completed' }}
               </span>
-              <span *ngIf="ps.selectedPlayers.length > 1"
-                    class="activity-row-name activity-row-name--desktop-player text-xs font-medium break-words whitespace-normal">{{ ps.getActivityDisplayName(activity) }}</span>
-              <span *ngIf="fireteamLine(activity)?.kind === 'solo'"
-                    class="text-[11px] text-slate-400 shrink-0">Solo</span>
-              <button type="button"
-                      [attr.data-instance-id]="activity.activityDetails?.instanceId"
-                      [attr.data-d1]="(activity.game || gameGroup.game) === 'D1' ? '1' : '0'"
-                      [title]="ps.uiI18n.t('pgcr.openReportHint')"
-                      class="activity-pgcr-link activity-pgcr-link--card">
-                {{ ps.formatTime(activity.period) }}
-              </button>
+              <span>{{ ps.formatSecondsToHoursMinutes(ps.getActivityDurationSeconds(row.activity)) }}</span>
+              <button type="button" class="text-day-link" (click)="ps.openExternalPGCR(row.activity, row.isD1, $event)">PGCR</button>
             </div>
-            <div *ngIf="fireteamMetaLine(activity) as ftMeta"
-                 class="activity-fireteam-line text-[11px] text-slate-400 leading-snug break-words whitespace-normal"
-                 aria-live="polite">
-              <ng-container *ngIf="ftMeta.kind === 'loading'">Loading fireteam…</ng-container>
-              <ng-container *ngIf="ftMeta.kind === 'unavailable'">Fireteam unavailable</ng-container>
-              <ng-container *ngIf="ftMeta.kind === 'with'">
-                Fireteam:
-                <ng-container *ngFor="let name of ftMeta.shownNames; let i = index; let last = last">
-                  <button type="button"
-                          class="activity-fireteam-name"
-                          (click)="onFireteamNameTap($event, activity, i)">{{ name }}</button><span *ngIf="!last">, </span>
-                </ng-container>
-              </ng-container>
-            </div>
+          }
+        </section>
+      }
+      @if (day.total === 0) {
+        <p class="text-day-dim">No activities found for this date.</p>
+      }
+    }
+  }
+</div>
+}
+
+<!-- Headline stats + account cards live in the dossier header -->
+
+<!-- Mobile Phase 1: today card leads On This Day -->
+@if (!text.enabled()) {
+  <section
+    class="dc-today-card"
+    aria-label="Today summary">
+    @if (tyra.enabled() && tyra.inlineLine(); as tip) {
+      <dc-tyra-line
+        class="dc-today-card__kicker"
+        [text]="tip.text"
+        [iconUrl]="tyra.iconUrl()"
+        [tappable]="!!tip.tap"
+        (activated)="tyra.activateInsightTap(tip.tap)"
+      size="caption"></dc-tyra-line>
+    } @else {
+      <p class="dc-today-card__kicker">On this day · {{ ps.formatSelectedDateLabel() }}</p>
+    }
+    <p class="dc-today-card__stats">
+      <em>{{ ps.loadingActivities[ps.selectedDate] || ps.profileLoadInProgress ? '—' : ps.todayCardSummary.activityCount }}</em> activities
+      · <em>{{ ps.loadingActivities[ps.selectedDate] || ps.profileLoadInProgress ? '—' : ps.todayCardSummary.yearCount }}</em> years
+      · <em>{{ ps.todayCardSummary.durationLabel }}</em>
+    </p>
+    @if (ps.todayFeaturedMoment; as feat) {
+      <button
+        type="button"
+        class="dc-today-card__feature"
+        (click)="ps.scrollToActivityYear(feat.game, feat.year)">
+        @if (feat.thumbUrl) {
+          <img [src]="feat.thumbUrl" alt="" width="48" height="48" />
+        }
+        <div class="dc-today-card__feature-body">
+          <div class="dc-today-card__feature-lbl">Featured · {{ feat.year }} {{ feat.kind | lowercase }}</div>
+          <div class="dc-today-card__feature-name">{{ feat.name }}</div>
+          @if (feat.detail) {
+            <p class="dc-today-card__feature-detail">{{ feat.detail }}</p>
+          }
+        </div>
+      </button>
+    }
+    @if (ps.todayYearChips.length) {
+      <div
+        class="dc-today-card__chips"
+        aria-label="Jump to year"
+        (touchstart)="$event.stopPropagation()"
+        (touchend)="$event.stopPropagation()">
+        @for (card of ps.todayYearChips; track ps.trackByTodayYearChip($index, card)) {
+          <button
+            type="button"
+            class="dc-today-card__chip"
+            [class.is-on]="ps.isTodayYearChipSelected(card.year)"
+            (click)="ps.scrollToActivityYear(card.game, card.year)">
+            {{ card.year }}
+          </button>
+        }
+      </div>
+    }
+  </section>
+}
+
+<!-- Anniversary Celebration Banner -->
+@if (!text.enabled() && ps.showAnniversaryBanner && ps.anniversaryFirsts.length > 0) {
+  <app-anniversary-celebration-banner
+    [anniversaries]="ps.anniversaryFirsts"
+    [selectedDate]="ps.selectedDate"
+    (dismiss)="ps.onDismissAnniversaryBanner()"
+    (navigateToFirst)="ps.onNavigateToAnniversary($event)"
+    (shareMemory)="ps.onShareAnniversaryMemory($event)">
+  </app-anniversary-celebration-banner>
+}
+
+<!-- Date/new-lookup progress is the header strip only — no second engram here -->
+
+<!-- Skeleton Loader for Activities to Prevent Layout Shifts -->
+@if (!text.enabled() && ps.loadingActivities[ps.selectedDate]) {
+  <div class="space-y-6 w-full min-w-0">
+    <!-- Destiny 2 Skeleton -->
+    <div class="space-y-6">
+      <div class="flex items-center mb-4">
+        <div class="w-6 h-6 destiny-skeleton mr-2"></div>
+        <div class="w-32 h-8 destiny-skeleton"></div>
+      </div>
+      <div class="destiny-surface-panel overflow-hidden p-4">
+        <div class="mb-8 destiny-year-block p-4">
+          <div class="flex items-center mb-4">
+            <div class="w-20 h-8 destiny-skeleton mr-3"></div>
+            <div class="w-48 h-6 destiny-skeleton"></div>
           </div>
+          @if (ps.activitiesViewMode === 'cards') {
+            <div class="flex flex-col md:flex-row md:flex-wrap gap-6">
+              <div class="w-full md:flex-1 md:min-w-[280px] md:max-w-[400px]">
+                <div class="flex items-center mb-2 gap-3">
+                  <div class="w-20 h-20 destiny-skeleton"></div>
+                  <div class="w-32 h-6 destiny-skeleton"></div>
+                </div>
+                <div class="space-y-2">
+                  <div class="h-12 destiny-skeleton"></div>
+                  <div class="h-12 destiny-skeleton"></div>
+                  <div class="h-12 destiny-skeleton"></div>
+                </div>
+              </div>
+            </div>
+          }
+          @if (ps.activitiesViewMode === 'chronological') {
+            <div class="space-y-2">
+              <div class="h-14 destiny-skeleton"></div>
+              <div class="h-14 destiny-skeleton"></div>
+              <div class="h-14 destiny-skeleton"></div>
+              <div class="h-14 destiny-skeleton"></div>
+            </div>
+          }
+        </div>
+      </div>
+    </div>
+    <!-- Destiny 1 Skeleton -->
+    <div class="space-y-6 mt-10">
+      <div class="flex items-center mb-4">
+        <div class="w-6 h-6 destiny-skeleton mr-2"></div>
+        <div class="w-32 h-8 destiny-skeleton"></div>
+      </div>
+      <div class="destiny-surface-panel overflow-hidden p-4">
+        <div class="mb-8 destiny-year-block p-4">
+          <div class="flex items-center mb-4">
+            <div class="w-20 h-8 destiny-skeleton mr-3"></div>
+            <div class="w-32 h-6 destiny-skeleton"></div>
+          </div>
+          @if (ps.activitiesViewMode === 'cards') {
+            <div class="flex flex-col md:flex-row md:flex-wrap gap-6">
+              <div class="w-full md:flex-1 md:min-w-[280px] md:max-w-[400px]">
+                <div class="flex items-center mb-2 gap-3">
+                  <div class="w-20 h-20 destiny-skeleton"></div>
+                  <div class="w-32 h-6 destiny-skeleton"></div>
+                </div>
+                <div class="space-y-2">
+                  <div class="h-12 destiny-skeleton"></div>
+                  <div class="h-12 destiny-skeleton"></div>
+                  <div class="h-12 destiny-skeleton"></div>
+                </div>
+              </div>
+            </div>
+          }
+          @if (ps.activitiesViewMode === 'chronological') {
+            <div class="space-y-2">
+              <div class="h-14 destiny-skeleton"></div>
+              <div class="h-14 destiny-skeleton"></div>
+              <div class="h-14 destiny-skeleton"></div>
+              <div class="h-14 destiny-skeleton"></div>
+            </div>
+          }
         </div>
       </div>
     </div>
   </div>
+}
+@if (!text.enabled() && !ps.loadingActivities[ps.selectedDate] && (ps.groupedActivitiesByAccount && ps.groupedActivitiesByAccount.length > 0)) {
+  <div
+    class="space-y-6 w-full min-w-0 activities-glass-view">
+    <!-- Duration copy is desktop-only (today card shows it on phone); keep collapse/view controls on mobile -->
+    <div class="destiny-surface-panel p-4 flex flex-wrap items-center justify-between gap-2 dc-otd-toolbar">
+      <span class="text-slate-300 dc-otd-toolbar__duration">Total time on the selected date for all activities ({{ ps.formatSelectedDateLabel() }})@if (ps.hasAccountFilterForActivities) {
+        <span class="block text-xs text-[var(--destiny-gold)]/90 mt-1">Showing selected accounts only</span>
+      }</span>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button"
+          class="activity-toolbar-btn"
+          [class.activity-segment-btn-active]="fireteam.enabled()"
+          [attr.aria-pressed]="fireteam.enabled()"
+          aria-label="Show fireteam on today’s activities"
+          (click)="onFireteamToggle()">
+          Fireteam
+        </button>
+        @if (fireteam.enabled() && fireteamRosters.loading()) {
+          <span
+            class="text-[11px] text-slate-400 whitespace-nowrap"
+          aria-live="polite">Loading fireteam…</span>
+        }
+        <button type="button"
+          class="activity-toolbar-btn"
+          (click)="onCollapseAllActivityYears()">
+          {{ ps.uiI18n.t('activities.collapseAllYears') }}
+        </button>
+        <button type="button"
+          class="activity-toolbar-btn"
+          (click)="onExpandAllActivityYears()">
+          {{ ps.uiI18n.t('activities.expandAllYears') }}
+        </button>
+        <div class="activity-view-segment" role="group" [attr.aria-label]="ps.uiI18n.t('activities.viewCards')">
+          <button type="button"
+            class="activity-segment-btn"
+            [class.activity-segment-btn-active]="ps.activitiesViewMode === 'cards'"
+            (click)="ps.setActivitiesViewMode('cards')">
+            {{ ps.uiI18n.t('activities.viewCards') }}
+          </button>
+          <button type="button"
+            class="activity-segment-btn"
+            [class.activity-segment-btn-active]="ps.activitiesViewMode === 'chronological'"
+            (click)="ps.setActivitiesViewMode('chronological')">
+            {{ ps.uiI18n.t('activities.viewChronological') }}
+          </button>
+        </div>
+        @if (ps.activitiesViewMode === 'chronological') {
+          <div
+            class="activity-view-segment"
+            role="group"
+            [attr.aria-label]="ps.uiI18n.t('activities.sortOldest')">
+            <button type="button"
+              class="activity-segment-btn"
+              [class.activity-segment-btn-active]="ps.activitiesChronologicalSort === 'oldest'"
+              (click)="ps.setActivitiesChronologicalSort('oldest')">
+              {{ ps.uiI18n.t('activities.sortOldest') }}
+            </button>
+            <button type="button"
+              class="activity-segment-btn"
+              [class.activity-segment-btn-active]="ps.activitiesChronologicalSort === 'newest'"
+              (click)="ps.setActivitiesChronologicalSort('newest')">
+              {{ ps.uiI18n.t('activities.sortNewest') }}
+            </button>
+          </div>
+        }
+        <span class="text-xl font-bold text-[var(--destiny-gold)] font-mono dc-otd-toolbar__duration">{{ ps.formatSecondsToHoursMinutes(ps.totalTimeForSelectedDate) }}</span>
+      </div>
+    </div>
+    <!-- Destiny 2 Panel -->
+    @if (ps.getDisplayedAccountGroupsForGame('D2').length > 0) {
+      <div class="space-y-6">
+        <button type="button"
+          class="activity-collapse-toggle flex items-center gap-2 mb-4 w-full text-left group"
+          (click)="onToggleActivityGameCollapsed('D2')"
+          [attr.aria-expanded]="!ps.isActivityGameCollapsed('D2')"
+          [attr.aria-label]="ps.isActivityGameCollapsed('D2') ? ps.uiI18n.t('activities.show') + ' Destiny 2' : ps.uiI18n.t('activities.hide') + ' Destiny 2'">
+          <img [src]="ps.getGameIconUrl('D2')" class="w-6 h-6 flex-shrink-0" alt="" />
+          <h2 class="text-2xl font-bold text-d2-gold m-0">Destiny 2</h2>
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 ml-auto text-slate-400 group-hover:text-slate-200 flex-shrink-0 transition-transform"
+            fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"
+            [class.-rotate-90]="ps.isActivityGameCollapsed('D2')">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+          </svg>
+        </button>
+        @if (!ps.isActivityGameCollapsed('D2')) {
+          <div>
+            @for (gameGroup of ps.getDisplayedAccountGroupsForGame('D2'); track ps.trackByAccountGroup(gi, gameGroup); let gi = $index) {
+              <div class="destiny-surface-panel p-4">
+                @for (yearGroup of gameGroup.yearGroups; track ps.trackByYearGroup(yi, yearGroup); let yi = $index) {
+                  <div
+                    class="destiny-year-block mb-8 p-4"
+                    [attr.data-activity-year]="'D2-' + yearGroup.year"
+                    [attr.data-tyra-year]="yearGroup.year"
+                    [attr.id]="'activity-year-D2-' + yearGroup.year + '-' + gi + '-' + yi">
+                    <button type="button"
+                      class="activity-collapse-toggle activity-year-heading flex items-center mb-4 w-full text-left group"
+                      (click)="onToggleActivityYearCollapsed('D2', yearGroup.year)"
+                      [attr.aria-expanded]="!ps.isActivityYearCollapsed('D2', yearGroup.year)"
+                      [attr.aria-label]="(ps.isActivityYearCollapsed('D2', yearGroup.year) ? ps.uiI18n.t('activities.expand') : ps.uiI18n.t('activities.collapse')) + ' ' + yearGroup.year">
+                      @if (ps.getActivityYearHeadingMeta('D2', yearGroup); as meta) {
+                        <span class="activity-year-heading__main">
+                          <span class="activity-year-label text-2xl font-bold text-[var(--destiny-gold)] mr-3">{{ yearGroup.year }}</span>
+                          @if (meta.season) {
+                            <span class="activity-year-season text-[#f0e6c8]/80 text-lg">({{ meta.season }})</span>
+                          }
+                        </span>
+                        @if (ps.isActivityYearCollapsed('D2', yearGroup.year)) {
+                          <span
+                          class="activity-year-heading__count">{{ meta.count }} activities</span>
+                        }
+                        @if (ps.isActivityYearCollapsed('D2', yearGroup.year)) {
+                          <span
+                          class="activity-year-heading__sum">{{ meta.line }}</span>
+                        }
+                      }
+                      <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 ml-auto text-slate-400 group-hover:text-slate-200 flex-shrink-0 transition-transform activity-year-heading__chevron"
+                        fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"
+                        [class.-rotate-90]="ps.isActivityYearCollapsed('D2', yearGroup.year)">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                      </svg>
+                    </button>
+                    @if (!ps.isActivityYearCollapsed('D2', yearGroup.year)) {
+                      <div>
+                        @if (ps.activitiesViewMode === 'cards') {
+                          <ng-container *ngTemplateOutlet="yearActivitiesCards; context: { game: 'D2', yearGroup: yearGroup, gameGroup: gameGroup }"></ng-container>
+                        }
+                        @if (ps.activitiesViewMode === 'chronological') {
+                          <ng-container *ngTemplateOutlet="yearActivitiesChronological; context: { game: 'D2', yearGroup: yearGroup }"></ng-container>
+                        }
+                      </div>
+                    }
+                  </div>
+                }
+              </div>
+            }
+          </div>
+        }
+      </div>
+    }
+    <!-- Destiny 1 Panel -->
+    @if (ps.getDisplayedAccountGroupsForGame('D1').length > 0) {
+      <div class="space-y-6 mt-10">
+        <button type="button"
+          class="activity-collapse-toggle flex items-center gap-2 mb-4 w-full text-left group"
+          (click)="ps.toggleActivityGameCollapsed('D1')"
+          [attr.aria-expanded]="!ps.isActivityGameCollapsed('D1')"
+          [attr.aria-label]="ps.isActivityGameCollapsed('D1') ? ps.uiI18n.t('activities.show') + ' Destiny 1' : ps.uiI18n.t('activities.hide') + ' Destiny 1'">
+          <img [src]="ps.getGameIconUrl('D1')" class="w-6 h-6 flex-shrink-0" alt="" />
+          <h2 class="text-2xl font-bold text-d1-silver m-0">Destiny 1</h2>
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 ml-auto text-slate-400 group-hover:text-slate-200 flex-shrink-0 transition-transform"
+            fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"
+            [class.-rotate-90]="ps.isActivityGameCollapsed('D1')">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+          </svg>
+        </button>
+        @if (!ps.isActivityGameCollapsed('D1')) {
+          <div>
+            @for (gameGroup of ps.getDisplayedAccountGroupsForGame('D1'); track ps.trackByAccountGroup(gi, gameGroup); let gi = $index) {
+              <div class="destiny-surface-panel p-4">
+                @for (yearGroup of gameGroup.yearGroups; track ps.trackByYearGroup(yi, yearGroup); let yi = $index) {
+                  <div
+                    class="destiny-year-block mb-8 p-4"
+                    [attr.data-activity-year]="'D1-' + yearGroup.year"
+                    [attr.data-tyra-year]="yearGroup.year"
+                    [attr.id]="'activity-year-D1-' + yearGroup.year + '-' + gi + '-' + yi">
+                    <button type="button"
+                      class="activity-collapse-toggle activity-year-heading flex items-center mb-4 w-full text-left group"
+                      (click)="ps.toggleActivityYearCollapsed('D1', yearGroup.year)"
+                      [attr.aria-expanded]="!ps.isActivityYearCollapsed('D1', yearGroup.year)"
+                      [attr.aria-label]="(ps.isActivityYearCollapsed('D1', yearGroup.year) ? ps.uiI18n.t('activities.expand') : ps.uiI18n.t('activities.collapse')) + ' ' + yearGroup.year">
+                      @if (ps.getActivityYearHeadingMeta('D1', yearGroup); as meta) {
+                        <span class="activity-year-heading__main">
+                          <span class="activity-year-label text-2xl font-bold text-d1-silver mr-3">{{ yearGroup.year }}</span>
+                          @if (meta.season) {
+                            <span class="activity-year-season text-slate-300/80 text-lg">({{ meta.season }})</span>
+                          }
+                        </span>
+                        @if (ps.isActivityYearCollapsed('D1', yearGroup.year)) {
+                          <span
+                          class="activity-year-heading__count">{{ meta.count }} activities</span>
+                        }
+                        @if (ps.isActivityYearCollapsed('D1', yearGroup.year)) {
+                          <span
+                          class="activity-year-heading__sum">{{ meta.line }}</span>
+                        }
+                      }
+                      <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 ml-auto text-slate-400 group-hover:text-slate-200 flex-shrink-0 transition-transform activity-year-heading__chevron"
+                        fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"
+                        [class.-rotate-90]="ps.isActivityYearCollapsed('D1', yearGroup.year)">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                      </svg>
+                    </button>
+                    @if (!ps.isActivityYearCollapsed('D1', yearGroup.year)) {
+                      <div>
+                        @if (ps.activitiesViewMode === 'cards') {
+                          <ng-container *ngTemplateOutlet="yearActivitiesCards; context: { game: 'D1', yearGroup: yearGroup, gameGroup: gameGroup }"></ng-container>
+                        }
+                        @if (ps.activitiesViewMode === 'chronological') {
+                          <ng-container *ngTemplateOutlet="yearActivitiesChronological; context: { game: 'D1', yearGroup: yearGroup }"></ng-container>
+                        }
+                      </div>
+                    }
+                  </div>
+                }
+              </div>
+            }
+          </div>
+        }
+      </div>
+    }
+    @if ((ps.activityFilterPreset !== 'all' || ps.timeStoryGroupFilter || ps.timeStoryYearFilter) && ps.getDisplayedAccountGroupsForGame('D2').length === 0 && ps.getDisplayedAccountGroupsForGame('D1').length === 0) {
+      <dc-empty-state
+        kind="none"
+        class="p-4 text-sm">
+        No activities match the selected filter for this date.
+      </dc-empty-state>
+    }
+  </div>
+}
+@if (!text.enabled() && !ps.loadingActivities[ps.selectedDate] && (!ps.groupedActivitiesByAccount || ps.groupedActivitiesByAccount.length === 0)) {
+  <dc-empty-state
+    kind="none">
+    No activities found for this date.
+  </dc-empty-state>
+}
+<ng-template #yearActivitiesCards let-game="game" let-yearGroup="yearGroup" let-gameGroup="gameGroup">
+  <div class="activity-cards-grid" (click)="ps.onActivityReportClick($event)">
+    @for (typeGroup of yearGroup.typeGroups; track ps.trackByTypeGroup($index, typeGroup)) {
+      <div class="activity-card-column">
+        <div class="flex items-start mb-2 gap-3 min-w-0">
+          @if (ps.getActivityImage(typeGroup.activities[0], typeGroup.activities[0]?.game === 'D1'); as img) {
+            @if (img && typeof img === 'string') {
+              <img [src]="img" class="w-16 h-16 object-cover rounded shadow shrink-0 pgcr-thumb" [alt]="typeGroup.name || 'Activity'" />
+            }
+            @if (img && typeof img !== 'string') {
+              <span class="activity-image shrink-0" [innerHTML]="img"></span>
+            }
+          }
+          <span class="font-semibold text-slate-200 text-base min-w-0 break-words leading-snug">
+            {{ typeGroup.name }}@if (typeGroup.type && typeGroup.type !== 'other') {
+            <span> / {{ typeGroup.type | titlecase }}</span>
+          }
+        </span>
+      </div>
+      <div class="grid grid-cols-1 gap-2">
+        @for (versionGroup of ps.getVersionGroups(typeGroup.activities); track ps.trackByVersionGroup($index, versionGroup)) {
+          <div class="mb-3 pl-2 min-w-0 border-l border-[rgba(201,162,39,0.15)]">
+            <div class="activity-version-head flex flex-wrap items-center gap-1 mb-1.5">
+              <span class="activity-version-label">{{ versionGroup.version }}</span>
+              <span class="activity-version-count">
+                ({{ versionGroup.activities.length }} {{ versionGroup.activities.length === 1 ? 'completion' : 'completions' }})
+              </span>
+            </div>
+            @for (activity of versionGroup.activities; track ps.trackByActivity($index, activity)) {
+              <div
+                class="activity-card-block min-w-0"
+                [ngStyle]="{ '--activity-accent': ps.getActivityTypeAccent(typeGroup.type) }">
+                <div class="activity-card-row activity-row min-w-0">
+                  @if (ps.selectedPlayers.length > 1) {
+                    <div class="activity-row-meta">
+                      <img [src]="ps.getGameIconUrl((activity.game || gameGroup.game) === 'D1' ? 'D1' : 'D2')" class="w-4 h-4 shrink-0 object-contain" alt="game" />
+                      <img [src]="ps.getPlatformIconUrl(activity.membershipType || 0)" class="w-4 h-4 platform-icon" alt="platform" />
+                      @if (activity.characterClass; as cls) {
+                        <img [src]="ps.getClassIconUrl(cls)" class="w-4 h-4 shrink-0" [title]="cls" alt="class" />
+                      }
+                    </div>
+                  }
+                  <!-- Phone/tablet: always activity + version. Desktop multi-account: player label only (compact hidden). -->
+                  <span class="activity-row-name activity-row-name--compact"
+                    [class.activity-row-name--compact-multi]="ps.selectedPlayers.length > 1">
+                    <span class="activity-row-line1">{{ typeGroup.name }}@if (typeGroup.type && typeGroup.type !== 'other') {
+                      <span> / {{ typeGroup.type | titlecase }}</span>
+                    }</span>
+                    <span class="activity-row-line2">
+                      {{ versionGroup.version }}@if (ps.selectedPlayers.length > 1) {
+                      <span> · {{ ps.getActivityDisplayName(activity) }}</span>
+                    }
+                  </span>
+                </span>
+                @if (ps.selectedPlayers.length > 1) {
+                  <span
+                  class="activity-row-name activity-row-name--desktop-player text-xs font-medium break-words whitespace-normal">{{ ps.getActivityDisplayName(activity) }}</span>
+                }
+                @if (fireteamLine(activity)?.kind === 'solo') {
+                  <span
+                  class="text-[11px] text-slate-400 shrink-0">Solo</span>
+                }
+                <button type="button"
+                  [attr.data-instance-id]="activity.activityDetails?.instanceId"
+                  [attr.data-d1]="(activity.game || gameGroup.game) === 'D1' ? '1' : '0'"
+                  [title]="ps.uiI18n.t('pgcr.openReportHint')"
+                  class="activity-pgcr-link activity-pgcr-link--card">
+                  {{ ps.formatTime(activity.period) }}
+                </button>
+              </div>
+              @if (fireteamMetaLine(activity); as ftMeta) {
+                <div
+                  class="activity-fireteam-line text-[11px] text-slate-400 leading-snug break-words whitespace-normal"
+                  aria-live="polite">
+                  @if (ftMeta.kind === 'loading') {
+                    Loading fireteam…
+                  }
+                  @if (ftMeta.kind === 'unavailable') {
+                    Fireteam unavailable
+                  }
+                  @if (ftMeta.kind === 'with') {
+                    Fireteam:
+                    @for (name of ftMeta.shownNames; track name; let i = $index; let last = $last) {
+                      <button type="button"
+                        class="activity-fireteam-name"
+                      (click)="onFireteamNameTap($event, activity, i)">{{ name }}</button>@if (!last) {
+                      <span>, </span>
+                    }
+                  }
+                }
+              </div>
+            }
+          </div>
+        }
+      </div>
+    }
+  </div>
+</div>
+}
+</div>
 </ng-template>
 
 <ng-template #yearActivitiesChronological let-game="game" let-yearGroup="yearGroup">
   <div class="space-y-2" (click)="ps.onActivityReportClick($event)">
-    <div *ngFor="let row of ps.getChronologicalRowsForYear(yearGroup, game); trackBy: ps.trackByChronologicalRow"
-         class="activity-chrono-block min-w-0"
-         [ngStyle]="{ '--activity-accent': ps.getActivityTypeAccent(row.activityType) }">
-      <div class="activity-chrono-row activity-row destiny-panel destiny-panel--compact flex items-center gap-2 min-w-0 transition-colors">
-        <ng-container *ngIf="ps.getActivityImage(row.activity, row.isD1) as img">
-          <img *ngIf="img && typeof img === 'string'" [src]="img" class="activity-chrono-thumb w-14 h-14 object-cover rounded shadow shrink-0 pgcr-thumb" [alt]="row.activityName || 'Activity'" />
-          <span *ngIf="img && typeof img !== 'string'" class="activity-chrono-thumb activity-image shrink-0" [innerHTML]="img"></span>
-        </ng-container>
-        <span class="text-sm text-slate-200 font-medium min-w-0 flex-1 break-words whitespace-normal">
-          {{ row.activityName }}<span *ngIf="row.activityType" class="text-slate-400"> / {{ row.activityType | titlecase }}</span>
+    @for (row of ps.getChronologicalRowsForYear(yearGroup, game); track ps.trackByChronologicalRow($index, row)) {
+      <div
+        class="activity-chrono-block min-w-0"
+        [ngStyle]="{ '--activity-accent': ps.getActivityTypeAccent(row.activityType) }">
+        <div class="activity-chrono-row activity-row destiny-panel destiny-panel--compact flex items-center gap-2 min-w-0 transition-colors">
+          @if (ps.getActivityImage(row.activity, row.isD1); as img) {
+            @if (img && typeof img === 'string') {
+              <img [src]="img" class="activity-chrono-thumb w-14 h-14 object-cover rounded shadow shrink-0 pgcr-thumb" [alt]="row.activityName || 'Activity'" />
+            }
+            @if (img && typeof img !== 'string') {
+              <span class="activity-chrono-thumb activity-image shrink-0" [innerHTML]="img"></span>
+            }
+          }
+          <span class="text-sm text-slate-200 font-medium min-w-0 flex-1 break-words whitespace-normal">
+            {{ row.activityName }}@if (row.activityType) {
+            <span class="text-slate-400"> / {{ row.activityType | titlecase }}</span>
+          }
         </span>
         <span class="text-xs font-medium text-[var(--destiny-gold)] bg-black/30 border border-[var(--destiny-gold)]/30 px-2 py-1 rounded shrink-0">{{ row.version }}</span>
         <img [src]="ps.getGameIconUrl((row.game || game) === 'D1' ? 'D1' : 'D2')" class="w-4 h-4 shrink-0 object-contain" alt="game" />
         <img [src]="ps.getPlatformIconUrl(row.activity.membershipType || 0)" class="w-4 h-4 platform-icon shrink-0" alt="platform" />
         <span class="text-xs text-slate-300 font-medium shrink-0 break-words whitespace-normal">{{ ps.getActivityDisplayName(row.activity) }}</span>
-        <span *ngIf="fireteamLine(row.activity)?.kind === 'solo'"
-              class="text-[11px] text-slate-400 shrink-0">Solo</span>
+        @if (fireteamLine(row.activity)?.kind === 'solo') {
+          <span
+          class="text-[11px] text-slate-400 shrink-0">Solo</span>
+        }
         <button type="button"
-                [attr.data-instance-id]="row.activity.activityDetails?.instanceId"
-                [attr.data-d1]="(row.game || game) === 'D1' ? '1' : '0'"
-                [title]="ps.uiI18n.t('pgcr.openReportHint')"
-                class="activity-pgcr-link text-xs font-mono shrink-0">
+          [attr.data-instance-id]="row.activity.activityDetails?.instanceId"
+          [attr.data-d1]="(row.game || game) === 'D1' ? '1' : '0'"
+          [title]="ps.uiI18n.t('pgcr.openReportHint')"
+          class="activity-pgcr-link text-xs font-mono shrink-0">
           {{ ps.formatTime(row.activity.period) }}
         </button>
       </div>
-      <div *ngIf="fireteamMetaLine(row.activity) as ftMeta"
-           class="activity-fireteam-line text-[11px] text-slate-400 leading-snug break-words whitespace-normal px-1"
-           aria-live="polite">
-        <ng-container *ngIf="ftMeta.kind === 'loading'">Loading fireteam…</ng-container>
-        <ng-container *ngIf="ftMeta.kind === 'unavailable'">Fireteam unavailable</ng-container>
-        <ng-container *ngIf="ftMeta.kind === 'with'">
-          Fireteam:
-          <ng-container *ngFor="let name of ftMeta.shownNames; let i = index; let last = last">
-            <button type="button"
-                    class="activity-fireteam-name"
-                    (click)="onFireteamNameTap($event, row.activity, i)">{{ name }}</button><span *ngIf="!last">, </span>
-          </ng-container>
-        </ng-container>
+      @if (fireteamMetaLine(row.activity); as ftMeta) {
+        <div
+          class="activity-fireteam-line text-[11px] text-slate-400 leading-snug break-words whitespace-normal px-1"
+          aria-live="polite">
+          @if (ftMeta.kind === 'loading') {
+            Loading fireteam…
+          }
+          @if (ftMeta.kind === 'unavailable') {
+            Fireteam unavailable
+          }
+          @if (ftMeta.kind === 'with') {
+            Fireteam:
+            @for (name of ftMeta.shownNames; track name; let i = $index; let last = $last) {
+              <button type="button"
+                class="activity-fireteam-name"
+              (click)="onFireteamNameTap($event, row.activity, i)">{{ name }}</button>@if (!last) {
+              <span>, </span>
+            }
+          }
+        }
       </div>
-    </div>
+    }
   </div>
+}
+</div>
 </ng-template>

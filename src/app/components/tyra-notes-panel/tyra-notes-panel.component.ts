@@ -1,4 +1,4 @@
-import { CommonModule } from '@angular/common';
+
 import {
   AfterViewInit,
   ChangeDetectionStrategy,
@@ -22,85 +22,98 @@ import { TyraLineComponent } from '../tyra-line/tyra-line.component';
 @Component({
   selector: 'dc-tyra-notes-panel',
   standalone: true,
-  imports: [CommonModule, TyraLineComponent],
+  imports: [TyraLineComponent],
   template: `
-    <div class="dc-tyra-notes"
-         *ngIf="tyra.panelOpen()"
-         id="dc-tyra-notes-panel"
-         role="dialog"
-         aria-modal="true"
-         aria-labelledby="dc-tyra-notes-title"
-         (keydown)="onDialogKey($event)">
-      <button type="button"
-              class="dc-tyra-notes__backdrop"
-              aria-label="Close Tyra’s notes"
-              (click)="close()"></button>
-      <div class="dc-tyra-notes__sheet"
-           #sheet
-           tabindex="-1">
-        <div class="dc-tyra-notes__grab" aria-hidden="true"></div>
-        <div class="dc-tyra-notes__head">
-          <h2 id="dc-tyra-notes-title" class="dc-tyra-notes__title">Tyra’s notes</h2>
-          <button type="button"
-                  class="dc-tyra-notes__close"
-                  aria-label="Close"
-                  (click)="close()">
-            ×
-          </button>
-        </div>
-        <label class="dc-tyra-notes__switch">
-          <span class="dc-tyra-notes__switch-hit">
-            <input type="checkbox"
-                   [checked]="tyra.enabled()"
-                   (change)="onSwitch($event)" />
-          </span>
-          <span>Show Tyra’s notes</span>
-        </label>
-        <p class="dc-tyra-notes__status" *ngIf="statusText" aria-live="polite">{{ statusText }}</p>
-        <ul class="dc-tyra-notes__list">
-          <li *ngFor="let note of tyra.panelNotes()">
-            <dc-tyra-line [text]="note.text"
-                          [iconUrl]="tyra.iconUrl()"
-                          [tappable]="!!note.tap"
-                          (activated)="tyra.activateInsightTap(note.tap)"
-                          size="body"></dc-tyra-line>
-          </li>
-          <li *ngIf="tyra.panelTellMeLine() as told" class="dc-tyra-notes__tell-line">
-            <dc-tyra-line [text]="told.text"
-                          [iconUrl]="tyra.iconUrl()"
-                          [tappable]="!!told.tap"
-                          (activated)="tyra.activateInsightTap(told.tap)"
-                          size="body"></dc-tyra-line>
-          </li>
-          <li *ngIf="tyra.panelStoryLoadingText() as loading" class="dc-tyra-notes__story">
-            <dc-tyra-line [text]="loading"
-                          [iconUrl]="tyra.iconUrl()"
-                          size="body"></dc-tyra-line>
-          </li>
-          <li *ngIf="tyra.panelStory() as story" class="dc-tyra-notes__story">
-            <dc-tyra-line [text]="story.text"
-                          [iconUrl]="tyra.iconUrl()"
-                          [tappable]="!!story.taps?.length"
-                          (activated)="tyra.activateStoryTap(story)"
-                          size="body"></dc-tyra-line>
-          </li>
-        </ul>
+    @if (tyra.panelOpen()) {
+      <div class="dc-tyra-notes"
+        id="dc-tyra-notes-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="dc-tyra-notes-title"
+        (keydown)="onDialogKey($event)">
         <button type="button"
+          class="dc-tyra-notes__backdrop"
+          aria-label="Close Tyra’s notes"
+        (click)="close()"></button>
+        <div class="dc-tyra-notes__sheet"
+          #sheet
+          tabindex="-1">
+          <div class="dc-tyra-notes__grab" aria-hidden="true"></div>
+          <div class="dc-tyra-notes__head">
+            <h2 id="dc-tyra-notes-title" class="dc-tyra-notes__title">Tyra’s notes</h2>
+            <button type="button"
+              class="dc-tyra-notes__close"
+              aria-label="Close"
+              (click)="close()">
+              ×
+            </button>
+          </div>
+          <label class="dc-tyra-notes__switch">
+            <span class="dc-tyra-notes__switch-hit">
+              <input type="checkbox"
+                [checked]="tyra.enabled()"
+                (change)="onSwitch($event)" />
+              </span>
+              <span>Show Tyra’s notes</span>
+            </label>
+            @if (statusText) {
+              <p class="dc-tyra-notes__status" aria-live="polite">{{ statusText }}</p>
+            }
+            <ul class="dc-tyra-notes__list">
+              @for (note of tyra.panelNotes(); track note) {
+                <li>
+                  <dc-tyra-line [text]="note.text"
+                    [iconUrl]="tyra.iconUrl()"
+                    [tappable]="!!note.tap"
+                    (activated)="tyra.activateInsightTap(note.tap)"
+                  size="body"></dc-tyra-line>
+                </li>
+              }
+              @if (tyra.panelTellMeLine(); as told) {
+                <li class="dc-tyra-notes__tell-line">
+                  <dc-tyra-line [text]="told.text"
+                    [iconUrl]="tyra.iconUrl()"
+                    [tappable]="!!told.tap"
+                    (activated)="tyra.activateInsightTap(told.tap)"
+                  size="body"></dc-tyra-line>
+                </li>
+              }
+              @if (tyra.panelStoryLoadingText(); as loading) {
+                <li class="dc-tyra-notes__story">
+                  <dc-tyra-line [text]="loading"
+                    [iconUrl]="tyra.iconUrl()"
+                  size="body"></dc-tyra-line>
+                </li>
+              }
+              @if (tyra.panelStory(); as story) {
+                <li class="dc-tyra-notes__story">
+                  <dc-tyra-line [text]="story.text"
+                    [iconUrl]="tyra.iconUrl()"
+                    [tappable]="!!story.taps?.length"
+                    (activated)="tyra.activateStoryTap(story)"
+                  size="body"></dc-tyra-line>
+                </li>
+              }
+            </ul>
+            @if (tyra.enabled()) {
+              <button type="button"
                 class="dc-tyra-notes__tell"
-                *ngIf="tyra.enabled()"
                 (click)="onTellMeSomething()">
-          {{ tyra.tellMeSomethingLabel() }}
-        </button>
-        <button type="button"
+                {{ tyra.tellMeSomethingLabel() }}
+              </button>
+            }
+            @if (tyra.yearInReviewTeaser(); as yir) {
+              <button type="button"
                 class="dc-tyra-notes__yir-teaser"
-                *ngIf="tyra.yearInReviewTeaser() as yir"
                 (click)="openYearInReview(yir.year)"
                 [attr.aria-label]="yir.text">
-          {{ yir.text }}
-        </button>
-      </div>
-    </div>
-  `,
+                {{ yir.text }}
+              </button>
+            }
+          </div>
+        </div>
+      }
+    `,
   styles: [`
     .dc-tyra-notes {
       position: fixed;

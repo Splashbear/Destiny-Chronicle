@@ -1,5 +1,5 @@
 import { ChangeDetectorRef, Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, inject } from '@angular/core';
-import { CommonModule } from '@angular/common';
+
 import { FormsModule } from '@angular/forms';
 import { ActivityDbService } from '../../services/activity-db.service';
 import { ACTIVITY_RELEASE_DATES } from '../../models/activity-release-dates';
@@ -78,7 +78,7 @@ interface NamedRange {
 @Component({
   selector: 'app-activity-heatmap',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [FormsModule],
   template: `
     <div class="activity-heatmap" [class.activity-heatmap--touch]="text.enabled()">
       <div class="heatmap-toolbar">
@@ -99,71 +99,95 @@ interface NamedRange {
             <span>Platform</span>
             <select [(ngModel)]="platformFilter" (ngModelChange)="onPlatformChange()" [title]="selectedPlatformLabel()">
               <option value="all">{{ allPlatformsOptionLabel() }}</option>
-              <option *ngFor="let p of platforms; trackBy: trackPlatform" [value]="p.type.toString()" [disabled]="p.disabled">{{ p.name }}</option>
+              @for (p of platforms; track trackPlatform($index, p)) {
+                <option [value]="p.type.toString()" [disabled]="p.disabled">{{ p.name }}</option>
+              }
             </select>
           </label>
           <label class="filter-field filter-field-wide">
             <span>Character</span>
             <select [(ngModel)]="characterFilter" (ngModelChange)="onCharacterChange()" [title]="selectedCharacterLabel()">
               <option value="all">{{ allCharactersOptionLabel() }}</option>
-              <option *ngFor="let c of characters; trackBy: trackCharacter" [value]="c.key" [disabled]="c.disabled">{{ c.label }}</option>
+              @for (c of characters; track trackCharacter($index, c)) {
+                <option [value]="c.key" [disabled]="c.disabled">{{ c.label }}</option>
+              }
             </select>
           </label>
           <label class="filter-field">
             <span>Year</span>
             <select [(ngModel)]="yearFilter" (ngModelChange)="onYearChange()" [title]="selectedYearLabel()">
               <option value="all">All years</option>
-              <option *ngFor="let y of yearOptions; trackBy: trackYear" [value]="y.year.toString()" [disabled]="y.disabled">{{ y.year }}</option>
+              @for (y of yearOptions; track trackYear($index, y)) {
+                <option [value]="y.year.toString()" [disabled]="y.disabled">{{ y.year }}</option>
+              }
             </select>
           </label>
-          <label class="filter-field" *ngIf="groupBy === 'season'">
-            <span>Season</span>
-            <select [(ngModel)]="seasonFilter" (ngModelChange)="rebuild()">
-              <option value="all">All seasons</option>
-              <option *ngFor="let s of seasonOptions; trackBy: trackSeason" [value]="s.name" [disabled]="s.disabled">{{ s.name }}</option>
-            </select>
-          </label>
+          @if (groupBy === 'season') {
+            <label class="filter-field">
+              <span>Season</span>
+              <select [(ngModel)]="seasonFilter" (ngModelChange)="rebuild()">
+                <option value="all">All seasons</option>
+                @for (s of seasonOptions; track trackSeason($index, s)) {
+                  <option [value]="s.name" [disabled]="s.disabled">{{ s.name }}</option>
+                }
+              </select>
+            </label>
+          }
         </div>
       </div>
-
+    
       <!-- Same calendar as full site; --touch enlarges cells for Text/mobile. -->
-      <div class="heatmap-scroll" *ngIf="seasonColumns.length > 0">
-        <div class="heatmap-columns">
-          <div *ngFor="let season of seasonColumns" class="season-column">
-            <div class="season-header">
-              <h3 [title]="season.name">{{ season.name }}</h3>
-              <p>{{ formatDaysHours(season.totalTime, season.daysPlayed) }}</p>
-            </div>
-            <div class="calendar-grid">
-              <div class="week-row weekday-row" aria-hidden="true">
-                <span class="month-label"></span>
-                <span *ngFor="let wd of weekdayLabels" class="weekday-label" [title]="wd.label">{{ wd.short }}</span>
+      @if (seasonColumns.length > 0) {
+        <div class="heatmap-scroll">
+          <div class="heatmap-columns">
+            @for (season of seasonColumns; track season) {
+              <div class="season-column">
+                <div class="season-header">
+                  <h3 [title]="season.name">{{ season.name }}</h3>
+                  <p>{{ formatDaysHours(season.totalTime, season.daysPlayed) }}</p>
+                </div>
+                <div class="calendar-grid">
+                  <div class="week-row weekday-row" aria-hidden="true">
+                    <span class="month-label"></span>
+                    @for (wd of weekdayLabels; track wd) {
+                      <span class="weekday-label" [title]="wd.label">{{ wd.short }}</span>
+                    }
+                  </div>
+                  @for (week of season.weeks; track week) {
+                    <div class="week-row" [class.month-start]="!!week.monthLabel">
+                      <span class="month-label">{{ week.monthLabel || '' }}</span>
+                      @for (cell of week.cells; track cell) {
+                        <button
+                          type="button"
+                          class="day-cell"
+                          [class.empty]="cell.isEmpty && !cell.marker"
+                          [class.pad]="cell.day === 0"
+                          [class.has-activity]="!cell.isEmpty"
+                          [style.background-color]="cell.day === 0 ? 'transparent' : getIntensityColor(cell.intensity)"
+                          [title]="getCellTitle(cell)"
+                          [disabled]="cell.day === 0"
+                          (click)="onDayClick(cell)">
+                          @if (cell.marker && cell.day > 0) {
+                            <img
+                              [src]="cell.marker.iconUrl"
+                              class="cell-marker-icon"
+                              alt="">
+                          }
+                          <span class="day-num">{{ cell.day || '' }}</span>
+                        </button>
+                      }
+                    </div>
+                  }
+                </div>
               </div>
-              <div *ngFor="let week of season.weeks" class="week-row" [class.month-start]="!!week.monthLabel">
-                <span class="month-label">{{ week.monthLabel || '' }}</span>
-                <button *ngFor="let cell of week.cells"
-                        type="button"
-                        class="day-cell"
-                        [class.empty]="cell.isEmpty && !cell.marker"
-                        [class.pad]="cell.day === 0"
-                        [class.has-activity]="!cell.isEmpty"
-                        [style.background-color]="cell.day === 0 ? 'transparent' : getIntensityColor(cell.intensity)"
-                        [title]="getCellTitle(cell)"
-                        [disabled]="cell.day === 0"
-                        (click)="onDayClick(cell)">
-                  <img *ngIf="cell.marker && cell.day > 0"
-                       [src]="cell.marker.iconUrl"
-                       class="cell-marker-icon"
-                       alt="">
-                  <span class="day-num">{{ cell.day || '' }}</span>
-                </button>
-              </div>
-            </div>
+            }
           </div>
         </div>
-      </div>
-      <p *ngIf="seasonColumns.length === 0" class="text-sm text-slate-400 py-8 text-center">No activity for {{ viewSummary }}. Greyed-out dropdown options have no playtime in this view.</p>
-
+      }
+      @if (seasonColumns.length === 0) {
+        <p class="text-sm text-slate-400 py-8 text-center">No activity for {{ viewSummary }}. Greyed-out dropdown options have no playtime in this view.</p>
+      }
+    
       <div class="legend">
         <span>Less</span>
         <div class="w-3 h-3 rounded-sm" [style.background-color]="getIntensityColor(0.15)"></div>
@@ -173,7 +197,7 @@ interface NamedRange {
         <span>More</span>
       </div>
     </div>
-  `,
+    `,
   styles: [`
     .activity-heatmap { color: #e2e8f0; }
     .heatmap-toolbar {

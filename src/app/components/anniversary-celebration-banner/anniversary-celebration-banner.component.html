@@ -1,52 +1,62 @@
-<div class="fireside-hero" *ngIf="anniversaries.length > 0 && featured as hero">
-  <div class="fireside-hero__glow" aria-hidden="true"></div>
-  <span class="fireside-hero__ember" style="left:12%;bottom:18%" aria-hidden="true"></span>
-  <span class="fireside-hero__ember fireside-hero__ember--dim" style="left:40%;bottom:8%" aria-hidden="true"></span>
-  <span class="fireside-hero__ember" style="left:78%;bottom:22%" aria-hidden="true"></span>
-  <span class="fireside-hero__ember fireside-hero__ember--dim" style="left:88%;bottom:10%" aria-hidden="true"></span>
-
-  <button type="button" class="fireside-hero__close" (click)="onDismiss()" aria-label="Dismiss">
-    <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-    </svg>
-  </button>
-
-  <div class="fireside-hero__body">
-    <div class="fireside-hero__art" *ngIf="hero.pgcrImageUrl || hero.iconUrl">
-      <img *ngIf="hero.pgcrImageUrl" [src]="hero.pgcrImageUrl" alt="" class="fireside-hero__pgcr"
-           (error)="$any($event.target).style.display='none'" />
-      <img *ngIf="hero.iconUrl" [src]="hero.iconUrl" alt="" class="fireside-hero__icon"
-           (error)="$any($event.target).style.display='none'" />
-    </div>
-
-    <div class="fireside-hero__copy">
-      <div class="fireside-hero__kicker">On this day · {{ selectedDateLabel }}</div>
-      <h3 class="fireside-hero__headline">{{ headline }}</h3>
-      <p class="fireside-hero__meta">
-        <ng-container *ngIf="anniversaries.length === 1">
-          {{ hero.dateLabel || hero.completionDate | date:'yyyy-MM-dd' }}
-          · {{ typeSummary }}
-          · {{ hero.game === 'D1' ? 'Destiny 1' : 'Destiny 2' }}
-          <ng-container *ngIf="hero.platform"> · {{ hero.platform }}</ng-container>
-          <ng-container *ngIf="hero.fireteamLabel"> · {{ hero.fireteamLabel }}</ng-container>
-        </ng-container>
-        <ng-container *ngIf="anniversaries.length > 1">
-          {{ anniversaries.length }} firsts
-          · {{ typeSummary }}
-        </ng-container>
-      </p>
-      <p class="fireside-hero__fireteam" *ngIf="hero.fireteamNames?.length">
-        Fireteam: {{ hero.fireteamNames!.join(' · ') }}
-      </p>
-
-      <div class="fireside-hero__chips">
-        <button type="button" class="fireside-hero__chip" (click)="onNavigate(hero)">
-          ⚑ {{ anniversaries.length > 1 ? 'View Firsts' : getAnniversaryTypeLabel(hero) }}
-        </button>
-        <button type="button" class="fireside-hero__chip" (click)="onShare(hero)">
-          Share this memory ⇪
-        </button>
+@if (anniversaries.length > 0 && featured; as hero) {
+  <div class="fireside-hero">
+    <div class="fireside-hero__glow" aria-hidden="true"></div>
+    <span class="fireside-hero__ember" style="left:12%;bottom:18%" aria-hidden="true"></span>
+    <span class="fireside-hero__ember fireside-hero__ember--dim" style="left:40%;bottom:8%" aria-hidden="true"></span>
+    <span class="fireside-hero__ember" style="left:78%;bottom:22%" aria-hidden="true"></span>
+    <span class="fireside-hero__ember fireside-hero__ember--dim" style="left:88%;bottom:10%" aria-hidden="true"></span>
+    <button type="button" class="fireside-hero__close" (click)="onDismiss()" aria-label="Dismiss">
+      <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+      </svg>
+    </button>
+    <div class="fireside-hero__body">
+      @if (hero.pgcrImageUrl || hero.iconUrl) {
+        <div class="fireside-hero__art">
+          @if (hero.pgcrImageUrl) {
+            <img [src]="hero.pgcrImageUrl" alt="" class="fireside-hero__pgcr"
+              (error)="$any($event.target).style.display='none'" />
+          }
+          @if (hero.iconUrl) {
+            <img [src]="hero.iconUrl" alt="" class="fireside-hero__icon"
+              (error)="$any($event.target).style.display='none'" />
+          }
+        </div>
+      }
+      <div class="fireside-hero__copy">
+        <div class="fireside-hero__kicker">On this day · {{ selectedDateLabel }}</div>
+        <h3 class="fireside-hero__headline">{{ headline }}</h3>
+        <p class="fireside-hero__meta">
+          @if (anniversaries.length === 1) {
+            {{ hero.dateLabel || hero.completionDate | date:'yyyy-MM-dd' }}
+            · {{ typeSummary }}
+            · {{ hero.game === 'D1' ? 'Destiny 1' : 'Destiny 2' }}
+            @if (hero.platform) {
+              · {{ hero.platform }}
+            }
+            @if (hero.fireteamLabel) {
+              · {{ hero.fireteamLabel }}
+            }
+          }
+          @if (anniversaries.length > 1) {
+            {{ anniversaries.length }} firsts
+            · {{ typeSummary }}
+          }
+        </p>
+        @if (hero.fireteamNames?.length) {
+          <p class="fireside-hero__fireteam">
+            Fireteam: {{ hero.fireteamNames!.join(' · ') }}
+          </p>
+        }
+        <div class="fireside-hero__chips">
+          <button type="button" class="fireside-hero__chip" (click)="onNavigate(hero)">
+            ⚑ {{ anniversaries.length > 1 ? 'View Firsts' : getAnniversaryTypeLabel(hero) }}
+          </button>
+          <button type="button" class="fireside-hero__chip" (click)="onShare(hero)">
+            Share this memory ⇪
+          </button>
+        </div>
       </div>
     </div>
   </div>
-</div>
+}
