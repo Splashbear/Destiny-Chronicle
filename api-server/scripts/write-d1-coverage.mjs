@@ -10,7 +10,20 @@
  */
 import fs from 'fs/promises';
 import path from 'path';
-import { Database } from 'duckdb-async';
+import { DuckDBInstance } from '@duckdb/node-api';
+const Database = {
+  async create(path = ':memory:') {
+    const inst = await DuckDBInstance.create(path);
+    const conn = await inst.connect();
+    return {
+      async all(sql) {
+        const reader = await conn.runAndReadAll(sql);
+        try { return reader.getRowObjectsJS(); } finally { reader.closeSync(); }
+      },
+      async close() { conn.closeSync(); inst.closeSync(); },
+    };
+  },
+};
 
 async function main() {
   const rootDir = process.argv[2];

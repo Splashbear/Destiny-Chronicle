@@ -20,7 +20,7 @@
  */
 import * as fs from 'fs/promises';
 import * as path from 'path';
-import { Database } from 'duckdb-async';
+import { Database } from './duckdb';
 import { ROOT_BUCKET_FILE } from './root-fingerprint';
 
 export const INSTANCE_INDEX_DIR = '_instance_index';

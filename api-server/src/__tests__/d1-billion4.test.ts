@@ -4,7 +4,7 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as os from 'os';
-import type { Database } from 'duckdb-async';
+import type { Database } from '../utils/duckdb';
 import { ArchiveService } from '../services/archive.service';
 import { planBands, BAND_SIZE } from '../services/played-with.service';
 import {
@@ -32,7 +32,7 @@ describe('D1 billion 4 multi-root', () => {
     rootC = path.join(tmp, 'd1_b3_hs');
     rootD = path.join(tmp, 'd1_b4_hs');
     try {
-      const { Database: DuckDB } = await import('duckdb-async');
+      const { Database: DuckDB } = await import('../utils/duckdb');
       const seedDb = await DuckDB.create(':memory:');
       await seedRoots(seedDb, rootA, rootB, rootC, rootD);
       await seedDb.close();

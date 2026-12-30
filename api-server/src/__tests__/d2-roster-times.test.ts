@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import express from 'express';
 import { AddressInfo } from 'net';
-import { Database } from 'duckdb-async';
+import { Database } from '../utils/duckdb';
 import { createPlayedWithRouter } from '../routes/played-with.routes';
 import { AccountSummary, readAccountSummary, writeAccountSummary } from '../services/played-with-account';
 import { SummaryStore } from '../services/played-with-summary.store';

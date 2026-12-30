@@ -1,7 +1,7 @@
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
-import { Database } from 'duckdb-async';
+import { Database } from '../utils/duckdb';
 import { ArchiveService } from '../services/archive.service';
 import { buildInstanceIndex } from '../utils/instance-index-builder';
 
@@ -160,7 +160,8 @@ describe.each(['VARCHAR', 'BIGINT'])('indexed instance lookup row-group pruning 
       await db.all('CALL disable_logging()');
     }
     expect(control.map((r) => String(r.display_name)).sort()).toEqual(rows.map((r) => r.display_name).sort());
-    if (memberType === 'VARCHAR') expect(controlReads).toBe(GROUPS * 2);
+    // DuckDB 2.0+ also prunes VARCHAR IN (...) via row-group stats; indexed lookup must still read no more than the control.
+    if (memberType === 'VARCHAR') expect(controlReads).toBeGreaterThanOrEqual(first.rowGroupsRead + second.rowGroupsRead);
 
     const indexes = (svc as unknown as { gapRootIndexes: Map<string, unknown> }).gapRootIndexes;
     const saved = new Map(indexes);

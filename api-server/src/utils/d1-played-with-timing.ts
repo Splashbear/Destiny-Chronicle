@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'async_hooks';
-import type { Database } from 'duckdb-async';
+import type { Database } from './duckdb';
 import { parseFileSystemLog } from './instance-lookup-diagnostics';
 
 export interface D1BuildTiming {

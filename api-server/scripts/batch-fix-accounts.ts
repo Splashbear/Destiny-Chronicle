@@ -26,7 +26,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { Database } from 'duckdb-async';
+import { Database } from '../src/utils/duckdb';
 
 // Parse command-line arguments
 const args = process.argv.slice(2);

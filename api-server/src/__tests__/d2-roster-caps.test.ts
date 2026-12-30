@@ -1,7 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { Database } from 'duckdb-async';
+import { Database } from '../utils/duckdb';
 import { decideD2Roster, decideSlimD2, D2_MAX_LOBBY_PLAYERS, D2_PW_RULES, needsPlayerTimes } from '../services/d2-roster-caps';
 import { readArchivePlayerSeconds } from '../services/d2-roster-times';
 import { PlayedWithService } from '../services/played-with.service';

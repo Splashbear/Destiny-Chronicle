@@ -3,7 +3,7 @@
  */
 
 import { ArchiveService } from '../services/archive.service';
-import { Database } from 'duckdb-async';
+import { Database } from '../utils/duckdb';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 

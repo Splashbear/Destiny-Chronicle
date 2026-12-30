@@ -8,7 +8,7 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as os from 'os';
-import type { Database } from 'duckdb-async';
+import type { Database } from '../utils/duckdb';
 import { deferred } from './helpers/lookup-clock';
 import { ArchiveService } from '../services/archive.service';
 import { logger } from '../utils/logger';
@@ -126,7 +126,7 @@ describe('pgcr instance lookup fixtures', () => {
     gapRoot = path.join(tmp, 'gap');
     gapExtra = path.join(tmp, 'gap_extra');
     try {
-      const { Database: DuckDB } = await import('duckdb-async');
+      const { Database: DuckDB } = await import('../utils/duckdb');
       const seedDb = await DuckDB.create(':memory:');
       await seedAll(seedDb, {
         leanPath,

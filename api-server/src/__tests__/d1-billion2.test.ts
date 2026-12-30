@@ -4,7 +4,7 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as os from 'os';
-import type { Database } from 'duckdb-async';
+import type { Database } from '../utils/duckdb';
 import { ArchiveService } from '../services/archive.service';
 import { planBands, BAND_SIZE } from '../services/played-with.service';
 import {
@@ -31,7 +31,7 @@ describe('W64 D1 billion 2 multi-root', () => {
     rootB = path.join(tmp, 'd1_b2');
     missingRoot = path.join(tmp, 'does-not-exist');
     try {
-      const { Database: DuckDB } = await import('duckdb-async');
+      const { Database: DuckDB } = await import('../utils/duckdb');
       // Seed with a throwaway connection so query DuckDB does not hold write locks on fixtures.
       const seedDb = await DuckDB.create(':memory:');
       await seedRoots(seedDb, rootA, rootB);

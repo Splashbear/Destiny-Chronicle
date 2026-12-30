@@ -1,7 +1,7 @@
 import { D1_SOCIAL_ACTIVITY_HASHES, D2_SOCIAL_ACTIVITY_HASHES } from '../utils/social-hubs';
 import * as fs from 'fs';
 import * as path from 'path';
-import { Database } from 'duckdb-async';
+import { Database } from '../utils/duckdb';
 import { logger } from '../utils/logger';
 import { currentD1Capture, currentD1Timing, D1Capture, D1BuildTiming, elapsedMs, traceD1Reads, withD1Capture, withD1Timing } from '../utils/d1-played-with-timing';
 import {

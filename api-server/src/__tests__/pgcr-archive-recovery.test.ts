@@ -38,7 +38,7 @@ describe('pgcr archive instance lookup recovery', () => {
   beforeAll(async () => {
     tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'pgcr-recovery-'));
     leanPath = path.join(tmp, 'lean.parquet');
-    const { Database } = await import('duckdb-async');
+    const { Database } = await import('../utils/duckdb');
     const seed = await Database.create(':memory:');
     const q = (p: string) => p.replace(/\\/g, '/');
     const row = (iid: string, mid: string, game: 'D1' | 'D2', name: string, ch: number) =>

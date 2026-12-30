@@ -2,7 +2,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
-import { Database } from 'duckdb-async';
+import { Database } from '../utils/duckdb';
 import { ArchiveService } from '../services/archive.service';
 import { buildInstanceIndex } from '../utils/instance-index-builder';
 import { fingerprintRoot } from '../utils/root-fingerprint';
