@@ -19,6 +19,8 @@ export function installCors(app: Express, opts: { enable: boolean; origin: strin
     }
     res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.header('Access-Control-Allow-Headers', CORS_ALLOW_HEADERS);
+    // Lets browser scripts on the site read Retry-After from 429/503 responses.
+    res.header('Access-Control-Expose-Headers', 'Retry-After');
     if (req.method === 'OPTIONS') {
       return res.sendStatus(origin && allowed.length && !allowed.includes(origin) ? 403 : 200);
     }

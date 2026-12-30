@@ -120,6 +120,12 @@ export interface InstanceLookupTiming {
   pendingStep?: InstanceLookupPendingStep;
 }
 
+/** Result of one game + instance archive lookup. unproven means empty because of a timeout, read error, partial roster, or refused assemble. */
+export interface InstanceLookupOutcome {
+  rows: LeanActivity[];
+  unproven: boolean;
+}
+
 /** Per-call lookup outcome. Timing stays on this object so concurrent lookups cannot share it. */
 interface InstanceLookupStatus {
   timedOut: boolean;
@@ -257,7 +263,7 @@ export class ArchiveService {
   /** Lookup context for the instance DuckDB queries issued under withInstanceLookupTimeout. */
   private instanceLookupCtx = new AsyncLocalStorage<InstanceLookupCtx>();
   /** Concurrent identical lookups (same game + instance id) share one archive read. */
-  private instanceInflight = new Map<string, Promise<LeanActivity[]>>();
+  private instanceInflight = new Map<string, Promise<InstanceLookupOutcome>>();
   /** After a failed (re)create, wait this long before trying again so a broken disk cannot storm. */
   private instanceDbRetryAfter = 0;
   private static readonly INSTANCE_DB_RETRY_COOLDOWN_MS = 1000;
@@ -1078,6 +1084,18 @@ export class ArchiveService {
    * are a miss so callers fall through to Bungie.
    */
   async getActivitiesByInstanceId(instanceId: string, game?: 'D1' | 'D2'): Promise<LeanActivity[]> {
+    return (await this.getActivitiesByInstanceIdWithStatus(instanceId, game)).rows;
+  }
+
+  /**
+   * Same lookup as getActivitiesByInstanceId, but also says whether an empty result is a
+   * proven absence or an unproven one (timeout, read error, partial roster, refused assemble).
+   * Callers that must not report an unproven miss as "not found" use this.
+   */
+  async getActivitiesByInstanceIdWithStatus(
+    instanceId: string,
+    game?: 'D1' | 'D2'
+  ): Promise<InstanceLookupOutcome> {
     // "Archive not available" means the archive itself is off. The instance DuckDB is NOT part of
     // that check: it can be replaced or lost at any time and is recreated on demand below, so a
     // timeout can never leave single-game lookups failing forever.
@@ -1085,24 +1103,25 @@ export class ArchiveService {
       throw new Error('Archive not available');
     }
     const id = String(instanceId ?? '').trim();
-    if (!/^\d+$/.test(id)) return [];
+    if (!/^\d+$/.test(id)) return { rows: [], unproven: false };
 
     // Game + instance id: D1 and D2 ids overlap, so they must never share a lookup.
     const key = `${game ?? 'any'}|${id}`;
-    if (this.readInstanceMiss(key)) return [];
+    if (this.readInstanceMiss(key)) return { rows: [], unproven: false };
     const inflight = this.instanceInflight.get(key);
-    if (inflight) return [...(await inflight)];
+    if (inflight) {
+      const shared = await inflight;
+      return { ...shared, rows: [...shared.rows] };
+    }
 
     const status: InstanceLookupStatus = { timedOut: false, incomplete: false };
     const generationBefore = this.instanceDbGeneration;
     const lookupStarted = Date.now();
-    const lookup: Promise<LeanActivity[]> = this.withInstanceLookupTimeout(async () => {
+    const lookup: Promise<InstanceLookupOutcome> = this.withInstanceLookupTimeout(async () => {
       await this.ensureInstanceDb();
       return this.loadActivitiesByInstanceId(id, game);
-    }, [], status, { instanceId: id, game, generationBefore, lookupStarted });
-    this.instanceInflight.set(key, lookup);
-    try {
-      const rows = [...(await lookup)];
+    }, [], status, { instanceId: id, game, generationBefore, lookupStarted }).then((found) => {
+      const rows = [...found];
       if (status.timing) {
         status.timing.rowCount = rows.length;
         logger.debug('Archive instance lookup timing', this.snapshotLookupTiming(status.timing));
@@ -1111,7 +1130,13 @@ export class ArchiveService {
       // rosters, and refused assembles are not cached as absent.
       if (!status.timedOut && !status.incomplete && rows.length === 0) this.rememberInstanceMiss(key);
       else if (rows.length > 0) this.instanceMissCache.delete(key);
-      return rows;
+      const unproven = rows.length === 0 && (!!status.timedOut || !!status.incomplete);
+      return { rows, unproven };
+    });
+    this.instanceInflight.set(key, lookup);
+    try {
+      const outcome = await lookup;
+      return { ...outcome, rows: [...outcome.rows] };
     } finally {
       if (this.instanceInflight.get(key) === lookup) this.instanceInflight.delete(key);
     }
