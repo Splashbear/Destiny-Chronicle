@@ -2836,6 +2836,9 @@ export class ActivityDbService extends Dexie {
           cacheRows.push({ id: r.value.instanceId, data: r.value.pgcr, isD1: game === 'D1' });
         } else if (r.status === 'rejected') {
           console.warn('[' + label + '] Bungie fallback failed for PGCR:', r.reason);
+          this.archivePgcrBatch?.markFirstsIncomplete();
+        } else {
+          this.archivePgcrBatch?.markFirstsIncomplete();
         }
       }
     }
@@ -3231,7 +3234,9 @@ export class ActivityDbService extends Dexie {
       let flawless = false;
       let fireteamFlawless: boolean | null = null;
 
+      let dungeonPgcrSeen = false;
       if (instanceId && pgcrMap.has(instanceId)) {
+        dungeonPgcrSeen = true;
         // Use cached/fetched PGCR data
         const pgcr = pgcrMap.get(instanceId);
         const result = this.detectSoloFromPGCRWithData(activity, pgcr, membershipId);
@@ -3250,6 +3255,7 @@ export class ActivityDbService extends Dexie {
               (pgcrMap.has(instanceId) ? pgcrMap.get(instanceId) : null) ||
               (await this.pgcrCacheService.getD2PGCR(instanceId));
             if (fbPgcr) {
+              dungeonPgcrSeen = true;
               pgcrMap.set(String(instanceId), fbPgcr);
               fireteamFlawless = flawlessFromPgcr(fbPgcr);
             }
@@ -3257,6 +3263,15 @@ export class ActivityDbService extends Dexie {
             // Non-fatal; solo detection already ran.
           }
         }
+      }
+
+      if (instanceId && !dungeonPgcrSeen && this.archivePgcrBatch) {
+        try {
+          if (await this.pgcrCacheService.getD2PGCR(instanceId)) dungeonPgcrSeen = true;
+        } catch {
+          /* treat as unavailable */
+        }
+        if (!dungeonPgcrSeen) this.archivePgcrBatch.markFirstsIncomplete();
       }
 
       const activityDate = new Date(activity.period).getTime();
@@ -3754,6 +3769,7 @@ export class ActivityDbService extends Dexie {
           pgcr = undefined;
         }
       }
+      if (!pgcr) this.archivePgcrBatch?.markFirstsIncomplete();
       if (flawlessFromPgcr(pgcr) !== true) continue;
       mergeEarliestFlawlessRaidClear(byBase, {
         baseName,

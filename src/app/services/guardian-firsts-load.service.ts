@@ -1,4 +1,5 @@
-import { Injectable } from '@angular/core';
+import { ArchivePgcrBatchService } from '../core/data/archive-pgcr-batch.service';
+import { Injectable, Optional } from '@angular/core';
 import { environment } from '../../environments/environment';
 import { ActivityHistory } from '../models/activity-history.model';
 import { ActivityFirstCompletion } from '../models/guardian-firsts.model';
@@ -45,7 +46,10 @@ export interface GuardianFirstsLoadHost {
  */
 @Injectable({ providedIn: 'root' })
 export class GuardianFirstsLoadService {
-  constructor(private activityDb: ActivityDbService) {}
+  constructor(
+    private activityDb: ActivityDbService,
+    @Optional() private archivePgcrBatch?: ArchivePgcrBatchService
+  ) {}
 
   async loadDungeonSoloFirsts(
     host: {
@@ -101,6 +105,9 @@ export class GuardianFirstsLoadService {
       const previous = host.getGuardianFirstsForPlayer?.(pKey);
       const chosen = selectGuardianFirstsForRefresh(previous, collected.firstCompletions, collected.incomplete);
       const sorted = chosen.firsts;
+      if (chosen.incomplete || collected.incomplete) {
+        this.archivePgcrBatch?.markFirstsIncomplete();
+      }
       if (chosen.incomplete) {
         console.warn(
           `[Firsts] Incomplete load for ${pKey} (${collected.unverifiedCount} unverified PGCRs); ` +

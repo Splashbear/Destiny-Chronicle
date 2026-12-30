@@ -17,6 +17,16 @@ export interface ArchiveOnlyBatchOutcome {
   toBungie: string[];
 }
 
+export type ArchiveBatchShare =
+  | { state: 'found'; body: Record<string, unknown> }
+  | { state: 'absent' }
+  | { state: 'released' };
+
+interface BatchSlot {
+  promise: Promise<ArchiveBatchShare>;
+  resolve: (v: ArchiveBatchShare) => void;
+}
+
 interface ArchiveOnlyBatchBody {
   game?: string;
   archiveOnly?: boolean;
@@ -41,6 +51,54 @@ export class ArchivePgcrBatchService {
   private supportProbe: Promise<{ supported: boolean; maxBatch: number }> | null = null;
   private lookupKey: string | null = null;
   private generation = 0;
+  /** game|instanceId -> slot for ids queued or in flight in an archive-only batch. */
+  private batchSlots = new Map<string, BatchSlot>();
+  private incompleteFirsts = false;
+
+  /** A Firsts PGCR lookup could not be finished (archive timed out and Bungie fallback failed). */
+  markFirstsIncomplete(): void {
+    this.incompleteFirsts = true;
+  }
+
+  firstsIncomplete(): boolean {
+    return this.incompleteFirsts;
+  }
+
+  private slotKey(game: PgcrGame, id: string): string {
+    return game + '|' + String(id);
+  }
+
+  private claimSlots(game: PgcrGame, ids: string[]): void {
+    for (const id of ids) {
+      const key = this.slotKey(game, id);
+      if (this.batchSlots.has(key)) continue;
+      let resolve!: (v: ArchiveBatchShare) => void;
+      const promise = new Promise<ArchiveBatchShare>(r => (resolve = r));
+      this.batchSlots.set(key, { promise, resolve });
+    }
+  }
+
+  private settleSlot(game: PgcrGame, id: string, value: ArchiveBatchShare): void {
+    const key = this.slotKey(game, id);
+    const slot = this.batchSlots.get(key);
+    if (!slot) return;
+    this.batchSlots.delete(key);
+    slot.resolve(value);
+  }
+
+  private releaseSlots(game: PgcrGame, ids: Iterable<string>, value: ArchiveBatchShare): void {
+    for (const id of ids) this.settleSlot(game, id, value);
+  }
+
+  /**
+   * Single archive lookups call this first. If the id is queued or in flight in an
+   * archive-only batch, wait for the batch instead of sending a second archive request.
+   * Returns null when no batch holds the id.
+   */
+  waitIfBatched(game: PgcrGame, id: string): Promise<ArchiveBatchShare> | null {
+    const slot = this.batchSlots.get(this.slotKey(game, id));
+    return slot ? slot.promise : null;
+  }
 
   constructor(private http: HttpClient) {}
 
@@ -57,6 +115,7 @@ export class ArchivePgcrBatchService {
     if (key !== this.lookupKey) {
       this.lookupKey = key;
       this.generation++;
+      this.incompleteFirsts = false;
     }
   }
 
@@ -129,12 +188,15 @@ export class ArchivePgcrBatchService {
       return out;
     }
     out.supported = true;
+    this.claimSlots(game, ids);
     if (stale()) {
       out.cancelled = true;
+      this.releaseSlots(game, ids, { state: 'released' });
       return out;
     }
 
     const retried = new Set<string>();
+    const claimed = new Set(ids);
     let carry: string[] = [];
     let cursor = 0;
     const size = support.maxBatch;
@@ -142,6 +204,7 @@ export class ArchivePgcrBatchService {
     while (cursor < ids.length || carry.length > 0) {
       if (stale()) {
         out.cancelled = true;
+        this.releaseSlots(game, claimed, { state: 'released' });
         return out;
       }
       const room = Math.max(0, size - carry.length);
@@ -157,6 +220,7 @@ export class ArchivePgcrBatchService {
       const res = await this.postBatchWithThrottleRetry(chunk, game, stale);
       if (stale()) {
         out.cancelled = true;
+        this.releaseSlots(game, claimed, { state: 'released' });
         return out;
       }
       if (res.kind === 'unsupported') {
@@ -164,6 +228,7 @@ export class ArchivePgcrBatchService {
         out.supported = false;
         out.found.clear();
         out.toBungie = [];
+        this.releaseSlots(game, claimed, { state: 'released' });
         return out;
       }
       if (res.kind === 'failed') {
@@ -171,6 +236,7 @@ export class ArchivePgcrBatchService {
         for (const id of chunk) {
           if (!out.found.has(id)) out.toBungie.push(id);
         }
+        this.releaseSlots(game, chunk, { state: 'released' });
         continue;
       }
       const body = res.body;
@@ -180,6 +246,8 @@ export class ArchivePgcrBatchService {
         const shaped = lite ? pgcrLiteToBungieShape(lite as any) : null;
         if (shaped) {
           out.found.set(id, shaped);
+          // Share the archive body with single lookups waiting on this id.
+          this.settleSlot(game, id, { state: 'found', body: shaped });
         }
       }
       const timedOut = new Set((body.timedOut || []).map(String));
@@ -207,6 +275,8 @@ export class ArchivePgcrBatchService {
         continue;
       }
     }
+    // Anything the batch could not supply is absent for waiting single lookups: they use Bungie.
+    this.releaseSlots(game, claimed, { state: 'absent' });
     return out;
   }
 

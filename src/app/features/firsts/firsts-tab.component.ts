@@ -1,3 +1,4 @@
+import { ArchivePgcrBatchService } from '../../core/data/archive-pgcr-batch.service';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ChangeDetectionStrategy, Component, Directive, ElementRef, HostListener, inject, Input, OnChanges, OnDestroy } from '@angular/core';
@@ -69,6 +70,14 @@ export class FirstsTabComponent {
   /** Host is PlayerSearchComponent today; FirstsStore later (CODE_CLEANUP_SPEC Step 4). */
   readonly ps = inject(FIRSTS_HOST);
   readonly text = inject(TextViewService);
+  private readonly archivePgcrBatch = inject(ArchivePgcrBatchService, { optional: true });
+
+  /** True when a Firsts PGCR lookup could not finish; the list may be missing a first. */
+  firstsIncomplete(): boolean {
+    if (this.archivePgcrBatch?.firstsIncomplete()) return true;
+    const lists = (this.ps as { getGuardianFirstsMapValues?: () => Array<Array<{ pgcrUnverified?: boolean }>> }).getGuardianFirstsMapValues?.() ?? [];
+    return lists.some(list => (list || []).some(f => !!f?.pgcrUnverified));
+  }
   readonly tyra = inject(TyraNarratorService);
   private readonly fireteamStats = inject(FireteamStatsService, { optional: true });
   readonly pageSize = 40;

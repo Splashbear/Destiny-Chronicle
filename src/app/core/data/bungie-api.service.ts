@@ -1,4 +1,4 @@
-import { Injectable } from '@angular/core';
+import { Injectable, Optional } from '@angular/core';
 import { HttpClient, HttpHeaders, HttpErrorResponse } from '@angular/common/http';
 import { Observable, throwError, of, timer, forkJoin, from, defer, firstValueFrom } from 'rxjs';
 import { catchError, map, switchMap, retryWhen, delayWhen, retry, mergeMap, reduce } from 'rxjs/operators';
@@ -9,6 +9,7 @@ import { unwrapD1PgcrBody } from '../../utils/pgcr-prune';
 import { isD1Player } from '../../utils/is-d1-player';
 import { bungieRequestUrl } from '../../utils/bungie-request-url';
 import { PgcrApiService } from './archive-api.service';
+import { ArchivePgcrBatchService } from './archive-pgcr-batch.service';
 import { pgcrLiteToBungieShape } from '../../utils/pgcr-lite-to-bungie-shape';
 import { createConcurrencyLimiter } from '../../utils/concurrency-limit';
 import {
@@ -110,7 +111,8 @@ export class BungieApiService {
   constructor(
     private http: HttpClient,
     private locale: LocaleService,
-    private pgcrApi: PgcrApiService
+    private pgcrApi: PgcrApiService,
+    @Optional() private archivePgcrBatch?: ArchivePgcrBatchService
   ) {}
 
   private buildUrl(url: string): string {
@@ -643,6 +645,17 @@ export class BungieApiService {
     }
 
     const probePromise = (async (): Promise<ArchivePgcrProbe> => {
+      // If an archive-only batch already holds this id, use its answer instead of a second archive request.
+      const batched = this.archivePgcrBatch?.waitIfBatched(game, String(activityId));
+      if (batched) {
+        const shared = await batched;
+        if (shared.state === 'found') {
+          return { kind: 'hit', body: shared.body };
+        }
+        if (shared.state === 'absent') {
+          return { kind: 'miss' };
+        }
+      }
       if (Date.now() < this.archivePgcrWaveThrottledUntil) {
         return { kind: 'cooldown' };
       }
