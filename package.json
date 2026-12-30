@@ -52,7 +52,7 @@
     "rxjs": "~7.8.0",
     "three": "^0.170.0",
     "tslib": "^2.9.1",
-    "xlsx": "^0.18.5",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "zone.js": "~0.15.1"
   },
   "devDependencies": {
