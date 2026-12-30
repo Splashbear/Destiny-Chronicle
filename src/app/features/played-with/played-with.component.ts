@@ -585,6 +585,11 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
       this.coverage = null;
       this.sortedPartners = [];
     }
+    // A new account or lookup starts its own progress. Keeping the old table must not keep the old bar.
+    if (!poll) {
+      this.buildingProgress = '';
+      this.buildingProgressData = null;
+    }
     this.cdr.markForCheck();
 
     this.subs.add(
@@ -712,6 +717,7 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
     let text = session.pendingBuild
       ? formatBuildProgress(session.pendingStatus, session.pendingPosition, progress)
       : '';
+    // A poll of the same build can briefly report an earlier step, or requested/running with no counts. Keep the last bar until a later step or the result arrives.
     if (session.pendingBuild && this.game === 'D1' && wasBuilding && this.buildingProgress) {
       const previous = this.buildingProgressData;
       const regressed = !text ||
