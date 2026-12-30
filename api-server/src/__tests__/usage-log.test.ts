@@ -1,4 +1,4 @@
-﻿import fs from 'fs';
+import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import express from 'express';
@@ -125,11 +125,15 @@ describe('usage log lines', () => {
     let releaseFirst!: () => void;
     const secondDone = new Promise<void>((resolve) => { releaseFirst = resolve; });
     jest.spyOn(fs.promises, 'appendFile').mockImplementation(((file: any, data: any, options: any) => {
-      const index = writes.length;
+      // Identify writes by content: either request may reach appendFile first.
+      const payload = String(data);
       const done = (async () => {
-        if (reverseWrites && index === 0) await secondDone;
-        await append(file, data, options);
-        if (reverseWrites && index === 1) releaseFirst();
+        if (reverseWrites && payload.includes('"111111111"')) await secondDone;
+        try {
+          await append(file, data, options);
+        } finally {
+          if (reverseWrites && payload.includes('"222222222"')) releaseFirst();
+        }
       })();
       writes.push({ done });
       for (const listener of listeners.splice(0)) listener();
