@@ -14,7 +14,7 @@ import { TITLES_HOST } from './titles-host.token';
   imports: [DestinyLoaderComponent, SealPosterStudioComponent, TyraLineComponent],
   templateUrl: './titles-tab.component.html',
   styleUrls: ['../../components/player-search/player-search-tab-shared.scss'],
-  changeDetection: ChangeDetectionStrategy.Default,
+  changeDetection: ChangeDetectionStrategy.Eager,
 })
 export class TitlesTabComponent {
   /** Host is PlayerSearchComponent today; TitlesStore later (CODE_CLEANUP_SPEC Step 4). */

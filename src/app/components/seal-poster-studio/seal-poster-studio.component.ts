@@ -1,4 +1,4 @@
-import { Component, OnInit, OnChanges, SimpleChanges, Input, ViewChild, ElementRef, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnChanges, SimpleChanges, Input, ViewChild, ElementRef, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { DragDropModule, CdkDragDrop, moveItemInArray } from '@angular/cdk/drag-drop';
@@ -27,6 +27,7 @@ interface GroupedSeals {
   standalone: true,
   imports: [CommonModule, FormsModule, DragDropModule],
   templateUrl: './seal-poster-studio.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./seal-poster-studio.component.scss']
 })
 export class SealPosterStudioComponent implements OnInit, OnChanges {

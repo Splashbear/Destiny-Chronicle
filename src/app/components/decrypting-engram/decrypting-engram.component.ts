@@ -1,4 +1,4 @@
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 
 
 /**
@@ -49,6 +49,7 @@ import { Component, Input } from '@angular/core';
               </svg>
             </div>
     `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     .decrypting-engram {
       display: inline-flex;

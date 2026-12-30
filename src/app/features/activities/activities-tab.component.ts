@@ -31,7 +31,7 @@ interface TextDaySection {
   ],
   templateUrl: './activities-tab.component.html',
   styleUrls: ['../../components/player-search/player-search-tab-shared.scss'],
-  changeDetection: ChangeDetectionStrategy.Default,
+  changeDetection: ChangeDetectionStrategy.Eager,
 })
 export class ActivitiesTabComponent implements DoCheck {
   /** Host is PlayerSearchComponent today (CODE_CLEANUP_SPEC Step 4). */

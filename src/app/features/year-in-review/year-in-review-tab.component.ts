@@ -22,7 +22,7 @@ import { YEAR_IN_REVIEW_HOST } from './year-in-review-host.token';
     '../../components/player-search/player-search-tab-shared.scss',
     './year-in-review-tab.component.scss',
   ],
-  changeDetection: ChangeDetectionStrategy.Default,
+  changeDetection: ChangeDetectionStrategy.Eager,
 })
 export class YearInReviewTabComponent {
   readonly ps = inject(YEAR_IN_REVIEW_HOST);
