@@ -85,6 +85,9 @@ interface InstanceLookupCtx {
   /** Read error, partial roster, or refused assemble. Not a proven absence. */
   incomplete: boolean;
   timing: InstanceLookupTiming;
+  /** Archive-only batch: runs on the batch DuckDB, never touches the single-lookup one. */
+  batch?: boolean;
+  batchStats?: ArchiveBatchStats;
 }
 
 /** One timed step of a single-game archive lookup. Root names are basenames only. */
@@ -181,6 +184,13 @@ export function forceGapLeanGame(activity: LeanActivity): LeanActivity {
  * Service for reading lean activities from Parquet archives using DuckDB.
  * DuckDB can read ZSTD-compressed Parquet files written by DuckDB or other tools.
  */
+interface ArchiveBatchStats {
+  queries: number;
+  queryMs: number;
+  waitMs: number;
+  interrupted: number;
+}
+
 export class ArchiveService {
   private leanActivitiesPath: string;
   private membershipPath: string;
@@ -222,6 +232,10 @@ export class ArchiveService {
   private enqueueDb = createAsyncQueue();
   private enqueueInstanceDb = createAsyncQueue();
   private enqueuePwActDb = createAsyncQueue();
+  /** Archive-only batch DuckDB (own connection and queue) so batch reads and single lookups never interrupt or queue behind each other. */
+  private batchDb: Database | null = null;
+  private batchDbInit: Promise<Database> | null = null;
+  private enqueueBatchDb = createAsyncQueue();
   /** When false, D1 instance archive lookup always misses (Bungie fallback). */
   private enableD1InstanceArchive =
     (process.env[ENV_KEYS.ENABLE_D1_INSTANCE_ARCHIVE] || 'true').toLowerCase() !== 'false';
@@ -441,6 +455,7 @@ export class ArchiveService {
    */
   private async instanceDbAll(sql: string, ...params: unknown[]): Promise<any[]> {
     const ctx = this.instanceLookupCtx.getStore();
+    if (ctx?.batch) return this.batchDbAll(sql, ctx, ...params);
     return this.enqueueInstanceDb(async () => {
       if (ctx?.cancelled) throw new InstanceLookupCancelled();
       // A timed-out scan may still be running on the previous DuckDB. Starting
@@ -510,6 +525,51 @@ export class ArchiveService {
               this.abandonedInstanceQueries = Math.max(0, this.abandonedInstanceQueries - 1);
             }
           }
+        }
+      }
+    });
+  }
+
+  private async ensureBatchDb(): Promise<Database> {
+    if (this.batchDb) return this.batchDb;
+    if (!this.batchDbInit) {
+      this.batchDbInit = this.createInstanceDb()
+        .then((db) => {
+          this.batchDb = db;
+          return db;
+        })
+        .finally(() => {
+          this.batchDbInit = null;
+        });
+    }
+    return this.batchDbInit;
+  }
+
+  /** Batch DuckDB query on its own queue. Records queue wait vs query time for the batch timing log. */
+  private async batchDbAll(sql: string, ctx: InstanceLookupCtx, ...params: unknown[]): Promise<any[]> {
+    const queuedAt = Date.now();
+    return this.enqueueBatchDb(async () => {
+      const stats = ctx.batchStats;
+      if (stats) stats.waitMs += Date.now() - queuedAt;
+      if (ctx.cancelled) throw new InstanceLookupCancelled();
+      const db = await this.ensureBatchDb();
+      if (ctx.cancelled) throw new InstanceLookupCancelled();
+      ctx.running++;
+      const startedAt = Date.now();
+      try {
+        return await withDuckDbRetry(() => db.all(sql, ...params), {
+          onRetry: (error, attempt) => {
+            logger.warn('Retrying batch DuckDB query after transient error', { attempt, error });
+          },
+        });
+      } catch (err) {
+        if (stats && /INTERRUPT/i.test(String((err as Error)?.message ?? err))) stats.interrupted++;
+        throw err;
+      } finally {
+        ctx.running--;
+        if (stats) {
+          stats.queries++;
+          stats.queryMs += Date.now() - startedAt;
         }
       }
     });
@@ -701,7 +761,14 @@ export class ArchiveService {
               timeoutMs: timeoutMs ?? this.instanceLookupTimeoutMs,
               queryInFlight,
             });
-            if (queryInFlight) {
+            if (queryInFlight && ctx.batch) {
+              // Batch deadline: stop only the batch's own query on the batch DuckDB.
+              try {
+                this.batchDb?.interrupt();
+              } catch {
+                /* interrupt is best-effort */
+              }
+            } else if (queryInFlight) {
               ctx.abandoned = true;
               ctx.abandonGen = this.abandonedGeneration;
               this.abandonedInstanceQueries++;
@@ -3695,6 +3762,8 @@ export class ArchiveService {
     if (!ids.length) return out;
 
     const status: InstanceLookupStatus = { timedOut: false, incomplete: false };
+    const batchStarted = Date.now();
+    const batchStats: ArchiveBatchStats = { queries: 0, queryMs: 0, waitMs: 0, interrupted: 0 };
     const state: ArchiveBatchState = {
       game,
       pending: new Set(ids),
@@ -3705,7 +3774,12 @@ export class ArchiveService {
     };
     const work = this.withInstanceLookupTimeout(
       async () => {
-        await this.ensureInstanceDb();
+        const c = this.instanceLookupCtx.getStore();
+        if (c) {
+          c.batch = true;
+          c.batchStats = batchStats;
+        }
+        await this.ensureBatchDb();
         await this.loadActivitiesByInstanceIds(state);
         return true;
       },
@@ -3720,6 +3794,7 @@ export class ArchiveService {
       logger.warn('Archive batch read failed; unfinished ids reported as timed out', { game, error });
       status.incomplete = true;
     }
+    const batchTotalMs = Date.now() - batchStarted;
 
     for (const id of ids) {
       const rows = state.found.get(id);
@@ -3735,6 +3810,20 @@ export class ArchiveService {
         this.rememberInstanceMiss(game + '|' + id);
       }
     }
+    let timedOutIds = 0;
+    for (const id of ids) if (out.get(id)?.unproven) timedOutIds++;
+    logger.info('Archive batch timing', {
+      game,
+      ids: ids.length,
+      totalMs: batchTotalMs,
+      queryMs: batchStats.queryMs,
+      queueWaitMs: batchStats.waitMs,
+      otherMs: Math.max(0, batchTotalMs - batchStats.queryMs - batchStats.waitMs),
+      queries: batchStats.queries,
+      interrupted: batchStats.interrupted,
+      deadlineHit: status.timedOut,
+      unproven: timedOutIds,
+    });
     return out;
   }
 
