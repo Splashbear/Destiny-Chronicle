@@ -97,6 +97,7 @@ export function build_asFavoritesLoadHost(c: any): FavoritesLoadHost {
     },
     resetSelectionCachesForFavorites: () => {
       c.selectedPlayers = [];
+      c.archivePgcrBatch?.noteLookup?.(c.selectedPlayers || []);
       c.selectedCharacterIds = {};
       c.characters = {};
       c.activities = {};
@@ -107,6 +108,7 @@ export function build_asFavoritesLoadHost(c: any): FavoritesLoadHost {
     },
     setSelectedPlayers: (players: any) => {
       c.selectedPlayers = [...players];
+      c.archivePgcrBatch?.noteLookup?.(c.selectedPlayers || []);
       try {
         c.ensureD1PlayedWithCapability?.();
         c.fireteamStats?.clearLastKnownPartners?.();
@@ -157,6 +159,7 @@ export function build_asPlayerSelectLoadHost(c: any): PlayerSelectLoadHost {
     getSelectedPlayers: () => c.selectedPlayers,
     setSelectedPlayers: (players: any) => {
       c.selectedPlayers = [...players];
+      c.archivePgcrBatch?.noteLookup?.(c.selectedPlayers || []);
       try {
         c.ensureD1PlayedWithCapability?.();
         c.fireteamStats?.clearLastKnownPartners?.();
@@ -678,6 +681,7 @@ export function build_asPlayerSelectionClearHost(c: any): PlayerSelectionClearHo
       c.pgcrApiService.clearPlayerActivitiesCache(),
     setSelectedPlayers: (players: any) => {
       c.selectedPlayers = players;
+      c.archivePgcrBatch?.noteLookup?.(c.selectedPlayers || []);
       c.syncScrollDepthBeacon?.();
     },
     setSearchPanelExpanded: (expanded: boolean) => {
@@ -1024,6 +1028,7 @@ export function build_asArchiveExportFlowHost(c: any): ArchiveExportFlowHost {
     getFirstEverActivity: () => c.firstEverActivity,
     setSelectedPlayers: (players: any) => {
       c.selectedPlayers = players;
+      c.archivePgcrBatch?.noteLookup?.(c.selectedPlayers || []);
     },
     setDateActivityLoading: (loading: boolean) => {
       c.loadingActivities[c.selectedDate] = loading;

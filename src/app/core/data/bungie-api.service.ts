@@ -672,6 +672,13 @@ export class BungieApiService {
           if (status === 0 && isStale?.()) {
             return { kind: 'cooldown' };
           }
+          if (status === 503 && (err as { error?: { timedOut?: boolean } })?.error?.timedOut === true) {
+            // Archive lookup timed out (could not prove the PGCR is absent): retry once, then Bungie.
+            if (attempt === 0) {
+              continue;
+            }
+            return { kind: 'miss' };
+          }
           if (isArchiveThrottleStatus(status)) {
             const delayMs = computeArchiveThrottleDelayMs(
               err,

@@ -393,6 +393,10 @@ export abstract class PlayerSearchFirstsMixin extends PlayerSearchHostAdaptersMi
       this.cdr.markForCheck();
       this.cdr.detectChanges();
     } catch (err) {
+      if ((err as { name?: string })?.name === 'ArchivePgcrScanCancelled') {
+        // Lookup changed; the new lookup owns the banners.
+        return;
+      }
       console.warn('[Firsts] Raid flawless scan skipped for', accountKey, err);
       this.flawlessRaidClearsByMembership = {
         ...this.flawlessRaidClearsByMembership,

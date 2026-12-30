@@ -3,7 +3,7 @@ import { environment } from '../../environments/environment';
 import { ActivityHistory } from '../models/activity-history.model';
 import { ActivityFirstCompletion } from '../models/guardian-firsts.model';
 import { PlayerSearchDisplay } from '../models/player-search-display.model';
-import { ActivityDbService } from './activity-db.service';
+import { ActivityDbService, ArchivePgcrScanCancelled } from './activity-db.service';
 import { DungeonSoloFirst } from '../models/dungeon-solo-first.model';
 import {
   collectPlayerFirstCompletionsDetailed,
@@ -60,6 +60,10 @@ export class GuardianFirstsLoadService {
       const data = await this.activityDb.getDungeonSoloFirsts(membershipId);
       host.setDungeonSoloFirsts(membershipId, data);
     } catch (error) {
+      if (error instanceof ArchivePgcrScanCancelled) {
+        // Lookup changed; the new lookup owns this panel.
+        return;
+      }
       console.error('[SoloFirsts] Error loading dungeon solos:', error);
       host.setDungeonSoloFirsts(membershipId, []);
     } finally {
@@ -128,6 +132,10 @@ export class GuardianFirstsLoadService {
       );
       host.bumpFirstEverActivities();
     } catch (error) {
+      if (error instanceof ArchivePgcrScanCancelled) {
+        // Lookup changed; do not overwrite the new lookup's Firsts.
+        return;
+      }
       console.error('[Firsts] Error loading guardian firsts:', error);
       const pKey = host.getPlayerKey(player);
       host.setGuardianFirstsForPlayer(pKey, []);

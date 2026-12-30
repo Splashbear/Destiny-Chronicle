@@ -48,6 +48,7 @@ import { PlayerSelectionClearService } from '../../services/player-selection-cle
 import { CoverageChipComponent } from '../../shared/ui/coverage-chip.component';
 import { PGCRCacheService } from '../../services/pgcr-cache.service';
 import { PgcrApiService } from '../../core/data/archive-api.service';
+import { ArchivePgcrBatchService } from '../../core/data/archive-pgcr-batch.service';
 import { SiteAnalyticsService } from '../../services/site-analytics.service';
 import { ScrollDepthBeaconService } from '../../services/scroll-depth-beacon.service';
 import { TyraNarratorService } from '../../services/tyra-narrator.service';
@@ -222,6 +223,7 @@ export class PlayerSearchComponent extends PlayerSearchUiMixin implements OnInit
     public archiveRuntime: ArchiveRuntimeService,
     public assetUrl: AssetUrlService,
     protected pgcrApiService: PgcrApiService,
+    protected archivePgcrBatch: ArchivePgcrBatchService,
     protected siteAnalytics: SiteAnalyticsService,
     /** Phase 7 — public so ui-mixin / regression probe can arm on dossier ready. */
     public scrollDepthBeacon: ScrollDepthBeaconService,
