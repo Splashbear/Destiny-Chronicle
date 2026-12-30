@@ -489,7 +489,7 @@
               </button>
               @if (isBookExpanded(b.hash)) {
                 <div class="border-t border-slate-700/50">
-                  @if (b.pages?.length) {
+                  @if (b.pages.length) {
                     @for (page of b.pages; track page) {
                       <div class="border-b border-slate-800/80 last:border-b-0">
                         <button type="button"

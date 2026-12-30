@@ -11,7 +11,7 @@ import '../../components/player-search/player-search-charts';
   standalone: true,
   imports: [BaseChartDirective],
   template: `<canvas baseChart [data]="data" [options]="options" [type]="type"></canvas>`,
-  changeDetection: ChangeDetectionStrategy.Default,
+  changeDetection: ChangeDetectionStrategy.Eager,
 })
 export class BreakdownChartComponent {
   @Input() data!: ChartData;

@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 
 import { SmartCacheService } from '../../services/smart-cache.service';
 import { Subscription, interval } from 'rxjs';
@@ -73,6 +73,7 @@ interface PerformanceMetrics {
       </div>
     }
     `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     .performance-monitor {
       font-family: 'Roboto Mono', monospace;

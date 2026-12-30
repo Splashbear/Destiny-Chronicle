@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 
 import { BrowserCompatibilityService } from '../../services/browser-compatibility.service';
 
@@ -38,6 +38,7 @@ import { BrowserCompatibilityService } from '../../services/browser-compatibilit
       </div>
     }
     `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     .browser-warning {
       border-radius: 0.375rem;

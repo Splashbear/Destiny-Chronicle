@@ -63,7 +63,7 @@ interface TextFirstRow {
   imports: [CommonModule, FormsModule, FirstsClickDirective, GuardianAnniversaryCardComponent, TyraLineComponent],
   templateUrl: './firsts-tab.component.html',
   styleUrls: ['../../components/player-search/player-search-tab-shared.scss'],
-  changeDetection: ChangeDetectionStrategy.Default,
+  changeDetection: ChangeDetectionStrategy.Eager,
 })
 export class FirstsTabComponent {
   /** Host is PlayerSearchComponent today; FirstsStore later (CODE_CLEANUP_SPEC Step 4). */

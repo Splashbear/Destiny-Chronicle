@@ -1,4 +1,4 @@
-import { Component, effect, inject } from '@angular/core';
+import { Component, effect, inject, ChangeDetectionStrategy } from '@angular/core';
 import { TextViewService } from './services/text-view.service';
 import { TyraNarratorService } from './services/tyra-narrator.service';
 import { PlayerSearchComponent } from './components/player-search/player-search.component';
@@ -25,6 +25,7 @@ import { DecryptLandingService } from './services/decrypt-landing.service';
     MatDialogModule
 ],
   templateUrl: './app.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./app.component.scss']
 })
 export class AppComponent {

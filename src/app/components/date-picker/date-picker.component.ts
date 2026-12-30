@@ -6,6 +6,7 @@ import { FormsModule } from '@angular/forms';
   selector: 'app-date-picker',
   standalone: true,
   imports: [FormsModule],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="flex flex-col sm:flex-row gap-3 items-center">
       <!-- Month Selector -->

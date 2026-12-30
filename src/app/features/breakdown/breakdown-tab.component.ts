@@ -35,7 +35,7 @@ export class BreakdownCreateProbe implements OnInit {
   imports: [CommonModule, DestinyLoaderComponent, BreakdownCreateProbe, EmptyStateComponent],
   templateUrl: './breakdown-tab.component.html',
   styleUrls: ['../../components/player-search/player-search-tab-shared.scss'],
-  changeDetection: ChangeDetectionStrategy.Default,
+  changeDetection: ChangeDetectionStrategy.Eager,
 })
 export class BreakdownTabComponent {
   /** Host is PlayerSearchComponent today (CODE_CLEANUP_SPEC Step 4). */

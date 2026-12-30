@@ -1,4 +1,4 @@
-﻿import { Component, Input, Output, EventEmitter, inject } from '@angular/core';
+﻿import { Component, Input, Output, EventEmitter, inject, ChangeDetectionStrategy } from '@angular/core';
 
 import { AssetUrlService } from '../../services/asset-url.service';
 import { ActivityIconService } from '../../services/activity-icon.service';
@@ -64,6 +64,7 @@ export interface AccountCardPlatformStats {
       }
     `,
   ],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     @if (displayStats.length > 0) {
       <div class="platform-breakdown">

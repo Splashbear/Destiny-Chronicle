@@ -43,7 +43,7 @@
       </button>
     </div>
   }
-  @if (game === 'D1' && !d1Error && !d1NotAvailable && playedWithUserNote(session?.d1CoverageCaveat); as note) {
+  @if (game === 'D1' && !d1Error && !d1NotAvailable && playedWithUserNote($safeNavigationMigration(session?.d1CoverageCaveat)); as note) {
     <p class="text-xs text-slate-500 break-words">{{ note }}</p>
   }
   @if (game !== 'D1' && session?.serverCoverage; as cov) {
