@@ -37,6 +37,7 @@ interface ArchiveOnlyBatchBody {
 
 const DEFAULT_MAX_BATCH = 50;
 const MAX_THROTTLE_RETRIES = 4;
+const MAX_CONCURRENT_BATCHES = 4;
 const MAX_THROTTLE_WAIT_MS = 60_000;
 
 /**
@@ -51,6 +52,26 @@ export class ArchivePgcrBatchService {
   private supportProbe: Promise<{ supported: boolean; maxBatch: number }> | null = null;
   private lookupKey: string | null = null;
   private generation = 0;
+  /** At most this many archive-only batch requests in flight from this tab, matching the API batch pool. */
+  private batchSlotsInUse = 0;
+  private batchSlotWaiters: Array<() => void> = [];
+
+  private async acquireBatchSlot(): Promise<void> {
+    if (this.batchSlotsInUse < MAX_CONCURRENT_BATCHES) {
+      this.batchSlotsInUse++;
+      return;
+    }
+    await new Promise<void>(resolve => this.batchSlotWaiters.push(resolve));
+  }
+
+  private releaseBatchSlot(): void {
+    const next = this.batchSlotWaiters.shift();
+    if (next) {
+      next();
+      return;
+    }
+    this.batchSlotsInUse = Math.max(0, this.batchSlotsInUse - 1);
+  }
   /** game|instanceId -> slot for ids queued or in flight in an archive-only batch. */
   private batchSlots = new Map<string, BatchSlot>();
   private incompleteFirsts = false;
@@ -291,6 +312,7 @@ export class ArchivePgcrBatchService {
   > {
     for (let attempt = 0; attempt <= MAX_THROTTLE_RETRIES; attempt++) {
       if (stale()) return { kind: 'failed' };
+      await this.acquireBatchSlot();
       try {
         const body = await firstValueFrom(
           this.http.post<ArchiveOnlyBatchBody>(
@@ -318,6 +340,8 @@ export class ArchivePgcrBatchService {
           }
         }
         return { kind: 'failed' };
+      } finally {
+        this.releaseBatchSlot();
       }
     }
     return { kind: 'failed' };
