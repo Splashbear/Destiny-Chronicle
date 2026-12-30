@@ -1,216 +1,258 @@
 <div class="time-story">
-  <dc-empty-state *ngIf="!hasSelectedPlayers">
-    Search for and select at least one profile to see time in activities by year.
-  </dc-empty-state>
+  @if (!hasSelectedPlayers) {
+    <dc-empty-state>
+      Search for and select at least one profile to see time in activities by year.
+    </dc-empty-state>
+  }
 
-  <section *ngIf="hasSelectedPlayers" class="time-story__panel destiny-surface-panel" aria-labelledby="time-story-title">
-    <header class="time-story__header">
-      <div class="time-story__heading">
-        <h2 id="time-story-title" class="time-story__title">{{ titleText }}</h2>
-        <p class="time-story__lede">
-          <span class="time-story__label" [attr.title]="labelTooltip">{{ labelText }}</span>
-          <span *ngIf="yearFilter !== 'all'" class="time-story__scope"> · {{ yearFilterLabel() }} </span>
-          <strong class="time-story__total"
-                  [attr.data-career-active-seconds]="yearFilter === 'all' ? careerActiveSeconds : null"
-                  [attr.data-headline-seconds]="headlineSeconds"
-                  [attr.data-headline-games]="headlineGames">{{ careerHeadline }}</strong>
-          <span class="time-story__meta"> · {{ gameCaption }} · {{ headlineGames | number }} games</span>
-        </p>
-        <p class="time-story__note" [attr.title]="labelTooltip">
-          {{ measurementNote }}
-        </p>
-      </div>
-      <p *ngIf="accounts.length" class="time-story__accounts">
-        <span *ngIf="accounts.length > 1">Combining {{ accounts.length }} accounts</span>
-        <span *ngFor="let acct of accounts" class="time-story__chip">{{ acct.displayName ? acct.displayName + ' · ' : '' }}{{ acct.platform }} · {{ acct.game }}</span>
-      </p>
-    </header>
-
-    <div *ngIf="loading && !results && !resultsLoading" class="time-story__loading">
-      <app-destiny-loader size="sm"></app-destiny-loader>
-      <span>Loading time in activities…</span>
-    </div>
-
-    <p *ngIf="!loading && !results && !resultsLoading && result && result.years.length === 0" class="time-story__empty">
-      No activities found for this selection.
-    </p>
-
-    <div *ngIf="resultsLoading" class="time-story__loading">
-      <app-destiny-loader size="sm"></app-destiny-loader>
-      <span>Loading activities…</span>
-    </div>
-
-    <section *ngIf="results && !resultsLoading" class="time-story__results" [attr.aria-label]="(groupLabel(results.group) || results.group) + ' in ' + results.year">
-      <header class="time-story__results-header">
-        <button type="button" class="time-story__back" (click)="clearResultsView()">{{ backToHoursLabel }}</button>
-        <h3 class="time-story__results-title">{{ results.year === 'all' ? allYearsLabel : results.year }} · {{ groupLabel(results.group) }}</h3>
-        <p class="time-story__results-meta">
-          <strong>{{ results.totalGames | number }} {{ results.totalGames === 1 ? 'game' : 'games' }}</strong>
-          <span> · {{ resultsScopeCaption() }}</span>
-        </p>
-        <p *ngIf="resultsCountNote() as note" class="time-story__results-note">{{ note }}</p>
+  @if (hasSelectedPlayers) {
+    <section class="time-story__panel destiny-surface-panel" aria-labelledby="time-story-title">
+      <header class="time-story__header">
+        <div class="time-story__heading">
+          <h2 id="time-story-title" class="time-story__title">{{ titleText }}</h2>
+          <p class="time-story__lede">
+            <span class="time-story__label" [attr.title]="labelTooltip">{{ labelText }}</span>
+            @if (yearFilter !== 'all') {
+              <span class="time-story__scope"> · {{ yearFilterLabel() }} </span>
+            }
+            <strong class="time-story__total"
+              [attr.data-career-active-seconds]="yearFilter === 'all' ? careerActiveSeconds : null"
+              [attr.data-headline-seconds]="headlineSeconds"
+            [attr.data-headline-games]="headlineGames">{{ careerHeadline }}</strong>
+            <span class="time-story__meta"> · {{ gameCaption }} · {{ headlineGames | number }} games</span>
+          </p>
+          <p class="time-story__note" [attr.title]="labelTooltip">
+            {{ measurementNote }}
+          </p>
+        </div>
+        @if (accounts.length) {
+          <p class="time-story__accounts">
+            @if (accounts.length > 1) {
+              <span>Combining {{ accounts.length }} accounts</span>
+            }
+            @for (acct of accounts; track acct) {
+              <span class="time-story__chip">{{ acct.displayName ? acct.displayName + ' · ' : '' }}{{ acct.platform }} · {{ acct.game }}</span>
+            }
+          </p>
+        }
       </header>
-
-      <p *ngIf="results.totalGames === 0" class="time-story__empty">{{ resultsEmptyText }}</p>
-
-      <ng-container *ngIf="results.totalGames > 0 && resultsPage">
-        <div class="time-story__pager">
-          <button type="button" class="time-story__page-btn" (click)="setResultsPage(resultsPage.page - 1)" [disabled]="resultsPage.page <= 1">Previous</button>
-          <span class="time-story__page-status">
-            Showing {{ resultsPage.startIndex + 1 | number }}–{{ resultsPage.endIndex | number }} of {{ results.totalGames | number }}
-            · Page {{ resultsPage.page }} of {{ resultsPage.pageCount }}
-          </span>
-          <button type="button" class="time-story__page-btn" (click)="setResultsPage(resultsPage.page + 1)" [disabled]="resultsPage.page >= resultsPage.pageCount">Next</button>
+      @if (loading && !results && !resultsLoading) {
+        <div class="time-story__loading">
+          <app-destiny-loader size="sm"></app-destiny-loader>
+          <span>Loading time in activities…</span>
         </div>
-
-        <div class="time-story__days">
-          <section *ngFor="let day of resultsPage.days" class="time-story__day" [attr.aria-label]="formatTimeStoryResultDate(day.date, results.timeZone)">
-            <h4 class="time-story__day-title">{{ formatTimeStoryResultDate(day.date, results.timeZone) }}</h4>
-            <ul class="time-story__day-list">
-              <li *ngFor="let row of day.rows" class="time-story__game">
-                <span class="time-story__game-date">{{ row.date }} · {{ formatTimeStoryResultTime(row.period, results.timeZone) }}</span>
+      }
+      @if (!loading && !results && !resultsLoading && result && result.years.length === 0) {
+        <p class="time-story__empty">
+          No activities found for this selection.
+        </p>
+      }
+      @if (resultsLoading) {
+        <div class="time-story__loading">
+          <app-destiny-loader size="sm"></app-destiny-loader>
+          <span>Loading activities…</span>
+        </div>
+      }
+      @if (results && !resultsLoading) {
+        <section class="time-story__results" [attr.aria-label]="(groupLabel(results.group) || results.group) + ' in ' + results.year">
+          <header class="time-story__results-header">
+            <button type="button" class="time-story__back" (click)="clearResultsView()">{{ backToHoursLabel }}</button>
+            <h3 class="time-story__results-title">{{ results.year === 'all' ? allYearsLabel : results.year }} · {{ groupLabel(results.group) }}</h3>
+            <p class="time-story__results-meta">
+              <strong>{{ results.totalGames | number }} {{ results.totalGames === 1 ? 'game' : 'games' }}</strong>
+              <span> · {{ resultsScopeCaption() }}</span>
+            </p>
+            @if (resultsCountNote(); as note) {
+              <p class="time-story__results-note">{{ note }}</p>
+            }
+          </header>
+          @if (results.totalGames === 0) {
+            <p class="time-story__empty">{{ resultsEmptyText }}</p>
+          }
+          @if (results.totalGames > 0 && resultsPage) {
+            <div class="time-story__pager">
+              <button type="button" class="time-story__page-btn" (click)="setResultsPage(resultsPage.page - 1)" [disabled]="resultsPage.page <= 1">Previous</button>
+              <span class="time-story__page-status">
+                Showing {{ resultsPage.startIndex + 1 | number }}–{{ resultsPage.endIndex | number }} of {{ results.totalGames | number }}
+                · Page {{ resultsPage.page }} of {{ resultsPage.pageCount }}
+              </span>
+              <button type="button" class="time-story__page-btn" (click)="setResultsPage(resultsPage.page + 1)" [disabled]="resultsPage.page >= resultsPage.pageCount">Next</button>
+            </div>
+            <div class="time-story__days">
+              @for (day of resultsPage.days; track day) {
+                <section class="time-story__day" [attr.aria-label]="formatTimeStoryResultDate(day.date, results.timeZone)">
+                  <h4 class="time-story__day-title">{{ formatTimeStoryResultDate(day.date, results.timeZone) }}</h4>
+                  <ul class="time-story__day-list">
+                    @for (row of day.rows; track row) {
+                      <li class="time-story__game">
+                        <span class="time-story__game-date">{{ row.date }} · {{ formatTimeStoryResultTime(row.period, results.timeZone) }}</span>
+                        @if (row.instanceId) {
+                          <button
+                            type="button"
+                            class="time-story__game-name time-story__game-name--link"
+                            (click)="openResultPgcr(row)"
+                          >{{ activityNameForRow(row) }}</button>
+                        }
+                        @if (!row.instanceId) {
+                          <span class="time-story__game-name">{{ activityNameForRow(row) }}</span>
+                        }
+                        <span class="time-story__game-meta">
+                          @if (row.game) {
+                            <span>{{ row.game }}</span>
+                          }
+                          <span>{{ formatTime(row.seconds, { atLeast: isDurationCapped(row.seconds) }) }}</span>
+                        </span>
+                      </li>
+                    }
+                  </ul>
+                </section>
+              }
+            </div>
+            @if (resultsPage.pageCount > 1) {
+              <div class="time-story__pager time-story__pager--bottom">
+                <button type="button" class="time-story__page-btn" (click)="setResultsPage(resultsPage.page - 1)" [disabled]="resultsPage.page <= 1">Previous</button>
+                <span class="time-story__page-status">Page {{ resultsPage.page }} of {{ resultsPage.pageCount }}</span>
+                <button type="button" class="time-story__page-btn" (click)="setResultsPage(resultsPage.page + 1)" [disabled]="resultsPage.page >= resultsPage.pageCount">Next</button>
+              </div>
+            }
+          }
+        </section>
+      }
+      @if (!results && !resultsLoading && result && result.years.length > 0) {
+        <div class="time-story__chart-wrap">
+          <div class="time-story__toolbar">
+            <label class="time-story__year-picker">
+              <span>Year</span>
+              <select
+                [value]="yearFilter === 'all' ? 'all' : '' + yearFilter"
+                (change)="onYearPickerChange($event)"
+                [attr.aria-label]="'Select year. Currently ' + yearFilterLabel()">
+                <option value="all">{{ allYearsLabel }}</option>
+                @for (bar of result.years; track bar) {
+                  <option [value]="bar.year">{{ bar.year }}</option>
+                }
+              </select>
+            </label>
+            <button type="button" class="time-story__reset" (click)="resetYearFilter()" [disabled]="yearFilter === 'all'">{{ allYearsLabel }}</button>
+            <span class="time-story__year-status">Showing {{ yearFilterLabel() }}</span>
+          </div>
+          @if (filterNote(); as note) {
+            <p class="time-story__filter-note">{{ note }}</p>
+          }
+          @if (tooltip) {
+            <p class="time-story__tooltip" role="tooltip">{{ tooltip }}</p>
+          }
+          <div class="time-story__chart time-story__chart--desktop" role="list" [attr.aria-label]="chartAriaLabel">
+            @for (bar of result.years; track bar) {
+              <div class="time-story__col" role="listitem" [class.time-story__col--selected]="isYearSelected(bar)" [attr.data-year]="bar.year" [attr.data-year-seconds]="bar.seconds" [attr.data-filtered-seconds]="filteredSeconds(bar)">
+                <div class="time-story__col-total" [attr.title]="yearBarLabel(bar)">{{ yearBarLabel(bar) }}</div>
+                <div class="time-story__stack" [style.height.%]="barHeightPercent(bar)">
+                  @for (part of visibleGroups(bar); track part) {
+                    <button
+                      type="button"
+                      class="time-story__seg"
+                      [class.time-story__seg--selected]="isSelected(bar, part.group)"
+                      [style.flex-grow]="part.seconds"
+                      [style.background]="groupColor(part.group)"
+                      [attr.data-year]="bar.year"
+                      [attr.data-group]="part.group"
+                      [attr.data-seconds]="part.seconds"
+                      [attr.aria-label]="segmentLabel(bar, part.group, part.seconds, part.games, part.atLeast)"
+                      [attr.aria-pressed]="isSelected(bar, part.group)"
+                      [attr.title]="segmentLabel(bar, part.group, part.seconds, part.games, part.atLeast)"
+                      (mouseenter)="showTooltip(bar, part)"
+                      (mouseleave)="hideTooltip()"
+                      (focus)="showTooltip(bar, part)"
+                      (blur)="hideTooltip()"
+                      (keydown)="onSegmentKey($event, bar, part.group)"
+                      (click)="selectSegment(bar, part.group, part.seconds, part.games, part.atLeast)">
+                    </button>
+                  }
+                </div>
                 <button
-                  *ngIf="row.instanceId"
                   type="button"
-                  class="time-story__game-name time-story__game-name--link"
-                  (click)="openResultPgcr(row)"
-                >{{ activityNameForRow(row) }}</button>
-                <span *ngIf="!row.instanceId" class="time-story__game-name">{{ activityNameForRow(row) }}</span>
-                <span class="time-story__game-meta">
-                  <span *ngIf="row.game">{{ row.game }}</span>
-                  <span>{{ formatTime(row.seconds, { atLeast: isDurationCapped(row.seconds) }) }}</span>
-                </span>
-              </li>
-            </ul>
-          </section>
+                  class="time-story__year"
+                  [class.time-story__year--selected]="isYearSelected(bar)"
+                  [attr.aria-pressed]="isYearSelected(bar)"
+                  [attr.aria-label]="'Show ' + bar.year"
+                (click)="selectYear(bar.year)">{{ bar.year }}</button>
+              </div>
+            }
+          </div>
+          @if (phoneBar; as bar) {
+            <div class="time-story__chart time-story__chart--phone" role="list" [attr.aria-label]="bar.year + ' time in activities'">
+              <div class="time-story__col time-story__col--selected" role="listitem">
+                <div class="time-story__col-total" [attr.title]="yearBarLabel(bar)">{{ yearBarLabel(bar) }}</div>
+                <div class="time-story__stack" [style.height.%]="100">
+                  @for (part of visibleGroups(bar); track part) {
+                    <button
+                      type="button"
+                      class="time-story__seg"
+                      [class.time-story__seg--selected]="isSelected(bar, part.group)"
+                      [style.flex-grow]="part.seconds"
+                      [style.background]="groupColor(part.group)"
+                      [attr.data-year]="bar.year"
+                      [attr.data-group]="part.group"
+                      [attr.data-seconds]="part.seconds"
+                      [attr.aria-label]="segmentLabel(bar, part.group, part.seconds, part.games, part.atLeast)"
+                      [attr.aria-pressed]="isSelected(bar, part.group)"
+                      [attr.title]="segmentLabel(bar, part.group, part.seconds, part.games, part.atLeast)"
+                      (mouseenter)="showTooltip(bar, part)"
+                      (mouseleave)="hideTooltip()"
+                      (focus)="showTooltip(bar, part)"
+                      (blur)="hideTooltip()"
+                      (keydown)="onSegmentKey($event, bar, part.group)"
+                      (click)="selectSegment(bar, part.group, part.seconds, part.games, part.atLeast)">
+                    </button>
+                  }
+                </div>
+                <div class="time-story__year time-story__year--selected">{{ bar.year }}</div>
+              </div>
+            </div>
+          }
+          @if (yearFilter === 'all') {
+            <p class="time-story__phone-all">Pick a year to see its bar. The table below shows all years.</p>
+          }
+          <div class="time-story__detail" role="status">
+            @if (selection) {
+              <div class="time-story__detail-year">{{ yearFilterLabel() }} · {{ groupLabel(selection.group) }}</div>
+              <div class="time-story__detail-stat">{{ formatTime(selection.seconds, { atLeast: selection.atLeast }) }}</div>
+              <div class="time-story__detail-meta">{{ selection.percent | number:'1.0-1' }}% · {{ selection.games | number }} {{ selection.games === 1 ? 'game' : 'games' }}</div>
+              <button
+                type="button"
+                class="time-story__detail-action"
+                (click)="viewSelectedActivities()">
+                {{ viewActivitiesLabel }}
+              </button>
+            } @else {
+              <div class="time-story__detail-prompt">{{ detailPrompt }}</div>
+            }
+          </div>
         </div>
-
-        <div class="time-story__pager time-story__pager--bottom" *ngIf="resultsPage.pageCount > 1">
-          <button type="button" class="time-story__page-btn" (click)="setResultsPage(resultsPage.page - 1)" [disabled]="resultsPage.page <= 1">Previous</button>
-          <span class="time-story__page-status">Page {{ resultsPage.page }} of {{ resultsPage.pageCount }}</span>
-          <button type="button" class="time-story__page-btn" (click)="setResultsPage(resultsPage.page + 1)" [disabled]="resultsPage.page >= resultsPage.pageCount">Next</button>
-        </div>
-      </ng-container>
+      }
+      @if (!results && !resultsLoading && result && result.years.length > 0) {
+        <ul class="time-story__legend">
+          @for (id of legendGroups(); track id) {
+            <li>
+              <button
+                type="button"
+                class="time-story__legend-btn"
+                [class.time-story__legend-btn--dim]="isLegendDimmed(id)"
+                [class.time-story__legend-btn--on]="isLegendSelected(id)"
+                [attr.aria-pressed]="isLegendSelected(id)"
+                (click)="toggleLegendGroup(id)">
+                <span class="time-story__swatch" [style.background]="groupColor(id)"></span>
+                {{ groupLabel(id) }}
+              </button>
+            </li>
+          }
+          @if (legendFilterActive) {
+            <li>
+              <button type="button" class="time-story__legend-clear" (click)="clearLegendFilter()">Clear</button>
+            </li>
+          }
+        </ul>
+      }
     </section>
-
-    <div *ngIf="!results && !resultsLoading && result && result.years.length > 0" class="time-story__chart-wrap">
-      <div class="time-story__toolbar">
-        <label class="time-story__year-picker">
-          <span>Year</span>
-          <select
-            [value]="yearFilter === 'all' ? 'all' : '' + yearFilter"
-            (change)="onYearPickerChange($event)"
-            [attr.aria-label]="'Select year. Currently ' + yearFilterLabel()">
-            <option value="all">{{ allYearsLabel }}</option>
-            <option *ngFor="let bar of result.years" [value]="bar.year">{{ bar.year }}</option>
-          </select>
-        </label>
-        <button type="button" class="time-story__reset" (click)="resetYearFilter()" [disabled]="yearFilter === 'all'">{{ allYearsLabel }}</button>
-        <span class="time-story__year-status">Showing {{ yearFilterLabel() }}</span>
-      </div>
-      <p *ngIf="filterNote() as note" class="time-story__filter-note">{{ note }}</p>
-      <p *ngIf="tooltip" class="time-story__tooltip" role="tooltip">{{ tooltip }}</p>
-
-      <div class="time-story__chart time-story__chart--desktop" role="list" [attr.aria-label]="chartAriaLabel">
-        <div class="time-story__col" *ngFor="let bar of result.years" role="listitem" [class.time-story__col--selected]="isYearSelected(bar)" [attr.data-year]="bar.year" [attr.data-year-seconds]="bar.seconds" [attr.data-filtered-seconds]="filteredSeconds(bar)">
-          <div class="time-story__col-total" [attr.title]="yearBarLabel(bar)">{{ yearBarLabel(bar) }}</div>
-          <div class="time-story__stack" [style.height.%]="barHeightPercent(bar)">
-            <button
-              *ngFor="let part of visibleGroups(bar)"
-              type="button"
-              class="time-story__seg"
-              [class.time-story__seg--selected]="isSelected(bar, part.group)"
-              [style.flex-grow]="part.seconds"
-              [style.background]="groupColor(part.group)"
-              [attr.data-year]="bar.year"
-              [attr.data-group]="part.group"
-              [attr.data-seconds]="part.seconds"
-              [attr.aria-label]="segmentLabel(bar, part.group, part.seconds, part.games, part.atLeast)"
-              [attr.aria-pressed]="isSelected(bar, part.group)"
-              [attr.title]="segmentLabel(bar, part.group, part.seconds, part.games, part.atLeast)"
-              (mouseenter)="showTooltip(bar, part)"
-              (mouseleave)="hideTooltip()"
-              (focus)="showTooltip(bar, part)"
-              (blur)="hideTooltip()"
-              (keydown)="onSegmentKey($event, bar, part.group)"
-              (click)="selectSegment(bar, part.group, part.seconds, part.games, part.atLeast)">
-            </button>
-          </div>
-          <button
-            type="button"
-            class="time-story__year"
-            [class.time-story__year--selected]="isYearSelected(bar)"
-            [attr.aria-pressed]="isYearSelected(bar)"
-            [attr.aria-label]="'Show ' + bar.year"
-            (click)="selectYear(bar.year)">{{ bar.year }}</button>
-        </div>
-      </div>
-
-      <div *ngIf="phoneBar as bar" class="time-story__chart time-story__chart--phone" role="list" [attr.aria-label]="bar.year + ' time in activities'">
-        <div class="time-story__col time-story__col--selected" role="listitem">
-          <div class="time-story__col-total" [attr.title]="yearBarLabel(bar)">{{ yearBarLabel(bar) }}</div>
-          <div class="time-story__stack" [style.height.%]="100">
-            <button
-              *ngFor="let part of visibleGroups(bar)"
-              type="button"
-              class="time-story__seg"
-              [class.time-story__seg--selected]="isSelected(bar, part.group)"
-              [style.flex-grow]="part.seconds"
-              [style.background]="groupColor(part.group)"
-              [attr.data-year]="bar.year"
-              [attr.data-group]="part.group"
-              [attr.data-seconds]="part.seconds"
-              [attr.aria-label]="segmentLabel(bar, part.group, part.seconds, part.games, part.atLeast)"
-              [attr.aria-pressed]="isSelected(bar, part.group)"
-              [attr.title]="segmentLabel(bar, part.group, part.seconds, part.games, part.atLeast)"
-              (mouseenter)="showTooltip(bar, part)"
-              (mouseleave)="hideTooltip()"
-              (focus)="showTooltip(bar, part)"
-              (blur)="hideTooltip()"
-              (keydown)="onSegmentKey($event, bar, part.group)"
-              (click)="selectSegment(bar, part.group, part.seconds, part.games, part.atLeast)">
-            </button>
-          </div>
-          <div class="time-story__year time-story__year--selected">{{ bar.year }}</div>
-        </div>
-      </div>
-      <p *ngIf="yearFilter === 'all'" class="time-story__phone-all">Pick a year to see its bar. The table below shows all years.</p>
-
-      <div class="time-story__detail" role="status">
-        <ng-container *ngIf="selection; else detailPromptTpl">
-          <div class="time-story__detail-year">{{ yearFilterLabel() }} · {{ groupLabel(selection.group) }}</div>
-          <div class="time-story__detail-stat">{{ formatTime(selection.seconds, { atLeast: selection.atLeast }) }}</div>
-          <div class="time-story__detail-meta">{{ selection.percent | number:'1.0-1' }}% · {{ selection.games | number }} {{ selection.games === 1 ? 'game' : 'games' }}</div>
-          <button
-            type="button"
-            class="time-story__detail-action"
-            (click)="viewSelectedActivities()">
-            {{ viewActivitiesLabel }}
-          </button>
-        </ng-container>
-        <ng-template #detailPromptTpl>
-          <div class="time-story__detail-prompt">{{ detailPrompt }}</div>
-        </ng-template>
-      </div>
-
-    </div>
-
-    <ul *ngIf="!results && !resultsLoading && result && result.years.length > 0" class="time-story__legend">
-      <li *ngFor="let id of legendGroups()">
-        <button
-          type="button"
-          class="time-story__legend-btn"
-          [class.time-story__legend-btn--dim]="isLegendDimmed(id)"
-          [class.time-story__legend-btn--on]="isLegendSelected(id)"
-          [attr.aria-pressed]="isLegendSelected(id)"
-          (click)="toggleLegendGroup(id)">
-          <span class="time-story__swatch" [style.background]="groupColor(id)"></span>
-          {{ groupLabel(id) }}
-        </button>
-      </li>
-      <li *ngIf="legendFilterActive">
-        <button type="button" class="time-story__legend-clear" (click)="clearLegendFilter()">Clear</button>
-      </li>
-    </ul>
-  </section>
+  }
 </div>

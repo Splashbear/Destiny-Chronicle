@@ -1,4 +1,4 @@
-import { CommonModule } from '@angular/common';
+
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { DestinyLoaderComponent } from '../../components/destiny-loader/destiny-loader.component';
 import { SealPosterStudioComponent } from '../../components/seal-poster-studio/seal-poster-studio.component';
@@ -11,7 +11,7 @@ import { TITLES_HOST } from './titles-host.token';
 @Component({
   selector: 'app-titles-tab',
   standalone: true,
-  imports: [CommonModule, DestinyLoaderComponent, SealPosterStudioComponent, TyraLineComponent],
+  imports: [DestinyLoaderComponent, SealPosterStudioComponent, TyraLineComponent],
   templateUrl: './titles-tab.component.html',
   styleUrls: ['../../components/player-search/player-search-tab-shared.scss'],
   changeDetection: ChangeDetectionStrategy.Default,

@@ -1,4 +1,4 @@
-import { CommonModule } from '@angular/common';
+
 import {
   AfterViewInit,
   ChangeDetectionStrategy,
@@ -35,34 +35,36 @@ export interface EngramUnzipTarget {
 @Component({
   selector: 'dc-engram-3d',
   standalone: true,
-  imports: [CommonModule, DecryptingEngramComponent],
+  imports: [DecryptingEngramComponent],
   template: `
     <div class="dc-engram-3d"
-         [class.dc-engram-3d--sm]="size === 'sm'"
-         [class.dc-engram-3d--md]="size === 'md'"
-         [class.dc-engram-3d--lg]="size === 'lg'"
-         [class.dc-engram-3d--hero]="size === 'hero'"
-         [class.dc-engram-3d--held]="held || dragging"
-         [class.dc-engram-3d--unzip]="unzipping"
-         role="img"
-         [attr.aria-label]="ariaLabel"
-         (pointerdown)="onPointerDown($event)"
-         (pointermove)="onPointerMove($event)"
-         (pointerup)="onPointerUp($event)"
-         (pointerleave)="onPointerUp($event)"
-         (pointercancel)="onPointerUp($event)">
-      <canvas #canvas
-              class="dc-engram-3d__canvas"
-              *ngIf="use3d"
-              aria-hidden="true"></canvas>
-      <app-decrypting-engram
-        *ngIf="!use3d"
-        [size]="size === 'hero' ? 'lg' : size"
-        [progress]="fallbackProgress"
-        [ariaLabel]="ariaLabel">
-      </app-decrypting-engram>
+      [class.dc-engram-3d--sm]="size === 'sm'"
+      [class.dc-engram-3d--md]="size === 'md'"
+      [class.dc-engram-3d--lg]="size === 'lg'"
+      [class.dc-engram-3d--hero]="size === 'hero'"
+      [class.dc-engram-3d--held]="held || dragging"
+      [class.dc-engram-3d--unzip]="unzipping"
+      role="img"
+      [attr.aria-label]="ariaLabel"
+      (pointerdown)="onPointerDown($event)"
+      (pointermove)="onPointerMove($event)"
+      (pointerup)="onPointerUp($event)"
+      (pointerleave)="onPointerUp($event)"
+      (pointercancel)="onPointerUp($event)">
+      @if (use3d) {
+        <canvas #canvas
+          class="dc-engram-3d__canvas"
+        aria-hidden="true"></canvas>
+      }
+      @if (!use3d) {
+        <app-decrypting-engram
+          [size]="size === 'hero' ? 'lg' : size"
+          [progress]="fallbackProgress"
+          [ariaLabel]="ariaLabel">
+        </app-decrypting-engram>
+      }
     </div>
-  `,
+    `,
   styles: [`
     .dc-engram-3d {
       display: inline-flex;

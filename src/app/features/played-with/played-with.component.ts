@@ -10,7 +10,7 @@ import {
   Output,
   SimpleChanges
 } from '@angular/core';
-import { CommonModule } from '@angular/common';
+
 import { firstValueFrom, Subscription } from 'rxjs';
 import type { BungieMembershipType } from 'bungie-api-ts/user';
 import { BungieApiService } from '../../core/data/bungie-api.service';
@@ -134,7 +134,7 @@ export function membershipIdsKey(ids: readonly string[] | null | undefined): str
 @Component({
   selector: 'app-played-with',
   standalone: true,
-  imports: [CommonModule, DestinyLoaderComponent, SharedChronicleCardComponent],
+  imports: [DestinyLoaderComponent, SharedChronicleCardComponent],
   templateUrl: './played-with.component.html',
   styleUrls: ['./played-with.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush

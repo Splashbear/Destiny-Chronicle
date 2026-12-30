@@ -1,11 +1,11 @@
 import { Component, EventEmitter, Output, Input } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { CommonModule } from '@angular/common';
+
 
 @Component({
   selector: 'app-export-options-dialog',
   standalone: true,
-  imports: [FormsModule, CommonModule],
+  imports: [FormsModule],
   template: `
     <div class="destiny-modal-overlay" (click)="onClose()" role="dialog" aria-modal="true" aria-labelledby="export-options-title">
       <div class="destiny-modal-panel export-options-panel max-w-md w-full" (click)="$event.stopPropagation()">

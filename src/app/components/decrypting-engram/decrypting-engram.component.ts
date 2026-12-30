@@ -1,5 +1,5 @@
 import { Component, Input } from '@angular/core';
-import { CommonModule } from '@angular/common';
+
 
 /**
  * Original engram shape for the Engram / Fireside theme (Phase 1).
@@ -8,14 +8,14 @@ import { CommonModule } from '@angular/common';
 @Component({
   selector: 'app-decrypting-engram',
   standalone: true,
-  imports: [CommonModule],
+  imports: [],
   template: `
     <div class="decrypting-engram"
-         [class.decrypting-engram--sm]="size === 'sm'"
-         [class.decrypting-engram--lg]="size === 'lg'"
-         [class.decrypting-engram--done]="clamped >= 100"
-         role="img"
-         [attr.aria-label]="ariaLabel">
+      [class.decrypting-engram--sm]="size === 'sm'"
+      [class.decrypting-engram--lg]="size === 'lg'"
+      [class.decrypting-engram--done]="clamped >= 100"
+      role="img"
+      [attr.aria-label]="ariaLabel">
       <svg viewBox="0 0 140 160" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <defs>
           <radialGradient [attr.id]="gradId" cx="50%" cy="40%" r="65%">
@@ -25,28 +25,30 @@ import { CommonModule } from '@angular/common';
           </radialGradient>
         </defs>
         <polygon points="70,8 128,44 128,116 70,152 12,116 12,44"
-                 class="decrypting-engram__shell"
-                 fill="#15191e" stroke="#c9a227" stroke-width="3"/>
-        <polygon points="70,30 108,54 108,106 70,130 32,106 32,54"
-                 class="decrypting-engram__core"
-                 [attr.fill]="'url(#' + gradId + ')'"
-                 [attr.opacity]="coreOpacity"/>
-        <path class="decrypting-engram__crack decrypting-engram__crack--main"
+          class="decrypting-engram__shell"
+          fill="#15191e" stroke="#c9a227" stroke-width="3"/>
+          <polygon points="70,30 108,54 108,106 70,130 32,106 32,54"
+            class="decrypting-engram__core"
+            [attr.fill]="'url(#' + gradId + ')'"
+            [attr.opacity]="coreOpacity"/>
+            <path class="decrypting-engram__crack decrypting-engram__crack--main"
               d="M70 30 L62 70 L78 84 L66 130"
               fill="none" stroke="#0c0e10" stroke-width="3"
               [attr.opacity]="crackOpacity"/>
-        <path class="decrypting-engram__crack decrypting-engram__crack--side"
-              d="M108 54 L84 76"
-              fill="none" stroke="#0c0e10" stroke-width="2"
-              [attr.opacity]="crackOpacity * 0.85"/>
-        <path *ngIf="clamped >= 70"
-              class="decrypting-engram__crack decrypting-engram__crack--late"
-              d="M32 54 L52 78"
-              fill="none" stroke="#0c0e10" stroke-width="2"
-              [attr.opacity]="(clamped - 70) / 30"/>
-      </svg>
-    </div>
-  `,
+              <path class="decrypting-engram__crack decrypting-engram__crack--side"
+                d="M108 54 L84 76"
+                fill="none" stroke="#0c0e10" stroke-width="2"
+                [attr.opacity]="crackOpacity * 0.85"/>
+                @if (clamped >= 70) {
+                  <path
+                    class="decrypting-engram__crack decrypting-engram__crack--late"
+                    d="M32 54 L52 78"
+                    fill="none" stroke="#0c0e10" stroke-width="2"
+                    [attr.opacity]="(clamped - 70) / 30"/>
+                }
+              </svg>
+            </div>
+    `,
   styles: [`
     .decrypting-engram {
       display: inline-flex;

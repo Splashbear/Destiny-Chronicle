@@ -1,4 +1,4 @@
-import { CommonModule } from '@angular/common';
+
 import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
@@ -17,7 +17,7 @@ import type { TimeStoryEraItem } from '../../utils/time-story-eras';
 @Component({
   selector: 'app-time-story-eras',
   standalone: true,
-  imports: [CommonModule, DestinyLoaderComponent],
+  imports: [DestinyLoaderComponent],
   templateUrl: './time-story-eras.component.html',
   styleUrls: ['./time-story-eras.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,

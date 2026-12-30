@@ -5,7 +5,7 @@ import { PlayerSearchComponent } from './components/player-search/player-search.
 import { PerformanceMonitorComponent } from './components/performance-monitor/performance-monitor.component';
 import { BrowserCompatibilityWarningComponent } from './components/browser-compatibility-warning/browser-compatibility-warning.component';
 import { TyraNotesPanelComponent } from './components/tyra-notes-panel/tyra-notes-panel.component';
-import { CommonModule } from '@angular/common';
+
 import { MatDialogModule } from '@angular/material/dialog';
 import { DestinyManifestService } from './services/destiny-manifest.service';
 import { ShareService } from './services/share.service';
@@ -18,13 +18,12 @@ import { DecryptLandingService } from './services/decrypt-landing.service';
   selector: 'app-root',
   standalone: true,
   imports: [
-    CommonModule,
     PlayerSearchComponent,
     PerformanceMonitorComponent,
     BrowserCompatibilityWarningComponent,
     TyraNotesPanelComponent,
-    MatDialogModule,
-  ],
+    MatDialogModule
+],
   templateUrl: './app.component.html',
   styleUrls: ['./app.component.scss']
 })

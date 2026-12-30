@@ -1,5 +1,5 @@
 import { Component, OnInit, OnDestroy } from '@angular/core';
-import { CommonModule } from '@angular/common';
+
 import { SmartCacheService } from '../../services/smart-cache.service';
 import { Subscription, interval } from 'rxjs';
 import { environment } from '../../../environments/environment';
@@ -16,62 +16,63 @@ interface PerformanceMetrics {
 @Component({
   selector: 'app-performance-monitor',
   standalone: true,
-  imports: [CommonModule],
+  imports: [],
   template: `
-    <div class="performance-monitor bg-slate-800/50 p-4 rounded-lg border border-slate-700 mb-4" 
-         *ngIf="showMonitor">
-      <div class="flex items-center justify-between mb-3">
-        <h3 class="text-sm font-semibold text-slate-300">Performance Monitor</h3>
-        <button (click)="toggleMonitor()" 
-                class="text-xs text-slate-400 hover:text-white transition-colors">
-          {{ expanded ? 'Collapse' : 'Expand' }}
-        </button>
-      </div>
-      
-      <div *ngIf="expanded" class="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
-        <div class="metric">
-          <div class="text-slate-400">Load Time</div>
-          <div class="text-white font-mono">{{ metrics.loadTime }}ms</div>
+    @if (showMonitor) {
+      <div class="performance-monitor bg-slate-800/50 p-4 rounded-lg border border-slate-700 mb-4"
+        >
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-semibold text-slate-300">Performance Monitor</h3>
+          <button (click)="toggleMonitor()"
+            class="text-xs text-slate-400 hover:text-white transition-colors">
+            {{ expanded ? 'Collapse' : 'Expand' }}
+          </button>
         </div>
-        
-        <div class="metric">
-          <div class="text-slate-400">Cache Hit Rate</div>
-          <div class="text-white font-mono" 
-               [class.text-green-400]="metrics.cacheHitRate > 80"
-               [class.text-yellow-400]="metrics.cacheHitRate > 50 && metrics.cacheHitRate <= 80"
-               [class.text-red-400]="metrics.cacheHitRate <= 50">
-            {{ metrics.cacheHitRate }}%
+        @if (expanded) {
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
+            <div class="metric">
+              <div class="text-slate-400">Load Time</div>
+              <div class="text-white font-mono">{{ metrics.loadTime }}ms</div>
+            </div>
+            <div class="metric">
+              <div class="text-slate-400">Cache Hit Rate</div>
+              <div class="text-white font-mono"
+                [class.text-green-400]="metrics.cacheHitRate > 80"
+                [class.text-yellow-400]="metrics.cacheHitRate > 50 && metrics.cacheHitRate <= 80"
+                [class.text-red-400]="metrics.cacheHitRate <= 50">
+                {{ metrics.cacheHitRate }}%
+              </div>
+            </div>
+            <div class="metric">
+              <div class="text-slate-400">Memory Usage</div>
+              <div class="text-white font-mono">{{ formatBytes(metrics.memoryUsage) }}</div>
+            </div>
+            <div class="metric">
+              <div class="text-slate-400">Activities Loaded</div>
+              <div class="text-white font-mono">{{ metrics.activitiesLoaded }}</div>
+            </div>
           </div>
-        </div>
-        
-        <div class="metric">
-          <div class="text-slate-400">Memory Usage</div>
-          <div class="text-white font-mono">{{ formatBytes(metrics.memoryUsage) }}</div>
-        </div>
-        
-        <div class="metric">
-          <div class="text-slate-400">Activities Loaded</div>
-          <div class="text-white font-mono">{{ metrics.activitiesLoaded }}</div>
-        </div>
-      </div>
-      
-      <div *ngIf="expanded" class="mt-3 pt-3 border-t border-slate-700">
-        <div class="flex items-center justify-between text-xs">
-          <span class="text-slate-400">Last Updated: {{ formatTime(metrics.lastUpdate) }}</span>
-          <div class="flex gap-2">
-            <button (click)="clearCache()" 
-                    class="px-2 py-1 bg-slate-700 hover:bg-slate-600 rounded text-slate-300 hover:text-white transition-colors">
-              Clear Cache
-            </button>
-            <button (click)="exportMetrics()" 
-                    class="px-2 py-1 bg-slate-700 hover:bg-slate-600 rounded text-slate-300 hover:text-white transition-colors">
-              Export
-            </button>
+        }
+        @if (expanded) {
+          <div class="mt-3 pt-3 border-t border-slate-700">
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-slate-400">Last Updated: {{ formatTime(metrics.lastUpdate) }}</span>
+              <div class="flex gap-2">
+                <button (click)="clearCache()"
+                  class="px-2 py-1 bg-slate-700 hover:bg-slate-600 rounded text-slate-300 hover:text-white transition-colors">
+                  Clear Cache
+                </button>
+                <button (click)="exportMetrics()"
+                  class="px-2 py-1 bg-slate-700 hover:bg-slate-600 rounded text-slate-300 hover:text-white transition-colors">
+                  Export
+                </button>
+              </div>
+            </div>
           </div>
-        </div>
+        }
       </div>
-    </div>
-  `,
+    }
+    `,
   styles: [`
     .performance-monitor {
       font-family: 'Roboto Mono', monospace;

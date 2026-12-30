@@ -27,54 +27,70 @@ import { exportCardElementToPng } from '../../utils/export-card-image';
   imports: [CommonModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="dsc-overlay" *ngIf="open && memory" (click)="close.emit()">
-      <div class="dsc-panel" (click)="$event.stopPropagation()">
-        <div class="dsc-toolbar">
-          <h3>Share card</h3>
-          <div class="dsc-actions">
-            <button type="button" class="dsc-btn dsc-btn--primary" [disabled]="exporting" (click)="copyPng()">
-              {{ copyLabel }}
-            </button>
-            <button type="button" class="dsc-btn" [disabled]="exporting" (click)="exportPng()">
-              {{ exporting && exportMode === 'download' ? 'Exporting…' : 'Download PNG' }}
-            </button>
-            <button type="button" class="dsc-btn" (click)="close.emit()">Close</button>
+    @if (open && memory) {
+      <div class="dsc-overlay" (click)="close.emit()">
+        <div class="dsc-panel" (click)="$event.stopPropagation()">
+          <div class="dsc-toolbar">
+            <h3>Share card</h3>
+            <div class="dsc-actions">
+              <button type="button" class="dsc-btn dsc-btn--primary" [disabled]="exporting" (click)="copyPng()">
+                {{ copyLabel }}
+              </button>
+              <button type="button" class="dsc-btn" [disabled]="exporting" (click)="exportPng()">
+                {{ exporting && exportMode === 'download' ? 'Exporting…' : 'Download PNG' }}
+              </button>
+              <button type="button" class="dsc-btn" (click)="close.emit()">Close</button>
+            </div>
           </div>
-        </div>
-        <p class="dsc-hint">1200×630 for Discord and X. Copy it to paste straight into a chat, or download it. Same wording as the On This Day card on the site.</p>
-        <div class="dsc-stage">
-          <div #cardEl class="dsc-card" [style.width.px]="1200" [style.height.px]="630">
-            <img *ngIf="bgSrc" [src]="bgSrc" alt="" class="dsc-card__bg" (error)="onBgError()" />
-            <div class="dsc-card__shade"></div>
-            <div class="dsc-card__art" *ngIf="artSrc || memory.iconUrl">
-              <img *ngIf="artSrc" [src]="artSrc" alt="" class="dsc-card__pgcr" (error)="onArtError()" />
-              <img *ngIf="memory.iconUrl && !iconBroken" [src]="memory.iconUrl" alt=""
-                   class="dsc-card__activity-icon" (error)="onIconError()" />
-            </div>
-            <div class="dsc-card__text">
-              <div class="dsc-card__kicker">DECRYPTED MEMORY · DESTINY CHRONICLE</div>
-              <div class="dsc-card__title">{{ displayHeadline }}</div>
-              <div class="dsc-card__meta">
-                <ng-container *ngIf="memories.length <= 1">
-                  {{ memory.dateLabel || (memory.completionDate | date:'MMM d, y') }}
-                  <ng-container *ngIf="memory.platform"> · {{ memory.platform }}</ng-container>
-                  <ng-container *ngIf="typeLabel"> · {{ typeLabel }}</ng-container>
-                </ng-container>
-                <ng-container *ngIf="memories.length > 1">
-                  {{ memories.length }} firsts · {{ typeSummary }}
-                </ng-container>
+          <p class="dsc-hint">1200×630 for Discord and X. Copy it to paste straight into a chat, or download it. Same wording as the On This Day card on the site.</p>
+          <div class="dsc-stage">
+            <div #cardEl class="dsc-card" [style.width.px]="1200" [style.height.px]="630">
+              @if (bgSrc) {
+                <img [src]="bgSrc" alt="" class="dsc-card__bg" (error)="onBgError()" />
+              }
+              <div class="dsc-card__shade"></div>
+              @if (artSrc || memory.iconUrl) {
+                <div class="dsc-card__art">
+                  @if (artSrc) {
+                    <img [src]="artSrc" alt="" class="dsc-card__pgcr" (error)="onArtError()" />
+                  }
+                  @if (memory.iconUrl && !iconBroken) {
+                    <img [src]="memory.iconUrl" alt=""
+                      class="dsc-card__activity-icon" (error)="onIconError()" />
+                  }
+                </div>
+              }
+              <div class="dsc-card__text">
+                <div class="dsc-card__kicker">DECRYPTED MEMORY · DESTINY CHRONICLE</div>
+                <div class="dsc-card__title">{{ displayHeadline }}</div>
+                <div class="dsc-card__meta">
+                  @if (memories.length <= 1) {
+                    {{ memory.dateLabel || (memory.completionDate | date:'MMM d, y') }}
+                    @if (memory.platform) {
+                      · {{ memory.platform }}
+                    }
+                    @if (typeLabel) {
+                      · {{ typeLabel }}
+                    }
+                  }
+                  @if (memories.length > 1) {
+                    {{ memories.length }} firsts · {{ typeSummary }}
+                  }
+                </div>
+                @if (memory.fireteamNames?.length) {
+                  <div class="dsc-card__fireteam">
+                    <div class="dsc-card__fireteam-kicker">FIRETEAM</div>
+                    <div class="dsc-card__fireteam-names">{{ memory.fireteamNames!.join('  ·  ') }}</div>
+                  </div>
+                }
               </div>
-              <div class="dsc-card__fireteam" *ngIf="memory.fireteamNames?.length">
-                <div class="dsc-card__fireteam-kicker">FIRETEAM</div>
-                <div class="dsc-card__fireteam-names">{{ memory.fireteamNames!.join('  ·  ') }}</div>
-              </div>
+              <div class="dsc-card__watermark">destinychronicle.com</div>
             </div>
-            <div class="dsc-card__watermark">destinychronicle.com</div>
           </div>
         </div>
       </div>
-    </div>
-  `,
+    }
+    `,
   styles: [`
     .dsc-overlay {
       position: fixed; inset: 0; z-index: 11000;
