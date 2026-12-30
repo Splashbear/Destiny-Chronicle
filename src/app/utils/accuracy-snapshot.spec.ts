@@ -281,4 +281,45 @@ describe('accuracy-snapshot', () => {
     expect('timings' in canon).toBe(false);
     expect('timingsInformational' in canon).toBe(false);
   });
+  it('accepts only the recorded alias for the same account and partner position', () => {
+    const a = sample();
+    a.accounts[0].playedWithTop10 = [
+      { displayName: 'Heat', activitiesTogether: 16, knownAlias: 'Evil' },
+      { displayName: 'Calcifer', activitiesTogether: 16 },
+    ];
+    const clone = () => JSON.parse(JSON.stringify(a)) as AccuracySnapshot;
+    const b = clone();
+    b.accounts[0].playedWithTop10 = [
+      { displayName: 'Evil', activitiesTogether: 16 },
+      { displayName: 'Calcifer', activitiesTogether: 16 },
+    ];
+    expect(diffAccuracySnapshots(a, b)).toEqual([]);
+
+    const unknown = clone();
+    unknown.accounts[0].playedWithTop10[0].displayName = 'Someone else';
+    expect(diffAccuracySnapshots(a, unknown).map((d) => d.path)).toEqual([
+      'accounts[0].playedWithTop10[0].displayName',
+    ]);
+
+    const wrongCount = clone();
+    wrongCount.accounts[0].playedWithTop10[0] = { displayName: 'Evil', activitiesTogether: 15 };
+    expect(diffAccuracySnapshots(a, wrongCount).map((d) => d.path).sort()).toEqual([
+      'accounts[0].playedWithTop10[0].activitiesTogether',
+      'accounts[0].playedWithTop10[0].displayName',
+    ]);
+
+    const swapped = clone();
+    swapped.accounts[0].playedWithTop10[0].displayName = 'Calcifer';
+    swapped.accounts[0].playedWithTop10[1].displayName = 'Evil';
+    expect(diffAccuracySnapshots(a, swapped).length).toBe(2);
+
+    const otherAccount = clone();
+    otherAccount.accounts[0].membershipType = 3;
+    a.accounts[0].membershipType = 2;
+    otherAccount.accounts[0].playedWithTop10[0].displayName = 'Evil';
+    expect(diffAccuracySnapshots(a, otherAccount).map((d) => d.path)).toContain(
+      'accounts[0].playedWithTop10[0].displayName'
+    );
+  });
+
 });
