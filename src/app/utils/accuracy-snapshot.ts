@@ -286,7 +286,12 @@ export interface AccuracyAccountSlice {
   /** D2 only: partners after Played With session ready (empty on D1). */
   playedWithPartnerCount: number;
   /** D2 only: top 10 by activitiesTogether. */
-  playedWithTop10: Array<{ displayName: string; activitiesTogether: number }>;
+  playedWithTop10: Array<{
+    displayName: string;
+    activitiesTogether: number;
+    /** Baseline only: another known name for the same partner, returned when the current Bungie name is unavailable. */
+    knownAlias?: string;
+  }>;
   /** SHA-256 of the sorted counted instanceId list for this account. */
   instanceIdHash?: string;
 }
@@ -510,10 +515,32 @@ export function diffAccuracySnapshots(
   }
 
   walk(a, b, '');
+  // The API returns saved partner names when refreshing current names from Bungie times out
+  // or fails (for example, just after a restart). Accept only the recorded alias for that
+  // exact account and top-10 position; positions, activity counts and other names stay strict.
+  const expectedAccounts = a['accounts'] as AccuracySnapshot['accounts'];
+  const actualAccounts = b['accounts'] as AccuracySnapshot['accounts'];
+  const originalAccounts = expected.accounts || [];
+  const aliasPaths = new Set<string>();
+  expectedAccounts.forEach((exp, i) => {
+    const act = actualAccounts[i];
+    if (!act || exp.key !== act.key || exp.game !== act.game ||
+        exp.membershipId !== act.membershipId || exp.membershipType !== act.membershipType) return;
+    const original = originalAccounts.find((o) =>
+      o.key === exp.key && asGame(o.game) === exp.game &&
+      String(o.membershipId) === exp.membershipId && (Number(o.membershipType) || 0) === exp.membershipType);
+    (exp.playedWithTop10 || []).forEach((p, j) => {
+      const alias = original?.playedWithTop10?.[j]?.knownAlias;
+      if (alias && act.playedWithTop10?.[j]?.displayName === alias && act.playedWithTop10[j].activitiesTogether === p.activitiesTogether) {
+        aliasPaths.add('accounts[' + i + '].playedWithTop10[' + j + '].displayName');
+      }
+    });
+  });
+  const remaining = diffs.filter((d) => !aliasPaths.has(d.path));
   // Profile minutes keep growing with new play and have no game start to cut off.
   // A decrease still fails: those minutes should only grow.
   if (expected.activityCutoffUtc && actual.activityCutoffUtc) {
-    return diffs.filter((d) => {
+    return remaining.filter((d) => {
       const profileMinutes =
         d.path === 'aggregate.bungiePlayedSeconds' ||
         /^accounts\[\d+\]\.cardTotalTimeSeconds$/.test(d.path);
@@ -521,7 +548,7 @@ export function diffAccuracySnapshots(
       return Number(d.actual) < Number(d.expected);
     });
   }
-  return diffs;
+  return remaining;
 }
 
 /** Stable sort for counted instance ids (numeric when both sides are numeric). */
