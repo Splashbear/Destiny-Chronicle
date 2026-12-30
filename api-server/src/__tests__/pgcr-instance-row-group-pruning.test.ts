@@ -64,6 +64,8 @@ describe.each(['VARCHAR', 'BIGINT'])('indexed instance lookup row-group pruning 
     const lean = path.join(tmp, 'lean.parquet');
     await db.all(`COPY (SELECT * FROM (${select(0)}) WHERE false) TO '${q(lean)}' (FORMAT PARQUET)`);
     svc = new ArchiveService(lean, '', '', '', '', root, true, '', false, '', []);
+    // Functional lookup test; deadline behavior is covered by the manual-clock tests.
+    (svc as unknown as { instanceLookupTimeoutMs: number }).instanceLookupTimeoutMs = 10_000;
     (svc as unknown as { rootRangeCachePath: string }).rootRangeCachePath = path.join(tmp, 'ranges.json');
     await svc.initialize();
     await svc.refreshGapRootRanges();

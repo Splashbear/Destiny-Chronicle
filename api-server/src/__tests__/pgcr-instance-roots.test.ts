@@ -9,6 +9,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as os from 'os';
 import type { Database } from 'duckdb-async';
+import { deferred } from './helpers/lookup-clock';
 import { ArchiveService } from '../services/archive.service';
 import { logger } from '../utils/logger';
 import {
@@ -341,28 +342,29 @@ describe('pgcr instance lookup fixtures', () => {
       console.warn('Skipping test: DuckDB not available');
       return;
     }
-    let instanceHeld = false;
+    const held = deferred();
+    const release = deferred();
+    let released = false;
     const original = (svc as any).instanceDbAll.bind(svc);
     jest.spyOn(svc as any, 'instanceDbAll').mockImplementation(async (...args: unknown[]) => {
-      instanceHeld = true;
-      await new Promise(r => setTimeout(r, 80));
+      held.resolve();
+      await release.promise;
       return original(...args);
     });
+    const lookup = svc.getActivitiesByInstanceId(D1_ONLY_B3, 'D1');
     try {
-      const histPromise = (async () => {
-        while (!instanceHeld) {
-          await new Promise(r => setTimeout(r, 1));
-        }
-        const t0 = Date.now();
-        const hist = await svc!.getPlayerActivitiesMultiTier(MID.hist, { game: 'D1', limit: 50 });
-        const ms = Date.now() - t0;
-        latencies.history_during_d1_instance_ms = ms;
-        expect(hist.activities.length).toBeGreaterThan(0);
-        expect(ms).toBeLessThan(200);
-      })();
-      await Promise.all([svc.getActivitiesByInstanceId(D1_ONLY_B3, 'D1'), histPromise]);
+      await held.promise;
+      const hist = await svc!.getPlayerActivitiesMultiTier(MID.hist, { game: 'D1', limit: 50 });
+      expect(hist.activities.length).toBeGreaterThan(0);
+      expect(released).toBe(false); // history completed while the instance lookup was still held
     } finally {
-      (svc as any).instanceDbAll.mockRestore();
+      released = true;
+      release.resolve();
+      try {
+        await lookup;
+      } finally {
+        (svc as any).instanceDbAll.mockRestore();
+      }
     }
   });
 

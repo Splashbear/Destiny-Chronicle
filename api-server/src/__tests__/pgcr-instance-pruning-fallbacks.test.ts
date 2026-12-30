@@ -105,6 +105,8 @@ describe('indexed instance lookup large rosters and fallbacks', () => {
     const lean = path.join(tmp, 'lean.parquet');
     await db.exec(`COPY (SELECT * FROM (${select(0)}) WHERE false) TO '${q(lean)}' (FORMAT PARQUET)`);
     svc = new ArchiveService(lean, '', '', '', '', root, true, '', false, '', []);
+    // Functional lookup test; deadline behavior is covered by the manual-clock tests.
+    (svc as unknown as { instanceLookupTimeoutMs: number }).instanceLookupTimeoutMs = 10_000;
     internal = svc as unknown as Internals;
     internal.rootRangeCachePath = path.join(tmp, 'ranges.json');
     await svc.initialize();

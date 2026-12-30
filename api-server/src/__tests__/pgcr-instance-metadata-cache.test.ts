@@ -60,6 +60,8 @@ describe('instance lookup metadata cache and root-scan diagnostics', () => {
     await db.all(`COPY (SELECT * FROM (${select(0)}) WHERE false) TO '${q(lean)}' (FORMAT PARQUET)`);
     // No instance index: lookups use the root-scan path.
     svc = new ArchiveService(lean, '', '', '', '', root, true, '', false, '', []);
+    // Functional lookup test; deadline behavior is covered by the manual-clock tests.
+    (svc as unknown as { instanceLookupTimeoutMs: number }).instanceLookupTimeoutMs = 10_000;
     internal = svc as unknown as Internals;
     internal.rootRangeCachePath = '';
     await svc.initialize();
@@ -181,6 +183,8 @@ describe.each([false, true])('parquet metadata cache invalidation (indexed=%s)',
     await db.all(`COPY (SELECT * FROM (${select(0, 'before')}) WHERE false) TO '${q(lean)}' (FORMAT PARQUET)`);
 
     svc = new ArchiveService(lean, '', '', '', '', root, true, '', false, '', []);
+    // Functional lookup test; deadline behavior is covered by the manual-clock tests.
+    (svc as unknown as { instanceLookupTimeoutMs: number }).instanceLookupTimeoutMs = 10_000;
     const internal = svc as unknown as Internals;
     internal.rootRangeCachePath = '';
     await svc.initialize();

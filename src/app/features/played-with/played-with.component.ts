@@ -312,6 +312,24 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
       return;
     }
 
+    const lookup = changes['partnerLookupKey'];
+    const gameChange = changes['game'];
+    const lookupChanged = this.game === 'D1' && !!lookup && !lookup.firstChange &&
+      lookup.previousValue !== lookup.currentValue;
+    const gameChanged = !!gameChange && !gameChange.firstChange &&
+      gameChange.previousValue !== gameChange.currentValue &&
+      (this.game === 'D1' || gameChange.previousValue === 'D1');
+    if ((lookupChanged || gameChanged) && !accountsChanged) {
+      this.buildWaitStartedAt = null;
+      this.buildTimedOut = false;
+      // Never carry the previous lookup's panel or table into the new one.
+      this.tableAccountId = '';
+      this.tableAccountType = undefined;
+      this.closeSharedChronicle();
+      void this.reload();
+      return;
+    }
+
     if (accountsChanged) {
       this.closeSharedChronicle();
       void this.reload();
@@ -319,6 +337,8 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    // A request still in flight must not restart polling after the component is gone.
+    this.reloadToken += 1;
     this.sharedChronicleToken += 1;
     this.selectedPartner = null;
     this.selectedPartnerCard = null;
@@ -661,15 +681,20 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
       const maxWait = session.statsUnreachable
         ? PlayedWithComponent.MAX_UNREACHABLE_WAIT_MS
         : PlayedWithComponent.MAX_BUILD_WAIT_MS;
-      if (Date.now() - this.buildWaitStartedAt >= maxWait) {
+      const continueD1 = this.game === 'D1' && !session.statsUnreachable;
+      if (!continueD1 && Date.now() - this.buildWaitStartedAt >= maxWait) {
         this.building = false;
         this.buildTimedOut = true;
         this.cdr.markForCheck();
         return;
       }
       const waited = Date.now() - this.buildWaitStartedAt;
-      const delay = this.game === 'D1' && !session.statsUnreachable
-        ? (waited < 30_000 ? 2_000 : 5_000)
+      // D1 keeps polling until the build finishes or fails, backing off for long builds.
+      const delay = continueD1
+        ? (waited < 30_000 ? 2_000
+          : waited < 5 * 60_000 ? 5_000
+          : waited < PlayedWithComponent.MAX_BUILD_WAIT_MS ? 15_000
+          : 30_000)
         : PlayedWithComponent.POLL_MS;
       this.pollTimer = setTimeout(() => {
         if (token === this.reloadToken) {
@@ -677,6 +702,11 @@ export class PlayedWithComponent implements OnChanges, OnDestroy {
         }
       }, delay);
       return;
+    }
+
+    if (this.game === 'D1') {
+      // The next D1 build starts with the short polling interval again.
+      this.buildWaitStartedAt = null;
     }
 
     // Per-account session finished — refresh Tyra notes only when partner data changed.

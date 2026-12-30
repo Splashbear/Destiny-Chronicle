@@ -36,6 +36,8 @@ export type D1Progress = {
   games?: number;
   batchesDone?: number;
   batchesTotal?: number;
+  pgcrsDone?: number;
+  pgcrsTotal?: number;
 };
 
 export type D1PlayedWithAccountRow = {

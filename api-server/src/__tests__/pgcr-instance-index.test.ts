@@ -11,6 +11,7 @@ import * as path from 'path';
 import express, { Express } from 'express';
 import request from 'supertest';
 import { ArchiveService } from '../services/archive.service';
+import { CONTROLLED_SQL, controlledQuery, lookupClock, until } from './helpers/lookup-clock';
 import { WatermarkService } from '../services/watermark.service';
 import { createDcPgcrRouter } from '../routes/dc-pgcr.routes';
 import type { BungieApiService } from '../services/bungie-api.service';
@@ -35,10 +36,9 @@ const ID_ABSENT_BAND = '16990000001';
 const ID_NEW_SAME_BAND = '16500000011';
 const ID_NEW_OTHER_BAND = '16900000001';
 const BUCKETS = 8;
-/** ~1.5 s of CPU on one DuckDB: longer than a 400 ms deadline, shorter than a test timeout. */
-const SLOW_SQL = 'SELECT sum(hash(i)) AS s FROM range(90000000) t(i)';
+/** A query held by the test until it is explicitly released. */
+const SLOW_SQL = CONTROLLED_SQL;
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Each test builds real parquet roots (and sometimes indexes) with DuckDB.
 jest.setTimeout(60_000);
@@ -93,7 +93,9 @@ describe('pgcr instance index (bounded lookup for large roots)', () => {
     (svc as any).rootRangeCachePath = path.join(tmp, `ranges-${seq++}.json`);
     await svc.initialize();
     expect(svc.isAvailable()).toBe(true);
-    (svc as any).instanceLookupTimeoutMs = 1800;
+    expect((svc as any).instanceLookupTimeoutMs).toBe(1800); // production default stays unchanged
+    // Functional tests should not depend on machine speed; timeout tests use a manual clock.
+    (svc as any).instanceLookupTimeoutMs = 10_000;
     await svc.refreshGapRootRanges();
     created.push(svc);
     return svc;
@@ -120,10 +122,15 @@ describe('pgcr instance index (bounded lookup for large roots)', () => {
     await fs.rm(tmp, { recursive: true, force: true }).catch(() => undefined);
   });
 
+  let cleanup: Array<() => void> = [];
   afterEach(async () => {
+    for (const fn of cleanup.splice(0)) fn();
     jest.restoreAllMocks();
-    await Promise.all(created.splice(0).map((s) => s.refreshGapRootRanges().catch(() => undefined)));
-    await sleep(30);
+    await Promise.all(created.splice(0).map(async (s) => {
+      await (s as any).gapRootRangeProbe;
+      await s.refreshGapRootRanges().catch(() => undefined);
+      await until(() => !(s as any).instanceDbReset);
+    }));
   });
 
   describe('builder', () => {
@@ -228,20 +235,26 @@ describe('pgcr instance index (bounded lookup for large roots)', () => {
         return original(...args);
       });
 
+      const query = controlledQuery(svc);
+      const clock = lookupClock();
+      cleanup.push(() => { query.releaseAll(); clock.restore(); query.restore(); });
       (svc as any).instanceLookupTimeoutMs = 1800;
-      const t0 = Date.now();
       const rows = await svc.getActivitiesByInstanceId(ID_SIX, 'D2');
       expect(rows).toHaveLength(6);
-      expect(Date.now() - t0).toBeLessThan(1000);
+      expect(query.starts).toBe(0);
       expect(scans).toHaveLength(0); // never took the slow path
 
       // Control: without the index the same lookup runs the slow scan and misses at the deadline.
       (svc as any).gapRootIndexes.clear();
       (svc as any).instanceLookupTimeoutMs = 400;
-      const t1 = Date.now();
-      expect(await svc.getActivitiesByInstanceId(ID_THREE, 'D2')).toEqual([]);
-      expect(Date.now() - t1).toBeLessThan(1200);
+      const pending = svc.getActivitiesByInstanceId(ID_THREE, 'D2');
+      await query.started;
+      await clock.advance(399);
+      expect(query.active).toBe(1);
+      await clock.advance(1);
+      expect(await pending).toEqual([]);
       expect(scans).toHaveLength(1);
+      query.releaseAll();
       await slowQuery.catch(() => undefined);
     });
 
@@ -326,6 +339,26 @@ describe('pgcr instance index (bounded lookup for large roots)', () => {
       expect(await svc.getActivitiesByInstanceId(ID_SIX, 'D2')).toHaveLength(6);
     });
 
+    it('retries the fallback scan when an unreadable index leaves the DuckDB transaction busy', async () => {
+      const root = await makeRoot('corrupt_band_busy');
+      await buildInstanceIndex({ root, threads: 2 });
+      const svc = await makeSvc(root);
+      const dir = instanceIndexBandDir(root, instanceIndexBand(BigInt(ID_SIX)));
+      for (const f of await fs.readdir(dir)) await fs.writeFile(path.join(dir, f), 'not parquet');
+      const db = (svc as any).instanceDb;
+      const original = db.all.bind(db);
+      let injected = 0;
+      jest.spyOn(db, 'all').mockImplementation((async (sql: string, ...args: unknown[]) => {
+        if (!injected && args.some((arg) => typeof arg === 'string' && arg.includes('mid_bucket=*'))) {
+          injected++;
+          throw new Error('TransactionContext Error: cannot start a transaction within a transaction');
+        }
+        return original(sql, ...args);
+      }) as any);
+      expect(await svc.getActivitiesByInstanceId(ID_SIX, 'D2')).toHaveLength(6);
+      expect(injected).toBe(1);
+    });
+
     it('an index that names a game its bucket files do not hold is not trusted', async () => {
       const root = await makeRoot('lying_index');
       await buildInstanceIndex({ root, threads: 2 });
@@ -371,12 +404,19 @@ describe('pgcr instance index (bounded lookup for large roots)', () => {
         return original(...args);
       });
       const dbBefore = (svc as any).instanceDb;
-      expect(await svc.getActivitiesByInstanceId(ID_SIX, 'D2')).toEqual([]);
-      const start = Date.now();
-      while ((svc as any).instanceDb === dbBefore && Date.now() - start < 5000) await sleep(10);
+      const query = controlledQuery(svc);
+      const clock = lookupClock();
+      cleanup.push(() => { query.releaseAll(); clock.restore(); query.restore(); });
+      const pending = svc.getActivitiesByInstanceId(ID_SIX, 'D2');
+      await query.started;
+      await clock.advance(400);
+      expect(await pending).toEqual([]);
+      await clock.advance((svc as any).instanceCancelGraceMs);
+      await until(() => (svc as any).instanceDb !== dbBefore && !(svc as any).instanceDbReset);
+      query.releaseAll();
+      await slowQuery.catch(() => undefined);
       (svc as any).instanceLookupTimeoutMs = 1800;
       expect(await svc.getActivitiesByInstanceId(ID_SIX, 'D2')).toHaveLength(6);
-      await slowQuery.catch(() => undefined);
     });
   });
 

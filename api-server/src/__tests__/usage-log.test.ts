@@ -110,26 +110,61 @@ describe('extractLookup', () => {
 describe('usage log lines', () => {
   let dir: string;
   const env = { ...process.env };
+  let writes: Array<{ done: Promise<void> }> = [];
+  let listeners: Array<() => void> = [];
+  let reverseWrites = false;
+
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-usage-'));
     process.env.USAGE_LOG_DIR = dir;
     process.env.USAGE_EXCLUDE_MIDS = '4611686018443970323';
+    writes = [];
+    listeners = [];
+    reverseWrites = false;
+    const append = fs.promises.appendFile.bind(fs.promises);
+    let releaseFirst!: () => void;
+    const secondDone = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    jest.spyOn(fs.promises, 'appendFile').mockImplementation(((file: any, data: any, options: any) => {
+      const index = writes.length;
+      const done = (async () => {
+        if (reverseWrites && index === 0) await secondDone;
+        await append(file, data, options);
+        if (reverseWrites && index === 1) releaseFirst();
+      })();
+      writes.push({ done });
+      for (const listener of listeners.splice(0)) listener();
+      return done;
+    }) as any);
   });
-  afterEach(() => {
+  afterEach(async () => {
+    await Promise.allSettled(writes.map((w) => w.done));
+    jest.restoreAllMocks();
     process.env = { ...env };
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  async function lines(): Promise<any[]> {
-    for (let i = 0; i < 40; i++) {
-      const f = fs.readdirSync(dir).find((n) => n.endsWith('.jsonl'));
-      if (f) {
-        const t = fs.readFileSync(path.join(dir, f), 'utf8').trim();
-        if (t.split('\n').length >= 2) return t.split('\n').map((l) => JSON.parse(l));
-      }
-      await new Promise((r) => setTimeout(r, 25));
+  // Wait for the actual append operations, without polling timers.
+  async function waitForWrites(count: number): Promise<void> {
+    while (writes.length < count) {
+      await new Promise<void>((resolve) => listeners.push(resolve));
     }
-    throw new Error('no usage lines');
+    await Promise.all(writes.map((w) => w.done));
+  }
+
+  function readLines(): any[] {
+    return fs.readdirSync(dir)
+      .filter((n) => n.endsWith('.jsonl'))
+      .flatMap((n) => fs.readFileSync(path.join(dir, n), 'utf8').split('\n').filter(Boolean))
+      .map((l) => JSON.parse(l));
+  }
+
+  // Log writes are independent and may finish in either order; identify entries by content.
+  async function lines(): Promise<any[]> {
+    await waitForWrites(2);
+    const rows = readLines();
+    expect(rows).toHaveLength(2);
+    const key = (row: any) => row.self || row.device === 'desktop' ? 1 : 0;
+    return rows.sort((a, b) => key(a) - key(b));
   }
 
   it('records looked-up accounts, flags excluded ones as self, never stores visitor info', async () => {
@@ -160,20 +195,29 @@ describe('usage log lines', () => {
     app.use(express.json());
     installApiGuard(app);
     app.get('/players/:membershipId/activities', (_q, s) => { s.json({ activities: [], coverage: { source: 'archive', level: 'partial' } }); });
-    const before = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.endsWith('.jsonl')).reduce((n, f) => n + fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean).length, 0) : 0;
+    const before = readLines().length;
     const req = request(app).get('/players/111111111/activities');
     if (header !== undefined) req.set('X-DC-Client', header);
     await req;
-    for (let i = 0; i < 40; i++) {
-      const f = fs.readdirSync(dir).find((n) => n.endsWith('.jsonl'));
-      if (f) {
-        const rows = fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean);
-        if (rows.length > before) return JSON.parse(rows[rows.length - 1]);
-      }
-      await new Promise((r) => setTimeout(r, 25));
-    }
-    throw new Error('no usage line');
+    await waitForWrites(before + 1);
+    const rows = readLines();
+    expect(rows).toHaveLength(before + 1);
+    return rows[rows.length - 1];
   }
+
+  it('records both lookups when the second log write finishes first', async () => {
+    reverseWrites = true;
+    const app = express();
+    installApiGuard(app);
+    app.get('/players/:membershipId/activities', (_q, s) => { s.json({ activities: [] }); });
+    await request(app).get('/players/111111111/activities?game=D2');
+    await request(app).get('/players/222222222/activities?game=D1');
+    await waitForWrites(2);
+    expect(readLines().map((l) => l.membership_ids[0])).toEqual(['222222222', '111111111']);
+    const rows = await lines();
+    expect(rows.map((l) => l.game).sort()).toEqual(['D1', 'D2']);
+    expect(rows.map((l) => l.membership_ids[0]).sort()).toEqual(['111111111', '222222222']);
+  });
 
   it('labels web, bot, and anything else as other, and never stores the raw header', async () => {
     expect(clientSource('web')).toBe('web');

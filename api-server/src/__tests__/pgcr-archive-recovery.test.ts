@@ -10,6 +10,7 @@ import * as os from 'os';
 import * as path from 'path';
 import express, { Express } from 'express';
 import request from 'supertest';
+import { CONTROLLED_SQL, controlledQuery, deferred, lookupClock, until } from './helpers/lookup-clock';
 import { ArchiveService, instanceIdPredicate } from '../services/archive.service';
 import { WatermarkService } from '../services/watermark.service';
 import { createDcPgcrRouter } from '../routes/dc-pgcr.routes';
@@ -23,18 +24,10 @@ const COLLIDE_ID = '500000123';
 /** In no archive file. */
 const MISSING_ID = '17399999999';
 const MID = { d2a: '7001', d2b: '7002', d1a: '2001', d1b: '2002', x1: '9001', x2: '9002' };
-/** ~1-2s of CPU on one DuckDB; long enough to outlive a 300ms lookup deadline. */
-const SLOW_SQL = 'SELECT sum(hash(i)) AS s FROM range(90000000) t(i)';
+/** A query held by the test until it is explicitly released. */
+const SLOW_SQL = CONTROLLED_SQL;
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-async function waitFor(predicate: () => boolean, timeoutMs = 5000): Promise<void> {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > timeoutMs) throw new Error('waitFor timed out');
-    await sleep(10);
-  }
-}
+const waitFor = (predicate: () => boolean): Promise<void> => until(predicate);
 
 describe('pgcr archive instance lookup recovery', () => {
   let tmp: string;
@@ -82,15 +75,33 @@ describe('pgcr archive instance lookup recovery', () => {
     internals().instanceCancelGraceMs = 50;
   });
 
+  let cleanup: Array<() => void> = [];
+  function control() {
+    const query = controlledQuery(svc);
+    const clock = lookupClock();
+    cleanup.push(() => {
+      query.releaseAll();
+      clock.restore();
+      query.restore();
+    });
+    return { query, clock };
+  }
+  async function expire(clock: ReturnType<typeof lookupClock>, query: ReturnType<typeof controlledQuery>) {
+    await query.started;
+    await clock.advance(internals().instanceLookupTimeoutMs);
+    await clock.advance(internals().instanceCancelGraceMs);
+  }
+
   afterEach(async () => {
+    for (const fn of cleanup.splice(0)) fn();
+    await until(() => !(svc as any).instanceDbReset);
     jest.restoreAllMocks();
-    // Let any still-running background scan finish before dropping the handles.
-    await sleep(50);
   });
 
   describe('timeout -> reset -> recovery', () => {
     it('recovers the archived game on the next lookup after a timeout resets the instance DuckDB', async () => {
       internals().instanceLookupTimeoutMs = 300;
+      const { query, clock } = control();
       const original = internals().queryInstanceFromLeanFile.bind(svc);
       let slowQuery: Promise<unknown> = Promise.resolve();
       let slowOnce = true;
@@ -104,26 +115,32 @@ describe('pgcr archive instance lookup recovery', () => {
       });
 
       const dbBefore = internals().instanceDb;
-      const nullSightings: number[] = [];
-      const sampler = setInterval(() => {
-        if (!internals().instanceDb) nullSightings.push(Date.now());
-      }, 1);
+      let missingHandle = false;
+      const originalReset = internals().resetInstanceDuckDb.bind(svc);
+      jest.spyOn(internals(), 'resetInstanceDuckDb').mockImplementation(async (...args: unknown[]) => {
+        missingHandle = missingHandle || !internals().instanceDb;
+        const result = await originalReset(...args);
+        missingHandle = missingHandle || !internals().instanceDb;
+        return result;
+      });
 
-      const started = Date.now();
-      const first = await svc.getActivitiesByInstanceId(D2_ARCHIVED, 'D2');
-      const waited = Date.now() - started;
+      const pending = svc.getActivitiesByInstanceId(D2_ARCHIVED, 'D2');
+      await expire(clock, query);
+      const first = await pending;
       expect(first).toEqual([]); // timeout is a miss for that caller only
-      expect(waited).toBeLessThan(1500); // did not wait for the slow scan
+      expect(query.active).toBe(1); // returned before the blocked scan finished
 
       await waitFor(() => internals().instanceDb !== dbBefore); // swapped to a fresh handle
+      query.releaseAll();
       await slowQuery.catch(() => undefined);
+      expect(internals().instanceDb).not.toBeNull();
+      clock.restore();
       internals().instanceLookupTimeoutMs = 10_000;
       const second = await svc.getActivitiesByInstanceId(D2_ARCHIVED, 'D2');
-      clearInterval(sampler);
 
       expect(second).toHaveLength(2);
       expect(second.every((r) => r.game === 'D2' && r.instance_id === D2_ARCHIVED)).toBe(true);
-      expect(nullSightings).toEqual([]); // never a window with no instance DuckDB
+      expect(missingHandle).toBe(false); // never a window with no instance DuckDB
     });
 
     it('never throws "Archive not available" because the instance DuckDB is missing; it re-initialises', async () => {
@@ -138,6 +155,7 @@ describe('pgcr archive instance lookup recovery', () => {
 
     it('keeps the previous handle when a replacement cannot be built, then recovers on a later lookup', async () => {
       internals().instanceLookupTimeoutMs = 300;
+      const { query, clock } = control();
       const original = internals().queryInstanceFromLeanFile.bind(svc);
       let slowQuery: Promise<unknown> = Promise.resolve();
       let slowOnce = true;
@@ -152,13 +170,16 @@ describe('pgcr archive instance lookup recovery', () => {
       const create = jest.spyOn(internals(), 'createInstanceDb').mockRejectedValue(new Error('create failed'));
 
       const dbBefore = internals().instanceDb;
-      expect(await svc.getActivitiesByInstanceId(D2_ARCHIVED, 'D2')).toEqual([]);
-      await waitFor(() => create.mock.calls.length >= 2); // reset tried and gave up
-      await sleep(20);
+      const pending = svc.getActivitiesByInstanceId(D2_ARCHIVED, 'D2');
+      await expire(clock, query);
+      expect(await pending).toEqual([]);
+      await waitFor(() => create.mock.calls.length >= 2 && !internals().instanceDbReset); // reset tried and gave up
       expect(internals().instanceDb).toBe(dbBefore); // old handle kept, never nulled
       expect(internals().instanceDbRetryAfter).toBeGreaterThan(0);
 
       create.mockRestore();
+      query.releaseAll();
+      clock.restore();
       internals().instanceDbRetryAfter = 0;
       await slowQuery.catch(() => undefined);
       const rows = await svc.getActivitiesByInstanceId(D2_ARCHIVED, 'D2');
@@ -173,9 +194,7 @@ describe('pgcr archive instance lookup recovery', () => {
 
       await expect(svc.getActivitiesByInstanceId(D2_ARCHIVED, 'D2')).rejects.toThrow(/Instance DuckDB unavailable/);
       const callsAfterFirst = create.mock.calls.length;
-      const t0 = Date.now();
       await expect(svc.getActivitiesByInstanceId(D2_ARCHIVED, 'D2')).rejects.toThrow(/unavailable/);
-      expect(Date.now() - t0).toBeLessThan(200);
       expect(create.mock.calls.length).toBe(callsAfterFirst); // cooldown: no hammering
 
       create.mockRestore();
@@ -191,14 +210,19 @@ describe('pgcr archive instance lookup recovery', () => {
       const dbBefore = internals().instanceDb;
       const all = jest.spyOn(dbBefore, 'all');
 
-      const blocker: Promise<void> = internals().enqueueInstanceDb(() => sleep(800));
-      const started = Date.now();
-      const rows = await svc.getActivitiesByInstanceId(D2_ARCHIVED, 'D2');
+      const release = deferred();
+      const clock = lookupClock();
+      cleanup.push(() => { release.resolve(); clock.restore(); });
+      const blocker: Promise<void> = internals().enqueueInstanceDb(() => release.promise);
+      const pending = svc.getActivitiesByInstanceId(D2_ARCHIVED, 'D2');
+      await clock.advance(300);
+      const rows = await pending;
       expect(rows).toEqual([]);
-      expect(Date.now() - started).toBeLessThan(700);
 
+      release.resolve();
       await blocker;
-      await sleep(100);
+      await internals().enqueueInstanceDb(async () => undefined);
+      clock.restore();
       expect(reset).not.toHaveBeenCalled();
       expect(internals().instanceDb).toBe(dbBefore); // warm handle kept
       expect(all).not.toHaveBeenCalled(); // the cancelled lookup leaked no query
@@ -321,6 +345,7 @@ describe('pgcr archive instance lookup recovery', () => {
     it('archives stay available after a timeout reset (request after recovery is served from the archive)', async () => {
       const { app, getBungiePgcr } = makeApp();
       internals().instanceLookupTimeoutMs = 300;
+      const { query, clock } = control();
       const original = internals().queryInstanceFromLeanFile.bind(svc);
       let slowQuery: Promise<unknown> = Promise.resolve();
       let slowOnce = true;
@@ -334,10 +359,14 @@ describe('pgcr archive instance lookup recovery', () => {
       });
       const dbBefore = internals().instanceDb;
 
-      const slow = await request(app).get(`/pgcr/${D2_ARCHIVED}?game=D2&archiveOnly=1`);
+      const pending = request(app).get(`/pgcr/${D2_ARCHIVED}?game=D2&archiveOnly=1`).then((response) => response);
+      await expire(clock, query);
+      const slow = await pending;
       expect(slow.status).toBe(404); // timed out: a miss, never a hang
       await waitFor(() => internals().instanceDb !== dbBefore);
+      query.releaseAll();
       await slowQuery.catch(() => undefined);
+      clock.restore();
       internals().instanceLookupTimeoutMs = 10_000;
 
       const after = await request(app).get(`/pgcr/${D2_ARCHIVED}?game=D2&archiveOnly=1`);
