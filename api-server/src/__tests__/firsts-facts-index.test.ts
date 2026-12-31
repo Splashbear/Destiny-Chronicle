@@ -7,6 +7,7 @@ import {
   listSourceFiles,
   readManifest,
   validateSegment,
+  acquireLock,
   FIRSTS_BUCKETS,
 } from '../services/firsts-facts-index';
 import { isFirstsCandidate, D1_RAID_HASHES, D2_RAID_DUNGEON_HASHES } from '../services/firsts-activity-filters';
@@ -217,5 +218,137 @@ describe('facts build', () => {
     expect(rows.every((r) => r[9] === false)).toBe(true);
     expect(rows.map((r) => Number(r[12]))).toEqual([2, 2]);
     expect(rows.map((r) => Number(r[13]))).toEqual([3, 3]);
+  });
+});
+
+describe('review fixes', () => {
+  const raid = 2122313384;
+
+  async function writeTypedRoot(dir: string, periodType: string, rows: Array<[number, string, string, string, number | null]>): Promise<void> {
+    const inst = await DuckDBInstance.create(':memory:');
+    const c = await inst.connect();
+    await c.run("SET TimeZone='UTC'");
+    await c.run(
+      'CREATE TABLE t(instance_id BIGINT, period ' + periodType + ', activity_hash UINTEGER, mode SMALLINT, membership_id VARCHAR, membership_type TINYINT, character_id VARCHAR, completed BOOLEAN, deaths INTEGER, duration_seconds INTEGER)'
+    );
+    for (const [iid, period, mid, ch, deaths] of rows) {
+      await c.run(
+        "INSERT INTO t VALUES (" + iid + ", '" + period + "'::" + periodType + ", " + raid + ", 4, '" + mid + "', 3, '" + ch + "', true, " + (deaths === null ? 'NULL' : deaths) + ', 600)'
+      );
+    }
+    const buckets = (await c.runAndReadAll("SELECT DISTINCT CAST(hash(CAST(membership_id AS VARCHAR)) % 256 AS INTEGER) FROM t")).getRows();
+    for (const [b] of buckets) {
+      const d = path.join(dir, 'mid_bucket=' + b);
+      fs.mkdirSync(d, { recursive: true });
+      await c.run(
+        "COPY (SELECT * FROM t WHERE CAST(hash(CAST(membership_id AS VARCHAR)) % 256 AS INTEGER) = " + b + ") TO '" +
+          path.join(d, 'instances.parquet').replace(/\\/g, '/') + "' (FORMAT parquet)"
+      );
+    }
+  }
+
+  async function periods(out: string): Promise<Array<[string, string, string]>> {
+    const glob = path.join(out, 'D2', 'seg=*', 'b=*', '*.parquet').replace(/\\/g, '/');
+    const r = await sql(
+      "SELECT instance_id::VARCHAR, typeof(period), strftime(period, '%Y-%m-%dT%H:%M:%S') FROM read_parquet('" + glob + "') ORDER BY instance_id"
+    );
+    return r.map((x) => [String(x[0]), String(x[1]), String(x[2])]);
+  }
+
+  test('stores period as a UTC timestamp that a non-UTC zone cannot shift', async () => {
+    const saved = process.env.TZ;
+    try {
+      for (const tz of ['America/New_York', 'Asia/Tokyo', 'Pacific/Honolulu']) {
+        process.env.TZ = tz;
+        const root = path.join(tmp, 'tz-' + tz.replace(/\//g, '_'));
+        await writeTypedRoot(root, 'TIMESTAMPTZ', [
+          [200, '2025-03-23 02:22:10+00', '1001', 'c1', 0],
+          [201, '2025-01-01 00:30:00+00', '1002', 'c2', 1],
+        ]);
+        const out = root + '-out';
+        await buildFirstsFacts({ out, roots: [{ game: 'D2', name: 'tz', path: root }], threads: 1 });
+        expect(await periods(out)).toEqual([
+          ['200', 'TIMESTAMP', '2025-03-23T02:22:10'],
+          ['201', 'TIMESTAMP', '2025-01-01T00:30:00'],
+        ]);
+      }
+      // VARCHAR periods with Z or an offset land on the same UTC instant; D1-style TIMESTAMP is kept as stored.
+      process.env.TZ = 'America/New_York';
+      const vroot = path.join(tmp, 'tz-varchar');
+      await writeTypedRoot(vroot, 'VARCHAR', [
+        [300, '2025-03-23T02:22:10.000Z', '1001', 'c1', 0],
+        [301, '2025-03-22T22:22:10-04:00', '1002', 'c2', 0],
+      ]);
+      const vout = vroot + '-out';
+      await buildFirstsFacts({ out: vout, roots: [{ game: 'D2', name: 'v', path: vroot }], threads: 1 });
+      expect(await periods(vout)).toEqual([
+        ['300', 'TIMESTAMP', '2025-03-23T02:22:10'],
+        ['301', 'TIMESTAMP', '2025-03-23T02:22:10'],
+      ]);
+      const droot = path.join(tmp, 'tz-d1');
+      fs.mkdirSync(path.join(droot, 'act'), { recursive: true });
+      const inst = await DuckDBInstance.create(':memory:');
+      const c = await inst.connect();
+      const d = path.join(droot, 'act', 'mid_bucket=0');
+      fs.mkdirSync(d, { recursive: true });
+      await c.run(
+        "COPY (SELECT 5001146524::BIGINT AS instance_id, TIMESTAMP '2016-12-31 23:30:00' AS period, 3801607287::UINTEGER AS activity_hash, 4::SMALLINT AS mode, '2001' AS membership_id, 1::TINYINT AS membership_type, 'k1' AS character_id, false AS completed, 2 AS deaths) TO '" +
+          path.join(d, 'instances.parquet').replace(/\\/g, '/') + "' (FORMAT parquet)"
+      );
+      const dout = path.join(tmp, 'tz-d1-out');
+      await buildFirstsFacts({ out: dout, roots: [{ game: 'D1', name: 'b6', path: droot }], threads: 1 });
+      const dg = path.join(dout, 'D1', 'seg=*', 'b=*', '*.parquet').replace(/\\/g, '/');
+      const dr = await sql("SELECT typeof(period), strftime(period, '%Y-%m-%dT%H:%M:%S') FROM read_parquet('" + dg + "')");
+      expect([String(dr[0][0]), String(dr[0][1])]).toEqual(['TIMESTAMP', '2016-12-31T23:30:00']);
+    } finally {
+      if (saved === undefined) delete process.env.TZ;
+      else process.env.TZ = saved;
+    }
+  }, 60000);
+
+  test('team deaths sums deaths, counting each membership once and summing its character rows', async () => {
+    const root = path.join(tmp, 'sum-root');
+    await writeTypedRoot(root, 'VARCHAR', [
+      [400, '2025-03-23T02:22:10.000Z', '1001', 'c1', 2],
+      [400, '2025-03-23T02:22:10.000Z', '1002', 'c2', 3],
+      // same membership, second character row with its own deaths: summed, membership counted once
+      [400, '2025-03-23T02:22:10.000Z', '1002', 'c9', 4],
+      // exact repeat of one character row: collapsed, not double counted
+      [400, '2025-03-23T02:22:10.000Z', '1001', 'c1', 2],
+      [400, '2025-03-23T02:22:10.000Z', '1003', 'c3', 0],
+    ]);
+    const out = path.join(tmp, 'sum-out');
+    const m = await buildFirstsFacts({ out, roots: [{ game: 'D2', name: 's', path: root }], threads: 1 });
+    expect(m.segments[0].rows).toBe(4);
+    const glob = path.join(out, 'D2', 'seg=*', 'b=*', '*.parquet').replace(/\\/g, '/');
+    const r = await sql("SELECT DISTINCT roster_size, team_deaths FROM read_parquet('" + glob + "')");
+    expect(r.map((x) => [Number(x[0]), Number(x[1])])).toEqual([[3, 9]]);
+  }, 60000);
+
+  test('records the DuckDB version and refuses to extend an index built with another version', async () => {
+    const root = path.join(tmp, 'ver-root');
+    await writeTypedRoot(root, 'VARCHAR', [[500, '2025-03-23T02:22:10.000Z', '1001', 'c1', 0]]);
+    const out = path.join(tmp, 'ver-out');
+    const m = await buildFirstsFacts({ out, roots: [{ game: 'D2', name: 'a', path: root }], threads: 1 });
+    const v = String((await sql('SELECT version()'))[0][0]);
+    expect(m.duckdbVersion).toBe(v);
+    const mp = path.join(out, 'manifest.json');
+    const saved = JSON.parse(fs.readFileSync(mp, 'utf8'));
+    saved.duckdbVersion = 'v0.0.0-other';
+    fs.writeFileSync(mp, JSON.stringify(saved));
+    const root2 = path.join(tmp, 'ver-root2');
+    await writeTypedRoot(root2, 'VARCHAR', [[501, '2025-03-23T02:22:10.000Z', '1001', 'c1', 0]]);
+    await expect(
+      buildFirstsFacts({ out, roots: [{ game: 'D2', name: 'a', path: root }, { game: 'D2', name: 'b', path: root2 }], threads: 1 })
+    ).rejects.toThrow('DuckDB v0.0.0-other');
+  }, 60000);
+
+  test('lock is exclusive and a stale lock from a dead process is replaced', () => {
+    const lock = path.join(tmp, 'lock.json');
+    acquireLock(lock);
+    expect(() => acquireLock(lock)).toThrow('Another Firsts facts build is running');
+    fs.writeFileSync(lock, JSON.stringify({ pid: 2147483000, at: new Date().toISOString() }));
+    acquireLock(lock);
+    expect(JSON.parse(fs.readFileSync(lock, 'utf8')).pid).toBe(process.pid);
   });
 });

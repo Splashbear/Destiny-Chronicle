@@ -24,7 +24,6 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import crypto from 'crypto';
-import { spawn } from 'child_process';
 import { DuckDBInstance, DuckDBConnection } from '@duckdb/node-api';
 import {
   FIRSTS_FILTER_VERSION,
@@ -32,7 +31,7 @@ import {
   type FirstsGame,
 } from './firsts-activity-filters';
 
-export const FIRSTS_FACTS_FORMAT_VERSION = 1;
+export const FIRSTS_FACTS_FORMAT_VERSION = 2;
 export const FIRSTS_BUCKETS = 256;
 
 export interface RootSpec {
@@ -73,6 +72,8 @@ export interface FactsManifest {
   filterVersion: number;
   buckets: number;
   bucketRule: string;
+  /** DuckDB version() that built the index; the bucket rule depends on its hash(). */
+  duckdbVersion: string;
   publishedAt: string;
   segments: SegmentRecord[];
 }
@@ -93,6 +94,8 @@ interface Progress {
   formatVersion: number;
   filterVersion: number;
   roots: Record<string, RootProgress>;
+  /** DuckDB version that wrote the staged work; staged buckets must not mix versions. */
+  duckdbVersion?: string;
 }
 
 export const BUCKET_RULE = 'hash(CAST(membership_id AS VARCHAR)) % 256';
@@ -172,6 +175,8 @@ async function openDb(opts: BuildOptions): Promise<{ conn: DuckDBConnection; clo
     preserve_insertion_order: 'false',
   });
   const conn = await inst.connect();
+  // Periods are stored as UTC wall-clock timestamps; never let the session or machine zone shift them.
+  await conn.run("SET TimeZone='UTC'");
   return { conn, close: () => { try { conn.closeSync(); } catch { /* ignore */ } } };
 }
 
@@ -227,6 +232,26 @@ function rmDir(p: string): void {
   fs.rmSync(p, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }
 
+/**
+ * Period as a UTC TIMESTAMP (no time zone attached), independent of session and machine zone.
+ * - TIMESTAMP (D1 roots): stored as UTC wall-clock; kept as is.
+ * - VARCHAR (D2 roots): ISO text. Text with Z or an offset is converted to UTC; text without a zone is read as UTC.
+ * - TIMESTAMP WITH TIME ZONE: converted to UTC.
+ */
+export function periodUtcSql(periodType: string): string {
+  if (periodType.includes('WITH TIME ZONE') || periodType === 'TIMESTAMPTZ') {
+    return "CASE WHEN period IS NULL THEN NULL ELSE CAST(period AT TIME ZONE 'UTC' AS TIMESTAMP) END";
+  }
+  if (periodType.startsWith('TIMESTAMP')) return 'CAST(period AS TIMESTAMP)';
+  const txt = 'CAST(period AS VARCHAR)';
+  return (
+    'CASE WHEN period IS NULL THEN NULL ' +
+    "WHEN regexp_matches(" + txt + ", '(Z|[+-][0-9]{2}(:?[0-9]{2})?)$') " +
+    "THEN CAST(CAST(" + txt + " AS TIMESTAMPTZ) AT TIME ZONE 'UTC' AS TIMESTAMP) " +
+    'ELSE CAST(' + txt + ' AS TIMESTAMP) END'
+  );
+}
+
 /** Columns kept from the source. Optional columns are filled with NULL when a root lacks them. */
 async function extractChunk(
   conn: DuckDBConnection,
@@ -238,13 +263,14 @@ async function extractChunk(
   const desc = await rows(conn, 'DESCRIBE SELECT * FROM read_parquet([' + list + '], union_by_name=true)');
   const cols = new Set(desc.map((d) => String(d[0])));
   const opt = (c: string, t: string) => (cols.has(c) ? c : 'CAST(NULL AS ' + t + ') AS ' + c);
-  const period = "CASE WHEN period IS NULL THEN NULL ELSE CAST(period AS VARCHAR) END AS period";
+  const periodType = String(desc.find((d) => String(d[0]) === 'period')?.[1] ?? '').toUpperCase();
+  const period = periodUtcSql(periodType) + ' AS period';
   const where = firstsCandidateSql(root.game);
   const sourceRows = await scalar(conn, 'SELECT count(*) FROM read_parquet([' + list + '], union_by_name=true)');
   const tmp = dest + '.tmp';
   await conn.run(
     'COPY (SELECT ' + sqlStr(root.game) + ' AS game, CAST(instance_id AS BIGINT) AS instance_id, ' + period + ', ' +
-      'CAST(activity_hash AS UINTEGER) AS activity_hash, ' + opt('director_activity_hash', 'UINTEGER') + ', ' +
+      'CAST(activity_hash AS UBIGINT) AS activity_hash, ' + opt('director_activity_hash', 'UBIGINT') + ', ' +
       'CAST(mode AS SMALLINT) AS mode, CAST(membership_id AS VARCHAR) AS membership_id, ' +
       'CAST(membership_type AS TINYINT) AS membership_type, CAST(character_id AS VARCHAR) AS character_id, ' +
       'CAST(completed AS BOOLEAN) AS completed, CAST(deaths AS INTEGER) AS deaths, ' +
@@ -260,6 +286,15 @@ async function extractChunk(
 /**
  * Group stage: dedupe repeated participant rows, then compute roster size (distinct
  * membership ids) and team deaths (sum of deaths over the instance's participants).
+ *
+ * Duplicate handling, per instance and membership, deterministic:
+ * - Rows with the same instance, membership and character are repeats: one is kept,
+ *   preferring a completed row, then the higher deaths.
+ * - Rows of the same membership with different character ids are all kept as stored rows.
+ *   For team deaths, that membership contributes the SUM of deaths over its kept rows.
+ *   Roster size still counts the membership once.
+ * - A missing deaths value counts as 0 in the sum; deaths_missing counts memberships
+ *   whose kept rows all have no deaths value.
  * Done per instance band so memory stays bounded; an instance never spans bands of
  * different roots because roots are instance-id ranges.
  */
@@ -273,7 +308,7 @@ async function groupStage(conn: DuckDBConnection, root: RootSpec, staging: strin
     await conn.run(
       'COPY (WITH src AS (SELECT * FROM read_parquet(' + sqlStr(ex) + ') WHERE instance_id % ' + bands + ' = ' + band + '), ' +
         'd AS (SELECT * FROM src QUALIFY row_number() OVER (PARTITION BY instance_id, membership_id, character_id ORDER BY completed DESC NULLS LAST, deaths DESC NULLS LAST) = 1), ' +
-        "p AS (SELECT instance_id, membership_id, max(deaths) AS deaths FROM d WHERE membership_id IS NOT NULL AND membership_id <> '' AND membership_id <> '0' GROUP BY instance_id, membership_id), " +
+        "p AS (SELECT instance_id, membership_id, CASE WHEN count(deaths) = 0 THEN NULL ELSE sum(deaths) END AS deaths FROM d WHERE membership_id IS NOT NULL AND membership_id <> '' AND membership_id <> '0' GROUP BY instance_id, membership_id), " +
         'g AS (SELECT instance_id, count(*)::INTEGER AS roster_size, CAST(sum(coalesce(deaths, 0)) AS INTEGER) AS team_deaths, ' +
         'count(*) FILTER (WHERE deaths IS NULL)::INTEGER AS deaths_missing FROM p GROUP BY instance_id) ' +
         'SELECT d.*, coalesce(g.roster_size, 0) AS roster_size, coalesce(g.team_deaths, 0) AS team_deaths, coalesce(g.deaths_missing, 0) AS deaths_missing ' +
@@ -296,13 +331,40 @@ async function bucketStage(conn: DuckDBConnection, staging: string): Promise<voi
   );
 }
 
+/** Create the lock atomically (exclusive create), so two builds started together cannot both proceed. */
+export function acquireLock(lockFile: string): void {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const fd = fs.openSync(lockFile, 'wx');
+      fs.writeSync(fd, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
+      fs.closeSync(fd);
+      return;
+    } catch (e: any) {
+      if (e?.code !== 'EEXIST') throw e;
+      const lock = readJson<{ pid: number }>(lockFile);
+      if (!lock) {
+        // Either another build is writing the lock right now, or a crash left an empty file.
+        const age = Date.now() - fs.statSync(lockFile).mtimeMs;
+        if (age < 60_000) throw new Error('Another Firsts facts build is running');
+      } else if (isAlive(lock.pid)) {
+        throw new Error('Another Firsts facts build is running');
+      }
+      try { fs.unlinkSync(lockFile); } catch { /* retry */ }
+    }
+  }
+  throw new Error('Could not acquire the Firsts facts build lock');
+}
+
+export async function duckdbVersion(conn: DuckDBConnection): Promise<string> {
+  const r = await rows(conn, 'SELECT version()');
+  return String(r[0][0]);
+}
+
 export async function buildFirstsFacts(opts: BuildOptions): Promise<FactsManifest> {
   const log = opts.log ?? (() => {});
   fs.mkdirSync(path.join(opts.out, '_build'), { recursive: true });
   const lockFile = path.join(opts.out, '_build', 'lock.json');
-  const lock = readJson<{ pid: number }>(lockFile);
-  if (lock && lock.pid !== process.pid && isAlive(lock.pid)) throw new Error('Another Firsts facts build is running');
-  atomicWriteJson(lockFile, { pid: process.pid, at: new Date().toISOString() });
+  acquireLock(lockFile);
 
   const progressFile = path.join(opts.out, '_build', 'progress.json');
   let progress = readJson<Progress>(progressFile);
@@ -314,12 +376,34 @@ export async function buildFirstsFacts(opts: BuildOptions): Promise<FactsManifes
     filterVersion: FIRSTS_FILTER_VERSION,
     buckets: FIRSTS_BUCKETS,
     bucketRule: BUCKET_RULE,
+    duckdbVersion: '',
     publishedAt: '',
     segments: [],
   };
   if (manifest.formatVersion !== FIRSTS_FACTS_FORMAT_VERSION || manifest.filterVersion !== FIRSTS_FILTER_VERSION) {
     throw new Error('Published index uses a different format or filter version; build into a new folder');
   }
+  const vdb = await openDb(opts);
+  let version: string;
+  try {
+    version = await duckdbVersion(vdb.conn);
+  } finally {
+    vdb.close();
+  }
+  if (manifest.segments.length && manifest.duckdbVersion !== version) {
+    throw new Error(
+      'Published index was built with DuckDB ' + (manifest.duckdbVersion ?? 'unknown') + ' but this build uses ' + version +
+        '; the bucket rule depends on the DuckDB hash, so rebuild into a new folder'
+    );
+  }
+  manifest.duckdbVersion = version;
+  if (progress.duckdbVersion && progress.duckdbVersion !== version && Object.keys(progress.roots).length) {
+    throw new Error(
+      'Unfinished staging was built with DuckDB ' + progress.duckdbVersion + ' but this build uses ' + version +
+        '; rerun with --restart to rebuild the staged roots'
+    );
+  }
+  progress.duckdbVersion = version;
 
   let committed = 0;
   const chunkFiles = Math.max(1, opts.chunkFiles ?? 8);
@@ -517,4 +601,3 @@ export function setLowPriority(): void {
   }
 }
 
-export { spawn };
