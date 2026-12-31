@@ -81,15 +81,15 @@ describe('instance lookup metadata cache and root-scan diagnostics', () => {
     return String(rows[0].enabled);
   };
 
-  it('enables the parquet metadata cache and restores it after the instance DB is reset', async () => {
+  it('keeps the parquet metadata cache off, including after the instance DB is reset', async () => {
     const first = internal.instanceDb;
-    expect(await cacheSetting(first)).toBe('true');
+    expect(await cacheSetting(first)).toBe('false');
     const before = await svc.getActivitiesByInstanceId(INSTANCE, 'D2');
     expect(before).toHaveLength(2);
 
     await internal.resetInstanceDuckDb('timeout');
     expect(internal.instanceDb).not.toBe(first);
-    expect(await cacheSetting(internal.instanceDb)).toBe('true');
+    expect(await cacheSetting(internal.instanceDb)).toBe('false');
 
     const after = await svc.getActivitiesByInstanceId(INSTANCE, 'D2');
     expect(after.map((r) => JSON.stringify(r)).sort()).toEqual(before.map((r) => JSON.stringify(r)).sort());
@@ -99,7 +99,7 @@ describe('instance lookup metadata cache and root-scan diagnostics', () => {
     internal.instanceDb = undefined;
     await previous?.close();
     const again = await svc.getActivitiesByInstanceId(INSTANCE, 'D2');
-    expect(await cacheSetting(internal.instanceDb)).toBe('true');
+    expect(await cacheSetting(internal.instanceDb)).toBe('false');
     expect(again).toHaveLength(2);
   });
 
@@ -226,7 +226,7 @@ describe.each([false, true])('parquet metadata cache invalidation (indexed=%s)',
     expect(freshDb).toBeDefined();
     expect(freshDb).not.toBe(originalDb);
     const setting = await freshDb!.all("SELECT current_setting('parquet_metadata_cache') AS enabled");
-    expect(String(setting[0].enabled)).toBe('true');
+    expect(String(setting[0].enabled)).toBe('false');
     expect(await names()).toEqual(['1000:after', '1001:before']);
 
     await svc.refreshGapRootRanges();

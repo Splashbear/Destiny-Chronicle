@@ -511,7 +511,7 @@ export class ArchiveService {
       await db.all(`SET threads=${threads}`);
       await db.all(`SET memory_limit='${memLimit.replace(/'/g, '')}'`);
       // Every instance DuckDB, including replacements after a reset, is created here.
-      await db.all('SET parquet_metadata_cache=true');
+      await db.all('SET parquet_metadata_cache=false');
     } catch (error) {
       await db.close().catch(() => undefined);
       throw error;

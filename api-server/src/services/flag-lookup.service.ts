@@ -19,7 +19,7 @@ import { logger } from '../utils/logger';
  * - "sharp": Keep a record if either of its rules passes: A passes unless mode in 2,4,6,82;
  *   L passes only for mode 40. B (AL) is kept if A or L passes.
  * 
- * Memory usage: ~1.5MB per 131k flagged IDs per band (12 bytes each), loaded on-demand and cached.
+ * Memory usage: bands stay in the packed 12-byte record format, loaded on-demand and cached.
  */
 
 const BAND_SIZE = 10_000_000; // 10M IDs per band
@@ -58,7 +58,7 @@ export interface FlagLookupStats {
 export class FlagLookupService {
   private root: string;
   private filterMode: FilterMode;
-  private bandCache = new Map<number, FlagRecord[]>();
+  private bandCache = new Map<number, Buffer>();
   private stats: FlagLookupStats = {
     totalBands: 0,
     totalFlaggedIds: 0,
@@ -148,7 +148,7 @@ export class FlagLookupService {
    * Load a band from disk or cache.
    * Returns null if band file doesn't exist.
    */
-  private loadBand(bandId: number): FlagRecord[] | null {
+  private loadBand(bandId: number): Buffer | null {
     const cached = this.bandCache.get(bandId);
     if (cached) {
       this.stats.cacheHits++;
@@ -157,45 +157,38 @@ export class FlagLookupService {
 
     this.stats.cacheMisses++;
 
-    const bandFile = path.join(this.root, `band_${bandId}.bin`);
+    const bandFile = path.join(this.root, 'band_' + bandId + '.bin');
     if (!fs.existsSync(bandFile)) {
       return null;
     }
 
     try {
       const buffer = fs.readFileSync(bandFile);
-      const count = buffer.length / RECORD_SIZE;
-      const band: FlagRecord[] = [];
+      const count = Math.floor(buffer.length / RECORD_SIZE);
+      let previous: bigint | null = null;
+      let sorted = true;
 
       for (let i = 0; i < count; i++) {
         const offset = i * RECORD_SIZE;
         const id = buffer.readBigUInt64LE(offset);
-        const mode = buffer.readUInt8(offset + 8);
         const ruleCode = buffer.readUInt8(offset + 9);
-        const rule: 'A' | 'L' | 'B' | '?' =
-          ruleCode === 0x41 ? 'A' : ruleCode === 0x4C ? 'L' : ruleCode === 0x42 ? 'B' : '?';
-
-        if (rule === '?') {
+        if (ruleCode !== 0x41 && ruleCode !== 0x4c && ruleCode !== 0x42) {
           logger.warn('Invalid rule code in band file', { bandId, offset, ruleCode });
-          continue;
         }
-
-        band.push({ id, mode, rule });
+        if (previous !== null && id <= previous) sorted = false;
+        previous = id;
       }
 
-      // Verify sorted (should be from converter)
-      for (let i = 1; i < band.length; i++) {
-        if (band[i].id <= band[i - 1].id) {
-          logger.warn('Band not sorted, will not cache', { bandId, bandFile });
-          return band; // Don't cache unsorted data
-        }
+      if (!sorted) {
+        logger.warn('Band not sorted, will not cache', { bandId, bandFile });
+        return buffer;
       }
 
-      this.bandCache.set(bandId, band);
+      this.bandCache.set(bandId, buffer);
       this.stats.loadedBands = this.bandCache.size;
 
-      logger.debug('Loaded flag band', { bandId, count: band.length });
-      return band;
+      logger.debug('Loaded flag band', { bandId, count });
+      return buffer;
     } catch (error) {
       logger.error('Failed to load flag band', { error, bandId, bandFile });
       return null;
@@ -203,19 +196,26 @@ export class FlagLookupService {
   }
 
   /**
-   * Binary search for an ID in a sorted band.
+   * Binary search for an ID in a sorted packed band.
    * Returns the record if found, null otherwise.
    */
-  private binarySearch(band: FlagRecord[], target: bigint): FlagRecord | null {
+  private binarySearch(band: Buffer, target: bigint): FlagRecord | null {
+    const count = Math.floor(band.length / RECORD_SIZE);
     let left = 0;
-    let right = band.length - 1;
+    let right = count - 1;
 
     while (left <= right) {
       const mid = Math.floor((left + right) / 2);
-      const midVal = band[mid].id;
+      const offset = mid * RECORD_SIZE;
+      const midVal = band.readBigUInt64LE(offset);
 
       if (midVal === target) {
-        return band[mid];
+        const mode = band.readUInt8(offset + 8);
+        const ruleCode = band.readUInt8(offset + 9);
+        const rule: 'A' | 'L' | 'B' | '?' =
+          ruleCode === 0x41 ? 'A' : ruleCode === 0x4c ? 'L' : ruleCode === 0x42 ? 'B' : '?';
+        if (rule === '?') return null;
+        return { id: midVal, mode, rule };
       } else if (midVal < target) {
         left = mid + 1;
       } else {
@@ -225,7 +225,6 @@ export class FlagLookupService {
 
     return null;
   }
-
   /**
    * Get current statistics for monitoring.
    */
