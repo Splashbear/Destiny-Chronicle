@@ -50,6 +50,10 @@ export interface GuardianFirstsLoadHost {
 @Injectable({ providedIn: 'root' })
 export class GuardianFirstsLoadService {
   private lookupGeneration = 0;
+  /** Accounts (per generation) still loading Firsts, so one account finishing cannot clear a sibling's loading state. */
+  private readonly activeLoads = new Map<number, number>();
+  /** Accounts currently waiting on a server Firsts build (202). */
+  private readonly checkingKeys = new Set<string>();
 
   constructor(
     private activityDb: ActivityDbService,
@@ -59,6 +63,13 @@ export class GuardianFirstsLoadService {
   /** Cancel any in-flight server Firsts poll when the user switches lookup. */
   cancelPendingServerFirsts(): void {
     this.lookupGeneration++;
+    this.checkingKeys.clear();
+  }
+
+  private setChecking(host: GuardianFirstsLoadHost, key: string, checking: boolean): void {
+    if (checking) this.checkingKeys.add(key);
+    else this.checkingKeys.delete(key);
+    host.setCheckingServerFirsts?.(this.checkingKeys.size > 0);
   }
 
   async loadDungeonSoloFirsts(
@@ -86,7 +97,10 @@ export class GuardianFirstsLoadService {
     host: GuardianFirstsLoadHost,
     player: PlayerSearchDisplay
   ): Promise<void> {
-    const gen = ++this.lookupGeneration;
+    // Read (never bump) the generation: all accounts of one multi-account load share it.
+    // Only cancelPendingServerFirsts() bumps it, on a new search/reset.
+    const gen = this.lookupGeneration;
+    this.activeLoads.set(gen, (this.activeLoads.get(gen) ?? 0) + 1);
     host.setLoadingGuardianFirsts(true);
     const game = host.isD1Player(player) ? 'D1' : 'D2';
     try {
@@ -184,9 +198,12 @@ export class GuardianFirstsLoadService {
       host.bumpFirstEverActivities();
       host.rebuildAggregateGuardianFirstsFromMap();
     } finally {
+      const remaining = Math.max(0, (this.activeLoads.get(gen) ?? 1) - 1);
+      if (remaining === 0) this.activeLoads.delete(gen);
+      else this.activeLoads.set(gen, remaining);
       if (gen === this.lookupGeneration) {
-        host.setCheckingServerFirsts?.(false);
-        host.setLoadingGuardianFirsts(false);
+        this.setChecking(host, game + ':' + player.membershipType + ':' + player.membershipId, false);
+        if (remaining === 0) host.setLoadingGuardianFirsts(false);
       }
       host.updatePlatformTabs();
       host.checkAndShowAnniversaryBanner();
@@ -207,25 +224,28 @@ export class GuardianFirstsLoadService {
     gen: number
   ): Promise<any | null> {
     if (!this.archiveApi) return null;
+    const checkKey = game + ':' + membershipType + ':' + membershipId;
     const maxPolls = 12;
     for (let attempt = 0; attempt < maxPolls; attempt++) {
       if (gen !== this.lookupGeneration) return null;
       const res = await this.archiveApi.fetchServerFirsts(game, membershipType, membershipId);
       if (gen !== this.lookupGeneration) return null;
       if (!res) {
-        host.setCheckingServerFirsts?.(false);
+        this.setChecking(host, checkKey, false);
         return null;
       }
       if (res.status === 200) {
-        host.setCheckingServerFirsts?.(false);
+        this.setChecking(host, checkKey, false);
+        // Incomplete (unproven) server summaries are not used; fall back to the client path.
+        if (res.summary?.fill?.incomplete) return null;
         return res.summary;
       }
-      host.setCheckingServerFirsts?.(true);
+      this.setChecking(host, checkKey, true);
       host.detectChanges();
       const waitMs = Math.max(1000, Math.min(4000, res.retryAfterMs || 2000));
       await new Promise<void>((r) => setTimeout(r, waitMs));
     }
-    host.setCheckingServerFirsts?.(false);
+    this.setChecking(host, checkKey, false);
     return null;
   }
 }

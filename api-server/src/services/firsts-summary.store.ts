@@ -47,6 +47,11 @@ export type FirstsLookupResult =
       refreshing: boolean;
     }
   | {
+      status: 'failed';
+      game: FirstsGame;
+      retryAfterMs: number;
+    }
+  | {
       status: 'building';
       key: string;
       game: FirstsGame;
@@ -154,7 +159,6 @@ export class FirstsSummaryStore {
         game: req.game,
         membershipType: req.membershipType,
         membershipId: req.membershipId,
-        at: new Date(this.now()).toISOString(),
       });
       fs.appendFileSync(this.requestsPath, line + '\n', 'utf8');
     } catch {
@@ -232,18 +236,27 @@ export class FirstsSummaryStore {
         };
         const res = await computeFullAccountFirsts(computeOpts);
         const prev = this.readCached(key);
-        if (prev && !prev.fill?.incomplete && res.summary.fill.incomplete) {
-          logger.warn('[Firsts] Keeping previous verified summary after incomplete refresh', { key });
-          resolveJob(prev);
-        } else {
+        if (res.summary.fill.incomplete) {
+          // Unproven result: never let it replace a verified summary, and back off before retrying.
+          this.lastFailed.set(key, this.now());
+          if (prev && !prev.fill?.incomplete) {
+            logger.warn('[Firsts] Keeping previous verified summary after incomplete refresh', {
+              game: req.game,
+            });
+            resolveJob(prev);
+            return;
+          }
           this.writeCached(res.summary);
-          this.lastFailed.delete(key);
           resolveJob(res.summary);
+          return;
         }
+        this.writeCached(res.summary);
+        this.lastFailed.delete(key);
+        resolveJob(res.summary);
       } catch (err: any) {
         job.error = String(err?.message || err);
         this.lastFailed.set(key, this.now());
-        logger.warn('[Firsts] Summary build failed', { key, error: job.error });
+        logger.warn('[Firsts] Summary build failed', { game: req.game, error: job.error });
         resolveJob(null);
       } finally {
         this.inflight.delete(key);
@@ -268,7 +281,9 @@ export class FirstsSummaryStore {
 
   async lookup(req: FirstsAccountRequest): Promise<FirstsLookupResult> {
     const key = summaryKey(req.game, req.membershipType, req.membershipId);
-    const cached = this.readCached(key);
+    const cachedRaw = this.readCached(key);
+    // An incomplete (unproven) summary is never served as ready.
+    const cached = cachedRaw && !cachedRaw.fill?.incomplete ? cachedRaw : null;
     if (cached) {
       const stale = this.isStale(cached);
       let refreshing = this.inflight.has(key);
@@ -282,14 +297,29 @@ export class FirstsSummaryStore {
       return { status: 'ready', summary: cached, stale, refreshing };
     }
 
-    const job = this.startBuild(req);
+    const lastFail = this.lastFailed.get(key) ?? 0;
+    const sinceFail = this.now() - lastFail;
+    let job = this.inflight.get(key);
+    if (!job) {
+      if (lastFail > 0 && sinceFail < FAILURE_BACKOFF_MS) {
+        return {
+          status: 'failed',
+          game: req.game,
+          retryAfterMs: Math.max(1000, FAILURE_BACKOFF_MS - sinceFail),
+        };
+      }
+      job = this.startBuild(req);
+    }
     if (this.waitMs > 0) {
       const winner = await Promise.race([
         job.promise.then((s) => ({ done: true as const, summary: s })),
         new Promise<{ done: false }>((r) => setTimeout(() => r({ done: false }), this.waitMs)),
       ]);
-      if (winner.done && winner.summary) {
+      if (winner.done && winner.summary && !winner.summary.fill?.incomplete) {
         return { status: 'ready', summary: winner.summary, stale: false, refreshing: false };
+      }
+      if (winner.done) {
+        return { status: 'failed', game: req.game, retryAfterMs: FAILURE_BACKOFF_MS };
       }
     }
 

@@ -50,6 +50,8 @@ export interface FirstsFillCoverage {
   pgcrsFromArchive: number;
   pgcrsFromBungie: number;
   pgcrsFailed: number;
+  /** True when the post-archive history could not be fully read (no Bungie client, privacy/not-found, page cap). */
+  historyIncomplete: boolean;
   incomplete: boolean;
 }
 
@@ -281,9 +283,10 @@ export async function fetchPostArchiveRaidDungeonHistory(
     activeCharacterIds: readonly string[];
     cutoffIid: bigint;
   }
-): Promise<FactsIndexRow[]> {
+): Promise<{ rows: FactsIndexRow[]; incomplete: boolean }> {
   const modes = opts.game === 'D1' ? [4] : [4, 82];
   const byKey = new Map<string, FactsIndexRow>();
+  let incomplete = false;
 
   for (const characterId of opts.activeCharacterIds) {
     for (const modeParam of modes) {
@@ -315,7 +318,11 @@ export async function fetchPostArchiveRaidDungeonHistory(
         try {
           resp = await b.get(url);
         } catch (e: any) {
-          if (/Privacy|NotFound/i.test(String(e?.errorStatus || e?.message || ''))) break;
+          if (/Privacy|NotFound/i.test(String(e?.errorStatus || e?.message || ''))) {
+            // History could not be read for this character/mode: the result is unproven, not complete.
+            incomplete = true;
+            break;
+          }
           throw e;
         }
 
@@ -373,11 +380,12 @@ export async function fetchPostArchiveRaidDungeonHistory(
         }
 
         if (reachedCutoff || acts.length < 250) break;
+        if (page === 199) incomplete = true; // page cap reached before the archive cutoff
       }
     }
   }
 
-  return [...byKey.values()];
+  return { rows: [...byKey.values()], incomplete };
 }
 
 /**
@@ -522,14 +530,20 @@ export async function computeFullAccountFirsts(
   opts.onProgress?.({ stage: 'bungie_history', updatedAt: new Date().toISOString() });
   const tHist = Date.now();
   let bungieRows: FactsIndexRow[] = [];
+  let historyIncomplete = false;
   if (bungie) {
-    bungieRows = await fetchPostArchiveRaidDungeonHistory(bungie, {
+    const hist = await fetchPostArchiveRaidDungeonHistory(bungie, {
       game: opts.game,
       membershipType,
       membershipId,
       activeCharacterIds,
       cutoffIid: coverage.maxInstanceId,
     });
+    bungieRows = hist.rows;
+    historyIncomplete = hist.incomplete;
+  } else {
+    // Without a Bungie client the post-archive range was never checked.
+    historyIncomplete = true;
   }
   const historyMs = Date.now() - tHist;
 
@@ -695,7 +709,8 @@ export async function computeFullAccountFirsts(
       pgcrsFromArchive,
       pgcrsFromBungie,
       pgcrsFailed,
-      incomplete: pgcrsFailed > 0,
+      historyIncomplete,
+      incomplete: pgcrsFailed > 0 || historyIncomplete,
     },
   };
 

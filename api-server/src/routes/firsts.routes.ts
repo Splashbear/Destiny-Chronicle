@@ -49,6 +49,8 @@ export function createFirstsRouter(store: FirstsSummaryStore | null): Router {
       const result = await store.lookup({ game, membershipType, membershipId });
       if (result.status === 'ready') {
         res.status(200).json(result);
+      } else if (result.status === 'failed') {
+        res.status(503).json(result);
       } else {
         res.status(202).json(result);
       }

@@ -96,6 +96,7 @@ export function build_asFavoritesLoadHost(c: any): FavoritesLoadHost {
       c.accountLoadingStatuses = [];
     },
     resetSelectionCachesForFavorites: () => {
+      c.guardianFirstsLoad?.cancelPendingServerFirsts?.();
       c.selectedPlayers = [];
       c.selectedCharacterIds = {};
       c.characters = {};

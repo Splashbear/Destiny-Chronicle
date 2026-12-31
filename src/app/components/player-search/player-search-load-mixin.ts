@@ -248,6 +248,7 @@ export abstract class PlayerSearchLoadMixin extends PlayerSearchActivitiesMixin 
     }
     // Abort in-flight loads that check currentLoadToken
     this.currentLoadToken++;
+    this.guardianFirstsLoad?.cancelPendingServerFirsts?.();
     this.pendingActivityUpdates = false;
     this.showBackgroundProcessingIndicator = false;
   }

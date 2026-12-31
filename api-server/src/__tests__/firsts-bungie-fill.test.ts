@@ -248,4 +248,72 @@ describe('firsts-bungie-fill, store, worker, and endpoint', () => {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   }, 60000);
+  test('failed or skipped history is saved as incomplete, never served as ready, and backs off', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'firsts-pr3-inc-'));
+    try {
+      const d1Root = path.join(tmp, 'src-d1');
+      const idxDir = path.join(tmp, 'idx');
+      await writeParquetRoot(d1Root, 'D1', [
+        { instance_id: 1000, period: '2015-06-29 09:03:41', activity_hash: 2659248071, mode: 4, membership_id: 1001, membership_type: 1, character_id: 801, completed: true, deaths: 1, duration_seconds: 2400 },
+      ]);
+      await buildFirstsFacts({ out: idxDir, roots: [{ game: 'D1', name: 'd1_b6_hs', path: d1Root }], threads: 2, memoryLimit: '512MB' });
+
+      // No Bungie client (active ids supplied): post-archive range unchecked -> incomplete
+      const noClient = await computeFullAccountFirsts({
+        indexDir: idxDir, game: 'D1', membershipType: 1, membershipId: '1001', activeCharacterIds: ['801'], bungieApiKey: '',
+      });
+      expect(noClient.summary.fill.historyIncomplete).toBe(true);
+      expect(noClient.summary.fill.incomplete).toBe(true);
+
+      // Privacy error on history -> incomplete
+      let historyCalls = 0;
+      const privateBungie = {
+        async get(url: string) {
+          if (url.includes('/Stats/ActivityHistory/')) {
+            historyCalls++;
+            const err: any = new Error('Bungie 500 DestinyPrivacyRestriction');
+            err.errorStatus = 'DestinyPrivacyRestriction';
+            throw err;
+          }
+          throw new Error('Unexpected URL: ' + url);
+        },
+      };
+      const priv = await computeFullAccountFirsts({
+        indexDir: idxDir, game: 'D1', membershipType: 1, membershipId: '1001', activeCharacterIds: ['801'], bungieApiKey: '',
+        bungieClient: privateBungie, pgcrDelayMs: 0,
+      });
+      expect(priv.summary.fill.historyIncomplete).toBe(true);
+      expect(priv.summary.fill.incomplete).toBe(true);
+
+      // Store: cold build that is incomplete is not served as ready (503 failed), and polls during backoff do not rebuild
+      let clock = Date.now();
+      const store = new FirstsSummaryStore({
+        indexDir: idxDir, summaryDir: path.join(tmp, 'store'), waitMs: 5000,
+        bungieClient: privateBungie, pgcrDelayMs: 0, now: () => clock,
+      });
+      const app = express();
+      app.use('/firsts', createFirstsRouter(store));
+      const server = await new Promise<http.Server>((resolve) => {
+        const srv = app.listen(0, '127.0.0.1', () => resolve(srv));
+      });
+      try {
+        const port = (server.address() as { port: number }).port;
+        const url = 'http://127.0.0.1:' + port + '/firsts/D1/1/1001';
+        const first = await fetch(url);
+        expect(first.status).toBe(503);
+        expect(((await first.json()) as any).status).toBe('failed');
+        expect(store.readCached('D1-1-1001')?.fill.incomplete).toBe(true);
+        const callsAfterFirst = historyCalls;
+        for (let i = 0; i < 3; i++) expect((await fetch(url)).status).toBe(503);
+        expect(historyCalls).toBe(callsAfterFirst);
+        clock += 61_000;
+        expect((await fetch(url)).status).toBe(503);
+        expect(historyCalls).toBeGreaterThan(callsAfterFirst);
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }, 60000);
 });
