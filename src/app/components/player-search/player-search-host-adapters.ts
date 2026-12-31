@@ -96,6 +96,7 @@ export function build_asFavoritesLoadHost(c: any): FavoritesLoadHost {
       c.accountLoadingStatuses = [];
     },
     resetSelectionCachesForFavorites: () => {
+      c.guardianFirstsLoad?.cancelPendingServerFirsts?.();
       c.selectedPlayers = [];
       c.selectedCharacterIds = {};
       c.characters = {};
@@ -780,6 +781,18 @@ export function build_asGuardianFirstsLoadHost(c: any): GuardianFirstsLoadHost {
   return {
     setLoadingGuardianFirsts: (loading: boolean) => {
       c.loadingGuardianFirsts = loading;
+    },
+    setCheckingServerFirsts: (checking: boolean) => {
+      c.checkingServerFirsts = checking;
+    },
+    setDungeonSoloFirsts: (membershipId: string, data: any) => {
+      c.dungeonSoloFirsts[membershipId] = data;
+    },
+    setFlawlessRaidClears: (accountKey: string, clears: any) => {
+      c.flawlessRaidClearsByMembership = {
+        ...c.flawlessRaidClearsByMembership,
+        [accountKey]: clears,
+      };
     },
     isD1Player: (p: any) => c.isD1Player(p),
     getPlayerKey: (p: any) => c.getPlayerKey(p),

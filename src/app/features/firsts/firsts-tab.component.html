@@ -38,7 +38,9 @@
         }
       </div>
     }
-    @if (ps.loadingGuardianFirsts) {
+    @if (ps.checkingServerFirsts) {
+      <p class="text-day-dim">Still checking Firsts…</p>
+    } @else if (ps.loadingGuardianFirsts) {
       <p class="text-day-dim">Loading firsts…</p>
     }
     @if (!ps.loadingGuardianFirsts && textFirsts(); as page) {
@@ -130,6 +132,12 @@
   </div>
 } @else {
   <div class="space-y-6">
+    @if (ps.checkingServerFirsts) {
+      <div class="rounded-lg border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs sm:text-sm text-amber-200 flex items-center gap-2" role="status" aria-live="polite">
+        <span class="inline-block h-2 w-2 rounded-full bg-amber-400 animate-pulse shrink-0"></span>
+        <span>Still checking Firsts…</span>
+      </div>
+    }
     <!-- Elapsed = release → first clear. Fireteam wraps inside the card. -->
     <ng-template #firstClearMeta let-first="first" let-baseName="baseName">
       @if (ps.getFirstClearElapsed(first, baseName); as elapsed) {

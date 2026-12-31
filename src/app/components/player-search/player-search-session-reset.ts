@@ -20,6 +20,8 @@ export function resetAfterClearAllActivities(c: any): void {
 }
 
 export function resetSessionForPrimarySelect(c: any): void {
+  // New lookup: stop any server Firsts polling left over from the previous one.
+  c.guardianFirstsLoad?.cancelPendingServerFirsts?.();
   c.activities = {};
   c.characters = {};
   c.selectedCharacterIds = {};

@@ -49,6 +49,8 @@ export const environment = {
   enablePlayedWith: true,
   /** Archive name-to-mid search (Bot option 2). Off until Splashbear gate passes. */
   enableArchiveNameSearch: false,
+  /** Server-precomputed Guardian Firsts endpoint (GET /firsts/:game/:membershipType/:membershipId). Default OFF. */
+  enableServerFirsts: false,
   /** When true, app runs from an imported offline archive (no Bungie API). */
   offlineMode: false,
   archiveRoot: ''

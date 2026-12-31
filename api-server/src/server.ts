@@ -14,6 +14,8 @@ import { createPgcrRouter } from './routes/pgcr.routes';
 import { createDcPgcrRouter } from './routes/dc-pgcr.routes';
 import { createPlayerActivitiesRouter } from './routes/player-activities.routes';
 import { createPlayedWithRouter, recoverD1PlayedWithJobs } from './routes/played-with.routes';
+import { createFirstsRouter } from './routes/firsts.routes';
+import { FirstsSummaryStore } from './services/firsts-summary.store';
 import { createUsernameSearchRouter } from './routes/username-search.routes';
 import { loadUsernameSearchRoot, UsernameSearchService } from './services/username-search.service';
 import { loadPlayedWithConfig, PlayedWithService } from './services/played-with.service';
@@ -211,6 +213,23 @@ async function startServer(): Promise<void> {
   }
 
   // Admin/debug routes (lean format)
+  const firstsFactsDir = (process.env.FIRSTS_FACTS_DIR || '').trim();
+  const firstsSummaryDir = (process.env.FIRSTS_SUMMARY_DIR || '').trim() ||
+    (firstsFactsDir ? path.join(firstsFactsDir, 'summaries') : '');
+  const firstsStore = firstsFactsDir
+    ? new FirstsSummaryStore({
+        indexDir: firstsFactsDir,
+        summaryDir: firstsSummaryDir,
+        archiveService,
+        bungieApiKey: config.bungieApiKey || undefined,
+        threads: Number(process.env.FIRSTS_DUCKDB_THREADS || 2),
+        memoryLimit: process.env.FIRSTS_DUCKDB_MEMORY || '512MB',
+        pgcrConcurrency: Number(process.env.FIRSTS_PGCR_CONCURRENCY || 2),
+        pgcrDelayMs: Number(process.env.FIRSTS_PGCR_DELAY_MS || 100),
+      })
+    : null;
+  app.use('/firsts', createFirstsRouter(firstsStore));
+
   app.use('/api/pgcr', createPgcrRouter(archiveService, bungieApiService, watermarkService));
 
   app.get('/health', (req: Request, res: Response) => {

@@ -230,3 +230,193 @@ export function requireActiveCharacterIds(
   }
   return [...new Set(list)];
 }
+
+
+export interface SegmentCoverage {
+  game: FirstsGame;
+  segmentCount: number;
+  /** Highest instance_id covered by the game's archive segments (0 when no segments exist). */
+  maxInstanceId: bigint;
+  /** Latest UTC ISO period covered by the game's archive segments (null when no segments exist). */
+  maxPeriod: string | null;
+  manifestPublishedAt: string;
+}
+
+const coverageCache = new Map<string, SegmentCoverage>();
+
+/**
+ * Determine archive coverage per segment for a game (from the index segments themselves,
+ * NOT an individual account's last row). Uses DuckDB parquet footer metadata so it completes
+ * in milliseconds without scanning row data.
+ */
+export async function readGameSegmentCoverage(opts: {
+  indexDir: string;
+  game: FirstsGame;
+  threads?: number;
+  memoryLimit?: string;
+}): Promise<SegmentCoverage> {
+  const rawManifest = readManifest(opts.indexDir);
+  if (!rawManifest) {
+    throw new Error('Firsts facts index manifest.json is missing or unreadable');
+  }
+  const gameSegments = rawManifest.segments.filter((s) => s.game === opts.game);
+  const cacheKey =
+    opts.indexDir + '|' + opts.game + '|' + rawManifest.publishedAt + '|' + gameSegments.map((s) => s.sourceSignature).join(',');
+  const cached = coverageCache.get(cacheKey);
+  if (cached) return cached;
+
+  const db = await openReadDb(opts.threads ?? 2, opts.memoryLimit ?? '256MB');
+  let maxInstanceId = 0n;
+  let maxPeriodMs = -Infinity;
+  let maxPeriod: string | null = null;
+  let manifest: FactsManifest;
+  try {
+    const version = await duckdbVersion(db.conn);
+    manifest = validateManifestForRead(rawManifest, version);
+    if (gameSegments.length === 0) {
+      const empty: SegmentCoverage = {
+        game: opts.game,
+        segmentCount: 0,
+        maxInstanceId: 0n,
+        maxPeriod: null,
+        manifestPublishedAt: manifest.publishedAt,
+      };
+      coverageCache.set(cacheKey, empty);
+      return empty;
+    }
+    for (const seg of gameSegments) {
+      const segDir = path.join(opts.indexDir, opts.game, 'seg=' + seg.root);
+      if (!fs.existsSync(segDir)) continue;
+      const glob = fwd(path.join(segDir, '**', '*.parquet'));
+      const sql =
+        "SELECT max(CASE WHEN path_in_schema = 'instance_id' THEN TRY_CAST(stats_max_value AS BIGINT) END) AS max_iid, " +
+        "max(CASE WHEN path_in_schema = 'period' THEN stats_max_value END) AS max_period " +
+        'FROM parquet_metadata(' + sqlStr(glob) + ") WHERE path_in_schema IN ('instance_id', 'period') AND stats_max_value IS NOT NULL";
+      const reader = await db.conn.runAndReadAll(sql);
+      const r = reader.getRows()[0];
+      if (!r) continue;
+      const rawIid = r[0];
+      if (rawIid != null && /^\d+$/.test(String(rawIid))) {
+        const id = BigInt(String(rawIid));
+        if (id > maxInstanceId) maxInstanceId = id;
+      }
+      const rawPeriod = r[1] == null ? '' : String(r[1]);
+      if (rawPeriod) {
+        const iso = rawPeriod.endsWith('Z') ? rawPeriod : rawPeriod.replace(' ', 'T') + 'Z';
+        const ms = Date.parse(iso);
+        if (Number.isFinite(ms) && ms > maxPeriodMs) {
+          maxPeriodMs = ms;
+          maxPeriod = new Date(ms).toISOString();
+        }
+      }
+    }
+  } finally {
+    db.close();
+  }
+
+  const result: SegmentCoverage = {
+    game: opts.game,
+    segmentCount: gameSegments.length,
+    maxInstanceId,
+    maxPeriod,
+    manifestPublishedAt: manifest.publishedAt,
+  };
+  coverageCache.set(cacheKey, result);
+  return result;
+}
+
+export interface ReadAccountArchiveRowsResult {
+  rows: FactsIndexRow[];
+  manifest: FactsManifest;
+  duckdbVersion: string;
+  bucket: number;
+  segmentsChecked: number;
+  bucketFilesRead: number;
+}
+
+/**
+ * Read only one account's bucket rows across all segments for a game, without computing the summary yet.
+ * Used by the Bungie post-archive fill so archive + Bungie rows can be merged before running rules.
+ */
+export async function readAccountArchiveRows(opts: {
+  indexDir: string;
+  game: FirstsGame;
+  membershipType: number;
+  membershipId: string;
+  threads?: number;
+  memoryLimit?: string;
+}): Promise<ReadAccountArchiveRowsResult> {
+  const membershipId = String(opts.membershipId).trim();
+  if (!/^\d+$/.test(membershipId)) {
+    throw new Error('Invalid membershipId: ' + opts.membershipId);
+  }
+  const membershipType = Number(opts.membershipType);
+  if (!Number.isInteger(membershipType) || membershipType < 0) {
+    throw new Error('Invalid membershipType: ' + opts.membershipType);
+  }
+
+  const db = await openReadDb(opts.threads ?? 2, opts.memoryLimit ?? '512MB');
+  try {
+    const version = await duckdbVersion(db.conn);
+    const manifest = validateManifestForRead(readManifest(opts.indexDir), version);
+    const gameSegments = manifest.segments.filter((s) => s.game === opts.game);
+    const bRes = await db.conn.runAndReadAll(
+      'SELECT CAST(hash(' + sqlStr(membershipId) + ') % ' + FIRSTS_BUCKETS + ' AS INTEGER)'
+    );
+    const bucket = Number(bRes.getRows()[0][0]);
+
+    const bucketFiles: string[] = [];
+    for (const seg of gameSegments) {
+      const f = path.join(opts.indexDir, opts.game, 'seg=' + seg.root, 'b=' + bucket, 'data_0.parquet');
+      if (fs.existsSync(f)) bucketFiles.push(f);
+    }
+
+    const rows: FactsIndexRow[] = [];
+    if (bucketFiles.length > 0) {
+      const listSql = '[' + bucketFiles.map((f) => sqlStr(fwd(f))).join(', ') + ']';
+      const mtFilter =
+        membershipType > 0
+          ? ' AND (membership_type = ' + membershipType + ' OR membership_type = 0 OR membership_type IS NULL)'
+          : '';
+      const sql =
+        'SELECT game, CAST(instance_id AS VARCHAR), ' +
+        "strftime(period, '%Y-%m-%dT%H:%M:%S.000Z'), " +
+        'CAST(activity_hash AS VARCHAR), CAST(director_activity_hash AS VARCHAR), ' +
+        'mode, CAST(membership_id AS VARCHAR), membership_type, CAST(character_id AS VARCHAR), ' +
+        'completed, deaths, duration_seconds, roster_size, team_deaths, deaths_missing ' +
+        'FROM read_parquet(' + listSql + ') ' +
+        'WHERE CAST(membership_id AS VARCHAR) = ' + sqlStr(membershipId) + mtFilter;
+
+      const reader = await db.conn.runAndReadAll(sql);
+      for (const r of reader.getRows()) {
+        rows.push({
+          game: (String(r[0]) === 'D1' ? 'D1' : 'D2') as FirstsGame,
+          instanceId: String(r[1] ?? ''),
+          period: String(r[2] ?? ''),
+          activityHash: String(r[3] ?? ''),
+          directorActivityHash: r[4] == null ? null : String(r[4]),
+          mode: Number(r[5] ?? 0),
+          membershipId: String(r[6] ?? membershipId),
+          membershipType: r[7] == null ? 0 : Number(r[7]),
+          characterId: r[8] == null ? '' : String(r[8]),
+          completed: r[9] == null ? null : Boolean(r[9]),
+          deaths: r[10] == null ? null : Number(r[10]),
+          durationSeconds: r[11] == null ? null : Number(r[11]),
+          rosterSize: Number(r[12] ?? 0),
+          teamDeaths: Number(r[13] ?? 0),
+          deathsMissing: Number(r[14] ?? 0),
+        });
+      }
+    }
+    return {
+      rows,
+      manifest,
+      duckdbVersion: version,
+      bucket,
+      segmentsChecked: gameSegments.length,
+      bucketFilesRead: bucketFiles.length,
+    };
+  } finally {
+    db.close();
+  }
+}
