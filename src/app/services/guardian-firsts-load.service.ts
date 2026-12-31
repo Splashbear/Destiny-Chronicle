@@ -1,4 +1,5 @@
-import { Injectable } from '@angular/core';
+import { Injectable, Optional } from '@angular/core';
+import { ArchiveApiService } from '../core/data/archive-api.service';
 import { environment } from '../../environments/environment';
 import { ActivityHistory } from '../models/activity-history.model';
 import { ActivityFirstCompletion } from '../models/guardian-firsts.model';
@@ -16,6 +17,9 @@ import { aggregateGuardianFirstsFromLists } from '../utils/guardian-firsts-dedup
  */
 export interface GuardianFirstsLoadHost {
   setLoadingGuardianFirsts(loading: boolean): void;
+  setCheckingServerFirsts?(checking: boolean): void;
+  setDungeonSoloFirsts?(membershipId: string, data: DungeonSoloFirst[]): void;
+  setFlawlessRaidClears?(accountKey: string, clears: Array<{ baseName: string; instanceId: string; period?: string; membershipId?: string }>): void;
   isD1Player(player: PlayerSearchDisplay): boolean;
   getPlayerKey(player: PlayerSearchDisplay): string;
   getCharacterIdsForPlayer(player: PlayerSearchDisplay): string[];
@@ -45,7 +49,17 @@ export interface GuardianFirstsLoadHost {
  */
 @Injectable({ providedIn: 'root' })
 export class GuardianFirstsLoadService {
-  constructor(private activityDb: ActivityDbService) {}
+  private lookupGeneration = 0;
+
+  constructor(
+    private activityDb: ActivityDbService,
+    @Optional() private archiveApi?: ArchiveApiService
+  ) {}
+
+  /** Cancel any in-flight server Firsts poll when the user switches lookup. */
+  cancelPendingServerFirsts(): void {
+    this.lookupGeneration++;
+  }
 
   async loadDungeonSoloFirsts(
     host: {
@@ -72,9 +86,44 @@ export class GuardianFirstsLoadService {
     host: GuardianFirstsLoadHost,
     player: PlayerSearchDisplay
   ): Promise<void> {
+    const gen = ++this.lookupGeneration;
     host.setLoadingGuardianFirsts(true);
     const game = host.isD1Player(player) ? 'D1' : 'D2';
     try {
+      // Feature-flagged server-precomputed Firsts path (default OFF).
+      if (environment.enableServerFirsts && this.archiveApi?.enabled && player.membershipType) {
+        const serverSummary = await this.tryLoadServerFirsts(
+          host,
+          game,
+          player.membershipType,
+          player.membershipId,
+          gen
+        );
+        if (gen !== this.lookupGeneration) return;
+        if (serverSummary) {
+          const pKey = host.getPlayerKey(player);
+          const serverFirsts: ActivityFirstCompletion[] = Array.isArray(serverSummary.firstCompletions)
+            ? serverSummary.firstCompletions
+            : [];
+          host.setGuardianFirstsForPlayer(pKey, serverFirsts);
+          if (game === 'D2' && Array.isArray(serverSummary.dungeonSoloFirsts)) {
+            host.setDungeonSoloFirsts?.(player.membershipId, serverSummary.dungeonSoloFirsts);
+          }
+          if (game === 'D2' && Array.isArray(serverSummary.flawlessRaidClears)) {
+            host.setFlawlessRaidClears?.(pKey, serverSummary.flawlessRaidClears);
+          }
+          const aggregate = aggregateGuardianFirstsFromLists(host.getGuardianFirstsMapValues());
+          host.setAggregateGuardianFirsts(aggregate);
+          host.setGuardianFirsts(aggregate);
+          host.setFirstEverForPlayer(
+            pKey,
+            host.deriveFirstEverFromLoadedFirsts(player, serverFirsts) ??
+              (await host.computeFirstEverActivityForPlayer(player))
+          );
+          host.bumpFirstEverActivities();
+          return;
+        }
+      }
       const charIds = host.getCharacterIdsForPlayer(player);
       if (environment.traceGuardianFirsts) {
         console.log('[Firsts·trace]', 'ui:loadGuardianFirsts_start', {
@@ -135,10 +184,48 @@ export class GuardianFirstsLoadService {
       host.bumpFirstEverActivities();
       host.rebuildAggregateGuardianFirstsFromMap();
     } finally {
-      host.setLoadingGuardianFirsts(false);
+      if (gen === this.lookupGeneration) {
+        host.setCheckingServerFirsts?.(false);
+        host.setLoadingGuardianFirsts(false);
+      }
       host.updatePlatformTabs();
       host.checkAndShowAnniversaryBanner();
       host.detectChanges();
     }
+  }
+
+  /**
+   * Poll GET /firsts/:game/:membershipType/:membershipId while 202 building.
+   * Cancels immediately if lookupGeneration advances. Returns null on error/timeout so caller
+   * falls back cleanly to the client path.
+   */
+  private async tryLoadServerFirsts(
+    host: GuardianFirstsLoadHost,
+    game: 'D1' | 'D2',
+    membershipType: number,
+    membershipId: string,
+    gen: number
+  ): Promise<any | null> {
+    if (!this.archiveApi) return null;
+    const maxPolls = 12;
+    for (let attempt = 0; attempt < maxPolls; attempt++) {
+      if (gen !== this.lookupGeneration) return null;
+      const res = await this.archiveApi.fetchServerFirsts(game, membershipType, membershipId);
+      if (gen !== this.lookupGeneration) return null;
+      if (!res) {
+        host.setCheckingServerFirsts?.(false);
+        return null;
+      }
+      if (res.status === 200) {
+        host.setCheckingServerFirsts?.(false);
+        return res.summary;
+      }
+      host.setCheckingServerFirsts?.(true);
+      host.detectChanges();
+      const waitMs = Math.max(1000, Math.min(4000, res.retryAfterMs || 2000));
+      await new Promise<void>((r) => setTimeout(r, waitMs));
+    }
+    host.setCheckingServerFirsts?.(false);
+    return null;
   }
 }

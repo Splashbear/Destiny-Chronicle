@@ -781,6 +781,18 @@ export function build_asGuardianFirstsLoadHost(c: any): GuardianFirstsLoadHost {
     setLoadingGuardianFirsts: (loading: boolean) => {
       c.loadingGuardianFirsts = loading;
     },
+    setCheckingServerFirsts: (checking: boolean) => {
+      c.checkingServerFirsts = checking;
+    },
+    setDungeonSoloFirsts: (membershipId: string, data: any) => {
+      c.dungeonSoloFirsts[membershipId] = data;
+    },
+    setFlawlessRaidClears: (accountKey: string, clears: any) => {
+      c.flawlessRaidClearsByMembership = {
+        ...c.flawlessRaidClearsByMembership,
+        [accountKey]: clears,
+      };
+    },
     isD1Player: (p: any) => c.isD1Player(p),
     getPlayerKey: (p: any) => c.getPlayerKey(p),
     getCharacterIdsForPlayer: (player: any) =>

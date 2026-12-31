@@ -586,6 +586,51 @@ export class PgcrApiService {
       return result;
     }
   }
+
+  /**
+   * Fetch server-precomputed Guardian Firsts for one account.
+   * Returns { status: 200, summary, stale, refreshing } when ready,
+   * { status: 202, retryAfterMs } while building, or null on 404/503/error.
+   */
+  async fetchServerFirsts(
+    game: 'D1' | 'D2',
+    membershipType: number,
+    membershipId: string
+  ): Promise<
+    | { status: 200; summary: any; stale: boolean; refreshing: boolean }
+    | { status: 202; retryAfterMs: number; progress?: any }
+    | null
+  > {
+    if (!this.enabled || !membershipId || !membershipType) {
+      return null;
+    }
+    try {
+      const resp = await firstValueFrom(
+        this.http.get<any>(
+          this.url(`/firsts/${game}/${membershipType}/${encodeURIComponent(membershipId)}`),
+          { headers: this.headers(), observe: 'response' }
+        )
+      );
+      if (resp.status === 200 && resp.body?.summary) {
+        return {
+          status: 200,
+          summary: resp.body.summary,
+          stale: !!resp.body.stale,
+          refreshing: !!resp.body.refreshing,
+        };
+      }
+      if (resp.status === 202) {
+        return {
+          status: 202,
+          retryAfterMs: Number(resp.body?.retryAfterMs) || 2000,
+          progress: resp.body?.progress,
+        };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
 }
 
 /** CODE_CLEANUP_SPEC name for Chronicle archive HTTP (same injectable). */

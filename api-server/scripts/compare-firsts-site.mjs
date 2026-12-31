@@ -11,7 +11,7 @@
  *
  * Usage:
  *   node scripts/compare-firsts-site.mjs --repo <repo root> --index <facts index dir> \
- *     --api http://127.0.0.1:3001 --accounts-file <json> [--esbuild <esbuild package dir>]
+ *     --api http://127.0.0.1:3001 --accounts-file <json> [--firsts-api http://127.0.0.1:3099] [--esbuild <esbuild package dir>] [--bundle <prebuilt site bundle>]
  *
  * Accounts file: [{ label, game, membershipType, membershipId, activeCharacterIds: [...] }]
  * Read-only. Low priority. Paced PGCR fetches with retry on 429/503.
@@ -39,22 +39,27 @@ const { computeAccountArchiveFirsts } = apiRequire('./dist/services/firsts-archi
 setLowPriority();
 
 // Bundle the site code.
-const esbuild = require(opt.esbuild ? path.resolve(opt.esbuild) : 'esbuild');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-site-firsts-'));
-const entry = path.join(repo, 'api-server', 'scripts', 'site-firsts-entry.ts');
-const bundle = path.join(tmp, 'site-firsts.cjs');
-await esbuild.build({
-  entryPoints: [entry],
-  bundle: true,
-  platform: 'node',
-  format: 'cjs',
-  outfile: bundle,
-  absWorkingDir: repo,
-  nodePaths: [path.join(repo, 'node_modules')],
-  logLevel: 'error',
-  loader: { '.json': 'json' },
-  define: { 'window': 'globalThis' },
-});
+let bundle;
+if (opt.bundle) {
+  bundle = path.resolve(opt.bundle);
+} else {
+  const esbuild = require(opt.esbuild ? path.resolve(opt.esbuild) : 'esbuild');
+  const entry = path.join(repo, 'api-server', 'scripts', 'site-firsts-entry.ts');
+  bundle = path.join(tmp, 'site-firsts.cjs');
+  await esbuild.build({
+    entryPoints: [entry],
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    outfile: bundle,
+    absWorkingDir: repo,
+    nodePaths: [path.join(repo, 'node_modules')],
+    logLevel: 'error',
+    loader: { '.json': 'json' },
+    define: { 'window': 'globalThis' },
+  });
+}
 const site = require(bundle);
 
 const d1Defs = JSON.parse(fs.readFileSync(path.join(repo, 'src/assets/manifest/d1-activity-definitions.json'), 'utf8'));
@@ -89,16 +94,45 @@ async function fetchJson(url, timeoutMs = 60000, maxRetries = 6) {
 
 const results = [];
 for (const acct of accounts) {
-  const archive = await computeAccountArchiveFirsts({
-    indexDir: opt.index,
-    game: acct.game,
-    membershipType: acct.membershipType,
-    membershipId: acct.membershipId,
-    activeCharacterIds: acct.activeCharacterIds,
-    threads: 2,
-    memoryLimit: '512MB',
-  });
-  const wm = archive.summary.archiveWatermark;
+  let archive;
+  let fullMode = false;
+  let endpointColdMs = null;
+  if (opt['firsts-api']) {
+    fullMode = true;
+    const baseFirsts = opt['firsts-api'].replace(/\/$/, '');
+    const tStart = Date.now();
+    let summary = null;
+    for (let poll = 0; poll < 90; poll++) {
+      const r = await fetchJson(
+        baseFirsts + '/firsts/' + encodeURIComponent(acct.game) + '/' + acct.membershipType + '/' + encodeURIComponent(acct.membershipId),
+        60000,
+        2
+      );
+      if (r.ok && r.status === 200 && r.data?.summary) {
+        summary = r.data.summary;
+        break;
+      }
+      if (r.ok && r.status === 202) {
+        await sleep(Math.min(2000, Number(r.data?.retryAfterMs) || 1000));
+        continue;
+      }
+      throw new Error('Firsts endpoint failed for ' + acct.label + ': HTTP ' + r.status);
+    }
+    if (!summary) throw new Error('Timed out waiting for Firsts endpoint for ' + acct.label);
+    endpointColdMs = Date.now() - tStart;
+    archive = { summary, meta: { computeMs: endpointColdMs } };
+  } else {
+    archive = await computeAccountArchiveFirsts({
+      indexDir: opt.index,
+      game: acct.game,
+      membershipType: acct.membershipType,
+      membershipId: acct.membershipId,
+      activeCharacterIds: acct.activeCharacterIds,
+      threads: 2,
+      memoryLimit: '512MB',
+    });
+  }
+  const wm = fullMode ? null : archive.summary.archiveWatermark;
 
   const actUrl = apiBase + '/players/' + encodeURIComponent(acct.membershipId) + '/activities?game=' + encodeURIComponent(acct.game) + '&limit=100000';
   const live = await fetchJson(actUrl, 120000);
@@ -151,6 +185,7 @@ for (const acct of accounts) {
 
   const upTo = (p) => !wm || (p && Date.parse(p) <= Date.parse(wm));
   const siteFirsts = siteOut.firstCompletions.filter((f) => f.type === 'raid' || f.type === 'dungeon');
+  const siteKeysSeen = siteFirsts[0] ? Object.keys(siteFirsts[0]).sort() : [];
   const siteOther = siteOut.firstCompletions.filter((f) => f.type !== 'raid' && f.type !== 'dungeon').map((f) => f.type);
   const sIn = siteFirsts.filter((f) => upTo(f.completionDate || f.period));
   const sAfter = siteFirsts.filter((f) => !upTo(f.completionDate || f.period));
@@ -161,7 +196,7 @@ for (const acct of accounts) {
   const aMap = new Map(aIn.map((f) => [key(f), f]));
   const diffs = [];
   let matches = 0;
-  const fields = ['instanceId', 'type', 'name', 'family'];
+  const fields = ['instanceId', 'type', 'name', 'mode', 'characterId', 'game'];
   for (const k of new Set([...sMap.keys(), ...aMap.keys()])) {
     const s = sMap.get(k), a = aMap.get(k);
     if (!s || !a) {
@@ -175,7 +210,12 @@ for (const acct of accounts) {
       const sv = s[f], av = a[f];
       if (Boolean(sv) !== Boolean(av)) fd.push({ field: f, site: sv, archive: av });
     }
-    if (acct.game === 'D1' && String(s.d1Variant ?? '') !== String(a.d1Variant ?? '')) fd.push({ field: 'd1Variant', site: s.d1Variant, archive: a.d1Variant });
+    for (const f of ['firstClearWasSolo', 'firstClearWasSoloFlawless']) {
+      if (Boolean(s[f]) !== Boolean(a[f])) fd.push({ field: f, site: s[f], archive: a[f] });
+    }
+    if (s.fireteamSize != null && a.fireteamSize != null && Number(s.fireteamSize) !== Number(a.fireteamSize)) fd.push({ field: 'fireteamSize', site: s.fireteamSize, archive: a.fireteamSize });
+    // family / d1Variant are not fields of the site's ActivityFirstCompletion output; the site derives
+    // the D1 variant from referenceId at display time, so matching referenceId covers it.
     if (fd.length) diffs.push({ referenceId: k, kind: 'field', name: a.name, instanceId: a.instanceId, fields: fd, sitePgcrUnverified: !!s.pgcrUnverified });
     else matches++;
   }
@@ -240,7 +280,9 @@ for (const acct of accounts) {
     label: acct.label,
     game: acct.game,
     archiveWatermark: wm,
+    mode: fullMode ? 'full-endpoint' : 'archive-only',
     archiveComputeMs: archive.meta.computeMs,
+    fill: archive.summary.fill || null,
     liveFeedRows: acts.length,
     siteStoredRows: siteOut.storedRows,
     pgcr: { wanted: wanted.size, fetched: Object.keys(pgcrs).length, missing, throttled, siteMisses: siteOut.pgcrMisses.length },
@@ -249,6 +291,7 @@ for (const acct of accounts) {
     siteRaidDungeonFirstsUpToWatermark: sIn.length,
     siteRaidDungeonFirstsAfterWatermark: sAfter.map((f) => ({ name: f.name, referenceId: f.referenceId, period: f.completionDate || f.period })),
     siteOtherTypes: siteOther.length,
+    siteFirstKeys: siteKeysSeen,
     archiveFirsts: aIn.length,
     firstMatches: matches,
     firstDiffs: diffs,
