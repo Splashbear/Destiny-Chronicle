@@ -133,8 +133,11 @@ export interface ComputeFirstsRulesOptions {
   game: FirstsGame;
   membershipType: number;
   membershipId: string;
-  /** When provided (non-null), keep only rows on these active characters (plus rows with empty characterId). */
-  activeCharacterIds?: readonly string[] | ReadonlySet<string> | null;
+  /**
+   * Active (non-deleted) character IDs. Required and non-empty: deleted characters
+   * must never count, so there is no unfiltered mode.
+   */
+  activeCharacterIds: readonly string[] | ReadonlySet<string>;
   /** Optional override definitions for tests. */
   d2ActivityDefs?: Readonly<Record<string, CompactActivityDef>>;
 }
@@ -509,10 +512,15 @@ export function computeArchiveFirstsFromRows(
   }
 
   // Active-characters-only filter (deleted characters excluded, matching site & D1 character filter).
-  const activeSet = opts.activeCharacterIds ? new Set(Array.from(opts.activeCharacterIds, String)) : null;
-  const scoped = activeSet
-    ? deduped.filter((r) => !r.characterId || activeSet.has(r.characterId))
-    : deduped;
+  // Required: a missing or empty list throws instead of silently counting deleted characters.
+  const activeList = opts.activeCharacterIds
+    ? Array.from(opts.activeCharacterIds, (x) => String(x).trim()).filter((x) => x !== '')
+    : [];
+  if (activeList.length === 0) {
+    throw new Error('activeCharacterIds is required (non-empty) so deleted characters are never counted');
+  }
+  const activeSet = new Set(activeList);
+  const scoped = deduped.filter((r) => !r.characterId || activeSet.has(r.characterId));
 
   // Keep only cleared rows (exact ActivityDbService.isHistoryActivityClear rule).
   const cleared = scoped.filter((r) => isHistoryActivityClear(r.completed));
@@ -561,6 +569,9 @@ export function computeArchiveFirstsFromRows(
 
       const rosterResolved = r.rosterSize > 0;
       const isSolo = type === 'dungeon' && rosterResolved ? r.rosterSize === 1 : false;
+      // Site parity: soloFromPgcr / flawlessFromPgcr sum roster deaths with `?? 0`, so a
+      // participant whose deaths are missing counts as 0 deaths on the site too. The index
+      // stores team_deaths the same way (missing counted as 0), so this matches the site.
       const isSoloFlawless = type === 'dungeon' && isSolo ? r.teamDeaths === 0 : false;
       const isFlawless = rosterResolved ? r.teamDeaths === 0 : undefined;
 

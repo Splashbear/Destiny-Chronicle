@@ -75,6 +75,11 @@ if (accountsFile) {
 }
 if (!indexDir) throw new Error('Set --index');
 if (!accounts.length) throw new Error('Provide at least one --account or --accounts-file');
+for (const acct of accounts) {
+  if (!Array.isArray(acct.activeCharacterIds) || acct.activeCharacterIds.length === 0) {
+    throw new Error('Every account needs a non-empty activeCharacterIds list (deleted characters must never count): ' + acct.label);
+  }
+}
 
 async function fetchJson(url, timeoutMs = 60000, maxRetries = 4) {
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -176,7 +181,7 @@ for (const acct of accounts) {
     game: acct.game,
     membershipType: acct.membershipType,
     membershipId: acct.membershipId,
-    activeCharacterIds: acct.activeCharacterIds ?? null,
+    activeCharacterIds: acct.activeCharacterIds,
     threads,
     memoryLimit,
   });
@@ -261,7 +266,7 @@ for (const acct of accounts) {
     game: acct.game,
     membershipType: acct.membershipType,
     membershipId: acct.membershipId,
-    activeCharacterIds: acct.activeCharacterIds ?? null,
+    activeCharacterIds: acct.activeCharacterIds,
   });
 
   // Compare firstCompletions by referenceId.

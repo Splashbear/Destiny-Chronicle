@@ -32,8 +32,11 @@ export interface ComputeAccountArchiveFirstsOptions {
   game: FirstsGame;
   membershipType: number;
   membershipId: string;
-  /** Active (non-deleted) character IDs for this account. When omitted/null, no character filter is applied. */
-  activeCharacterIds?: readonly string[] | ReadonlySet<string> | null;
+  /**
+   * Active (non-deleted) character IDs for this account. Required and non-empty:
+   * deleted characters must never count, so the compute refuses to run without them.
+   */
+  activeCharacterIds: readonly string[] | ReadonlySet<string>;
   /** DuckDB threads (default 2). */
   threads?: number;
   /** DuckDB memory_limit (default '512MB'). */
@@ -67,6 +70,7 @@ async function openReadDb(threads: number, memoryLimit: string): Promise<{ conn:
     conn,
     close: () => {
       try { conn.closeSync(); } catch { /* ignore */ }
+      try { inst.closeSync(); } catch { /* ignore */ }
     },
   };
 }
@@ -101,6 +105,7 @@ export async function computeAccountArchiveFirsts(
 ): Promise<ComputeAccountArchiveFirstsResult> {
   const started = Date.now();
   const membershipId = String(opts.membershipId).trim();
+  const activeCharacterIds = requireActiveCharacterIds(opts.activeCharacterIds);
   if (!/^\d+$/.test(membershipId)) {
     throw new Error('Invalid membershipId: ' + opts.membershipId);
   }
@@ -170,9 +175,7 @@ export async function computeAccountArchiveFirsts(
       }
     }
 
-    const activeList = opts.activeCharacterIds
-      ? [...(opts.activeCharacterIds instanceof Set ? opts.activeCharacterIds : opts.activeCharacterIds)].map(String)
-      : null;
+    const activeList = activeCharacterIds;
 
     const computed = computeArchiveFirstsFromRows(rows, {
       game: opts.game,
@@ -215,4 +218,15 @@ export async function computeAccountArchiveFirsts(
   } finally {
     db.close();
   }
+}
+
+/** Active character IDs are mandatory: refuse to compute rather than count deleted characters. */
+export function requireActiveCharacterIds(
+  ids: readonly string[] | ReadonlySet<string> | null | undefined
+): string[] {
+  const list = ids ? [...ids].map((x) => String(x).trim()).filter((x) => x !== '') : [];
+  if (list.length === 0) {
+    throw new Error('activeCharacterIds is required (non-empty) so deleted characters are never counted');
+  }
+  return [...new Set(list)];
 }

@@ -1,0 +1,263 @@
+#!/usr/bin/env node
+/**
+ * Site-vs-server Guardian Firsts comparison.
+ *
+ * Bundles the SITE's own Firsts code (ActivityDbService.getFirstCompletions via
+ * collectPlayerFirstCompletionsDetailed, getDungeonSoloFirsts, getFlawlessRaidClears)
+ * for Node with an in-memory IndexedDB, feeds it the live API activity feed converted
+ * with the site's own convertLightActivityToHistory, plus paced PGCRs from the live API,
+ * and compares its output field by field with the server's archive Firsts up to each
+ * account's archive watermark.
+ *
+ * Usage:
+ *   node scripts/compare-firsts-site.mjs --repo <repo root> --index <facts index dir> \
+ *     --api http://127.0.0.1:3001 --accounts-file <json> [--esbuild <esbuild package dir>]
+ *
+ * Accounts file: [{ label, game, membershipType, membershipId, activeCharacterIds: [...] }]
+ * Read-only. Low priority. Paced PGCR fetches with retry on 429/503.
+ */
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { createRequire } from 'module';
+import { pathToFileURL } from 'url';
+
+const require = createRequire(import.meta.url);
+const args = process.argv.slice(2);
+const opt = {};
+for (let i = 0; i < args.length; i++) {
+  const a = args[i];
+  if (a.startsWith('--')) opt[a.slice(2)] = args[++i];
+}
+if (!opt.repo || !opt.index || !opt['accounts-file']) throw new Error('Need --repo, --index, --accounts-file');
+const repo = path.resolve(opt.repo);
+const apiBase = (opt.api || 'http://127.0.0.1:3001').replace(/\/$/, '');
+const apiRequire = createRequire(path.join(repo, 'api-server', 'package.json'));
+
+const { setLowPriority } = apiRequire('./dist/services/firsts-facts-index.js');
+const { computeAccountArchiveFirsts } = apiRequire('./dist/services/firsts-archive-compute.js');
+setLowPriority();
+
+// Bundle the site code.
+const esbuild = require(opt.esbuild ? path.resolve(opt.esbuild) : 'esbuild');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dc-site-firsts-'));
+const entry = path.join(repo, 'api-server', 'scripts', 'site-firsts-entry.ts');
+const bundle = path.join(tmp, 'site-firsts.cjs');
+await esbuild.build({
+  entryPoints: [entry],
+  bundle: true,
+  platform: 'node',
+  format: 'cjs',
+  outfile: bundle,
+  absWorkingDir: repo,
+  nodePaths: [path.join(repo, 'node_modules')],
+  logLevel: 'error',
+  loader: { '.json': 'json' },
+  define: { 'window': 'globalThis' },
+});
+const site = require(bundle);
+
+const d1Defs = JSON.parse(fs.readFileSync(path.join(repo, 'src/assets/manifest/d1-activity-definitions.json'), 'utf8'));
+const d2Raw = JSON.parse(fs.readFileSync(path.join(repo, 'src/assets/activity-images/DestinyActivityDefinition.json'), 'utf8'));
+const d2Defs = d2Raw.DestinyActivityDefinition || d2Raw;
+
+const accounts = JSON.parse(fs.readFileSync(opt['accounts-file'], 'utf8'));
+for (const a of accounts) {
+  if (!Array.isArray(a.activeCharacterIds) || !a.activeCharacterIds.length) throw new Error('activeCharacterIds required for ' + a.label);
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function fetchJson(url, timeoutMs = 60000, maxRetries = 6) {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { signal: ctrl.signal });
+      if (res.status === 429 || res.status === 503) {
+        if (attempt < maxRetries) { await sleep(Math.min(1500 * (attempt + 1), 8000)); continue; }
+        return { ok: false, status: res.status };
+      }
+      if (!res.ok) return { ok: false, status: res.status };
+      return { ok: true, status: res.status, data: await res.json() };
+    } catch (e) {
+      if (attempt < maxRetries) { await sleep(1000 * (attempt + 1)); continue; }
+      return { ok: false, status: 0, error: String(e && e.message || e) };
+    } finally { clearTimeout(timer); }
+  }
+  return { ok: false, status: 429 };
+}
+
+const results = [];
+for (const acct of accounts) {
+  const archive = await computeAccountArchiveFirsts({
+    indexDir: opt.index,
+    game: acct.game,
+    membershipType: acct.membershipType,
+    membershipId: acct.membershipId,
+    activeCharacterIds: acct.activeCharacterIds,
+    threads: 2,
+    memoryLimit: '512MB',
+  });
+  const wm = archive.summary.archiveWatermark;
+
+  const actUrl = apiBase + '/players/' + encodeURIComponent(acct.membershipId) + '/activities?game=' + encodeURIComponent(acct.game) + '&limit=100000';
+  const live = await fetchJson(actUrl, 120000);
+  if (!live.ok) throw new Error('activities failed for ' + acct.label + ': HTTP ' + live.status);
+  const acts = Array.isArray(live.data?.activities) ? live.data.activities : [];
+
+  // Candidate instances for PGCR: every raid/dungeon-ish clear on active characters. Fetch all of them, paced.
+  const active = new Set(acct.activeCharacterIds.map(String));
+  const ids = new Set();
+  for (const a of acts) {
+    if (!active.has(String(a.characterId))) continue;
+    const mt = Number(a.membershipType ?? 0);
+    if (acct.membershipType > 0 && mt !== 0 && mt !== acct.membershipType) continue;
+    const c = a.completed;
+    if (!(c === true || c === 1)) continue;
+    if (a.instanceId != null) ids.add(String(a.instanceId));
+  }
+  // Narrow to raid/dungeon hashes using the server defs to keep PGCR reads small (same set the site asks PGCRs for).
+  const defs = apiRequire('./dist/services/firsts-activity-defs.js');
+  const rules = apiRequire('./dist/services/firsts-rules.js');
+  const wanted = new Set();
+  for (const a of acts) {
+    const id = String(a.instanceId);
+    if (!ids.has(id)) continue;
+    const h = String(a.activityHash);
+    if (acct.game === 'D1') { if (defs.D1_FAMILY_MAP[h]) wanted.add(id); }
+    else {
+      const t = rules.getD2ActivityType(h, Number(a.mode ?? 0));
+      if (t === 'raid' || t === 'dungeon' || defs.D2_ACTIVITY_FAMILY_MAP[h]) wanted.add(id);
+    }
+  }
+  const pgcrs = {};
+  let throttled = 0, missing = 0;
+  for (const id of wanted) {
+    await sleep(Number(opt['pgcr-delay-ms'] || 120));
+    const r = await fetchJson(apiBase + '/pgcr/' + encodeURIComponent(id) + '?game=' + encodeURIComponent(acct.game), 20000);
+    if (r.ok && r.data) pgcrs[id] = r.data; else { missing++; if (r.status === 429) throttled++; }
+  }
+
+  const siteOut = await site.runSiteFirsts({
+    game: acct.game,
+    membershipType: acct.membershipType,
+    membershipId: acct.membershipId,
+    activeCharacterIds: acct.activeCharacterIds,
+    activities: acts,
+    pgcrs,
+    d1Defs,
+    d2Defs,
+  });
+
+  const upTo = (p) => !wm || (p && Date.parse(p) <= Date.parse(wm));
+  const siteFirsts = siteOut.firstCompletions.filter((f) => f.type === 'raid' || f.type === 'dungeon');
+  const siteOther = siteOut.firstCompletions.filter((f) => f.type !== 'raid' && f.type !== 'dungeon').map((f) => f.type);
+  const sIn = siteFirsts.filter((f) => upTo(f.completionDate || f.period));
+  const sAfter = siteFirsts.filter((f) => !upTo(f.completionDate || f.period));
+  const aIn = archive.summary.firstCompletions;
+
+  const key = (f) => String(f.referenceId);
+  const sMap = new Map(sIn.map((f) => [key(f), f]));
+  const aMap = new Map(aIn.map((f) => [key(f), f]));
+  const diffs = [];
+  let matches = 0;
+  const fields = ['instanceId', 'type', 'name', 'family'];
+  for (const k of new Set([...sMap.keys(), ...aMap.keys()])) {
+    const s = sMap.get(k), a = aMap.get(k);
+    if (!s || !a) {
+      diffs.push({ referenceId: k, kind: s ? 'site-only' : 'archive-only', site: s ? { instanceId: s.instanceId, period: s.completionDate, name: s.name } : null, archive: a ? { instanceId: a.instanceId, period: a.period, name: a.name } : null });
+      continue;
+    }
+    const fd = [];
+    for (const f of fields) if (String(s[f] ?? '') !== String(a[f] ?? '')) fd.push({ field: f, site: s[f], archive: a[f] });
+    if (Date.parse(s.completionDate || s.period) !== Date.parse(a.completionDate || a.period)) fd.push({ field: 'completionDate', site: s.completionDate || s.period, archive: a.completionDate });
+    for (const f of ['isSolo', 'isSoloFlawless', 'isFlawless']) {
+      const sv = s[f], av = a[f];
+      if (Boolean(sv) !== Boolean(av)) fd.push({ field: f, site: sv, archive: av });
+    }
+    if (acct.game === 'D1' && String(s.d1Variant ?? '') !== String(a.d1Variant ?? '')) fd.push({ field: 'd1Variant', site: s.d1Variant, archive: a.d1Variant });
+    if (fd.length) diffs.push({ referenceId: k, kind: 'field', name: a.name, instanceId: a.instanceId, fields: fd, sitePgcrUnverified: !!s.pgcrUnverified });
+    else matches++;
+  }
+
+  // Dungeon solo firsts
+  const soloDiffs = [];
+  let soloMatches = 0;
+  if (acct.game === 'D2') {
+    const norm = (d) => d ? String(d.activityDetails?.instanceId ?? d.instanceId ?? '') : undefined;
+    const sS = new Map(siteOut.dungeonSoloFirsts.map((d) => [d.fullName || d.family, d]));
+    const aS = new Map(archive.summary.dungeonSoloFirsts.map((d) => [d.fullName, d]));
+    for (const k of new Set([...sS.keys(), ...aS.keys()])) {
+      const s = sS.get(k), a = aS.get(k);
+      const pick = (d, f) => {
+        const ref = d && d[f];
+        if (!ref) return undefined;
+        const p = ref.period;
+        if (!upTo(p)) return 'after-watermark';
+        return norm(ref);
+      };
+      const row = {};
+      let same = true;
+      for (const f of ['firstSolo', 'firstFlawless', 'firstFireteamFlawless']) {
+        const sv = pick(s, f), av = a && a[f] ? a[f].instanceId : undefined;
+        row[f] = { site: sv, archive: av };
+        if (sv === 'after-watermark' && av === undefined) continue;
+        if (sv !== av) same = false;
+      }
+      if (!s && !a) continue;
+      const anyS = s && (s.firstSolo || s.firstFlawless || s.firstFireteamFlawless);
+      const anyA = a && (a.firstSolo || a.firstFlawless || a.firstFireteamFlawless);
+      if (!anyS && !anyA) continue;
+      if (same) soloMatches++; else soloDiffs.push({ fullName: k, ...row });
+    }
+  }
+
+  const flawDiffs = [];
+  let flawMatches = 0;
+  if (acct.game === 'D2') {
+    const sF = new Map(siteOut.flawlessRaidClears.filter((c) => upTo(c.period)).map((c) => [c.baseName, c]));
+    const aF = new Map(archive.summary.flawlessRaidClears.map((c) => [c.baseName, c]));
+    for (const k of new Set([...sF.keys(), ...aF.keys()])) {
+      const s = sF.get(k), a = aF.get(k);
+      if (s && a && String(s.instanceId) === String(a.instanceId)) flawMatches++;
+      else flawDiffs.push({ baseName: k, site: s ? { instanceId: s.instanceId, period: s.period } : null, archive: a ? { instanceId: a.instanceId, period: a.period } : null });
+    }
+  }
+
+  // Post-watermark games for Bungie fill sizing: distinct instances after watermark on active characters.
+  const seen = new Set();
+  let postRows = 0;
+  for (const a of acts) {
+    if (!active.has(String(a.characterId))) continue;
+    const mt = Number(a.membershipType ?? 0);
+    if (acct.membershipType > 0 && mt !== 0 && mt !== acct.membershipType) continue;
+    if (wm && !(Date.parse(a.period) > Date.parse(wm))) continue;
+    postRows++;
+    seen.add(String(a.instanceId));
+  }
+
+  results.push({
+    label: acct.label,
+    game: acct.game,
+    archiveWatermark: wm,
+    archiveComputeMs: archive.meta.computeMs,
+    liveFeedRows: acts.length,
+    siteStoredRows: siteOut.storedRows,
+    pgcr: { wanted: wanted.size, fetched: Object.keys(pgcrs).length, missing, throttled, siteMisses: siteOut.pgcrMisses.length },
+    siteIncomplete: siteOut.incomplete,
+    siteUnverified: siteOut.unverifiedCount,
+    siteRaidDungeonFirstsUpToWatermark: sIn.length,
+    siteRaidDungeonFirstsAfterWatermark: sAfter.map((f) => ({ name: f.name, referenceId: f.referenceId, period: f.completionDate || f.period })),
+    siteOtherTypes: siteOther.length,
+    archiveFirsts: aIn.length,
+    firstMatches: matches,
+    firstDiffs: diffs,
+    dungeonSoloMatches: soloMatches,
+    soloDiffs,
+    flawlessRaidMatches: flawMatches,
+    flawDiffs,
+    postWatermark: { rows: postRows, distinctInstances: seen.size },
+  });
+}
+console.log(JSON.stringify(results, null, 2));
+fs.rmSync(tmp, { recursive: true, force: true });

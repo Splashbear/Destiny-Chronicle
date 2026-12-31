@@ -55,7 +55,7 @@ describe('firsts-rules', () => {
       // Non-raid hash ignored for D1
       mkRow({ game: 'D1', instanceId: '13', period: '2015-01-01T00:00:00.000Z', activityHash: '999999999', mode: 4, membershipType: 1, completed: true }),
     ];
-    const res = computeArchiveFirstsFromRows(rows, { game: 'D1', membershipType: 1, membershipId: '1001' });
+    const res = computeArchiveFirstsFromRows(rows, { game: 'D1', membershipType: 1, membershipId: '1001', activeCharacterIds: ['c1', 'active-char', 'deleted-char'] });
     expect(res.firstCompletions).toHaveLength(1);
     expect(res.firstCompletions[0].instanceId).toBe('12');
     expect(res.firstCompletions[0].name).toBe('Vault of Glass');
@@ -98,6 +98,7 @@ describe('firsts-rules', () => {
       game: 'D2',
       membershipType: 2,
       membershipId: '1001',
+      activeCharacterIds: ['c1', 'c2'],
       d2ActivityDefs,
     });
     expect(res.firstCompletions.map((f) => f.instanceId)).toEqual(['21']);
@@ -119,6 +120,7 @@ describe('firsts-rules', () => {
       game: 'D2',
       membershipType: 2,
       membershipId: '1001',
+      activeCharacterIds: ['c1', 'c2'],
       d2ActivityDefs,
     });
     const byInst = new Map(res.firstCompletions.map((f) => [f.instanceId, f]));
@@ -143,7 +145,7 @@ describe('firsts-rules', () => {
       // Character 1: later solo flawless
       mkRow({ instanceId: '43', period: '2020-09-10T01:00:00.000Z', activityHash: '1077850348', mode: 82, characterId: 'c1', rosterSize: 1, teamDeaths: 0, deaths: 0 }),
     ];
-    const res = computeArchiveFirstsFromRows(rows, { game: 'D2', membershipType: 2, membershipId: '1001' });
+    const res = computeArchiveFirstsFromRows(rows, { game: 'D2', membershipType: 2, membershipId: '1001', activeCharacterIds: ['c1', 'c2'] });
     expect(res.firstCompletions).toHaveLength(1);
     const fc = res.firstCompletions[0];
     expect(fc.instanceId).toBe('40');
@@ -166,11 +168,11 @@ describe('firsts-rules', () => {
   test('platform-only wording helper names the platform when a first is platform-only', () => {
     const psn = computeArchiveFirstsFromRows(
       [mkRow({ instanceId: '50', period: '2017-09-23T02:00:00.000Z', activityHash: '2693136601', mode: 4, membershipType: 2 })],
-      { game: 'D2', membershipType: 2, membershipId: '2002' }
+      { game: 'D2', membershipType: 2, membershipId: '2002', activeCharacterIds: ['c1'] }
     );
     const xbox = computeArchiveFirstsFromRows(
       [mkRow({ instanceId: '51', period: '2017-11-11T04:00:00.000Z', activityHash: '2693136601', mode: 4, membershipType: 1 })],
-      { game: 'D2', membershipType: 1, membershipId: '1001' }
+      { game: 'D2', membershipType: 1, membershipId: '1001', activeCharacterIds: ['c1'] }
     );
     const scopes = computePlatformFirstScopes([
       { game: 'D2', platform: 'PlayStation', firstCompletions: psn.firstCompletions },
@@ -185,11 +187,42 @@ describe('firsts-rules', () => {
       mkRow({ game: 'D1', instanceId: '77', period: '2015-06-29T09:03:41.000Z', activityHash: '2659248071', completed: false, deaths: 1 }),
       mkRow({ game: 'D1', instanceId: '77', period: '2015-06-29T09:03:41.000Z', activityHash: '2659248071', completed: true, deaths: 1 }),
     ];
-    const res = computeArchiveFirstsFromRows(rows, { game: 'D1', membershipType: 1, membershipId: '1001' });
+    const res = computeArchiveFirstsFromRows(rows, { game: 'D1', membershipType: 1, membershipId: '1001', activeCharacterIds: ['c1', 'active-char', 'deleted-char'] });
     expect(res.archiveRowCount).toBe(1);
     expect(res.firstCompletions).toHaveLength(1);
   });
 });
+
+
+  test('deleted characters never count by omission: missing or empty activeCharacterIds is refused', async () => {
+    const rows: FactsIndexRow[] = [
+      mkRow({ game: 'D1', instanceId: '1', period: '2015-05-01T00:00:00.000Z', activityHash: '2659248071', characterId: 'deleted-char', completed: true }),
+      mkRow({ game: 'D1', instanceId: '2', period: '2015-06-01T00:00:00.000Z', activityHash: '2659248071', characterId: 'active-char', completed: true }),
+    ];
+    const base = { game: 'D1' as const, membershipType: 2, membershipId: '1001' };
+    expect(() => computeArchiveFirstsFromRows(rows, base as never)).toThrow(/activeCharacterIds is required/);
+    expect(() => computeArchiveFirstsFromRows(rows, { ...base, activeCharacterIds: [] })).toThrow(/activeCharacterIds is required/);
+    expect(() => computeArchiveFirstsFromRows(rows, { ...base, activeCharacterIds: null as never })).toThrow(/activeCharacterIds is required/);
+    const onlyActive = computeArchiveFirstsFromRows(rows, { ...base, activeCharacterIds: ['active-char'] });
+    expect(onlyActive.firstCompletions.map((f) => f.instanceId)).toEqual(['2']);
+  });
+
+  test('missing roster deaths follow the site: site counts a missing deaths value as 0 (?? 0)', () => {
+    // soloFromPgcr / flawlessFromPgcr: sum + (deaths ?? 0). A roster of 3 with one missing
+    // deaths value and the others at 0 is flawless on the site, so the server matches that.
+    const rows: FactsIndexRow[] = [
+      mkRow({ instanceId: '60', period: '2021-01-01T00:00:00.000Z', activityHash: '1077850348', mode: 82, rosterSize: 3, teamDeaths: 0, deathsMissing: 1, deaths: null }),
+      mkRow({ instanceId: '61', period: '2020-01-01T00:00:00.000Z', activityHash: '1541433876', mode: 4, rosterSize: 6, teamDeaths: 0, deathsMissing: 1, deaths: null }),
+    ];
+    const res = computeArchiveFirstsFromRows(rows, { game: 'D2', membershipType: 2, membershipId: '1001', activeCharacterIds: ['c1'] });
+    const dungeon = res.dungeonSoloFirsts.find((d) => d.fullName === 'Prophecy: Normal');
+    expect(dungeon?.firstFireteamFlawless?.instanceId).toBe('60');
+    expect(dungeon?.hasFlawless).toBe(true);
+    expect(res.flawlessRaidClears.map((c) => c.instanceId)).toEqual(['61']);
+    const siteSrc = fs.readFileSync(path.join(__dirname, '../../../src/app/utils/solo-from-pgcr.ts'), 'utf8');
+    expect(siteSrc).toContain('e?.values?.deaths?.basic?.value ?? 0');
+    expect(siteSrc).toContain('p?.deaths ?? 0');
+  });
 
 describe('site-vs-server parity', () => {
   const repoRoot = path.join(__dirname, '../../..');
@@ -323,12 +356,29 @@ describe('computeAccountArchiveFirsts (DuckDB end-to-end)', () => {
       expect(d2Res.summary.flawlessRaidClears[0].instanceId).toBe('500');
       expect(d2Res.summary.dungeonSoloFirsts[0].firstFlawless?.instanceId).toBe('501');
 
+      await expect(
+        computeAccountArchiveFirsts({ indexDir: out, game: 'D2', membershipType: 2, membershipId: '1001' } as never)
+      ).rejects.toThrow(/activeCharacterIds is required/);
+      await expect(
+        computeAccountArchiveFirsts({ indexDir: out, game: 'D2', membershipType: 2, membershipId: '1001', activeCharacterIds: [] })
+      ).rejects.toThrow(/activeCharacterIds is required/);
+      // Without the active list the deleted character 999 would have won Salvation's Edge.
+      const deletedExcluded = await computeAccountArchiveFirsts({
+        indexDir: out,
+        game: 'D2',
+        membershipType: 2,
+        membershipId: '1001',
+        activeCharacterIds: ['901'],
+      });
+      expect(deletedExcluded.summary.firstCompletions.map((f) => f.instanceId)).not.toContain('499');
+
       // Account not present in D1 archive -> empty summary with null watermark (all Bungie fill)
       const emptyD1 = await computeAccountArchiveFirsts({
         indexDir: out,
         game: 'D1',
         membershipType: 2,
         membershipId: '3003',
+        activeCharacterIds: ['801'],
       });
       expect(emptyD1.summary.key).toBe('D1-2-3003');
       expect(emptyD1.summary.archiveWatermark).toBeNull();
