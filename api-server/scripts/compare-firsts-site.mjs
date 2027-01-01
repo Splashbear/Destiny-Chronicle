@@ -211,8 +211,8 @@ for (const acct of accounts) {
   for (const a of acts) {
     if (!active.has(String(a.characterId))) continue;
     const mt = Number(a.membershipType ?? 0);
-    const blizzardToSteam = acct.game === 'D2' && acct.membershipType === 3 && mt === 4;
-    if (acct.membershipType > 0 && mt !== 0 && mt !== acct.membershipType && !blizzardToSteam) continue;
+    // Keep every row Bungie returns for this membershipId and game. Cross-save characters
+    // include rows recorded under other platforms, and D2 Battle.net rows are membershipType 4.
     const c = a.completed;
     if (!(c === true || c === 1)) continue;
     if (a.instanceId != null) ids.add(String(a.instanceId));
@@ -337,8 +337,8 @@ for (const acct of accounts) {
   for (const a of acts) {
     if (!active.has(String(a.characterId))) continue;
     const mt = Number(a.membershipType ?? 0);
-    const blizzardToSteam = acct.game === 'D2' && acct.membershipType === 3 && mt === 4;
-    if (acct.membershipType > 0 && mt !== 0 && mt !== acct.membershipType && !blizzardToSteam) continue;
+    // Keep every row Bungie returns for this membershipId and game. Cross-save characters
+    // include rows recorded under other platforms, and D2 Battle.net rows are membershipType 4.
     if (wm && !(Date.parse(a.period) > Date.parse(wm))) continue;
     postRows++;
     seen.add(String(a.instanceId));

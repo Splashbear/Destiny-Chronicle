@@ -60,8 +60,8 @@ export async function runSiteFirsts(input: SiteRunInput) {
     if (!active.has(ch)) continue;
     const mt = Number(light.membershipType ?? 0);
     // D2 Battle.net (4) rows belong to the same PC account now on Steam (3).
-    const blizzardToSteam = input.game === 'D2' && input.membershipType === 3 && mt === 4;
-    if (input.membershipType > 0 && mt !== 0 && mt !== input.membershipType && !blizzardToSteam) continue;
+    // Keep every row Bungie returns for this membershipId and game. Cross-save characters
+    // include rows recorded under other platforms, and D2 Battle.net rows are membershipType 4.
     const converted: any = convertLightActivityToHistory({ ...light, game: input.game });
     stored.push({
       ...converted,
