@@ -17,5 +17,6 @@ export function buildPgcrEnrichHost(c: any) {
     validatePgcrBatch: (acts: any, character: any, startIdx: number) =>
       c.validatePGCRBatch(acts, character, startIdx),
     getFilteredActivitiesForDate: () => c.filteredActivitiesForDate,
+    getCharactersByAccount: () => c.characters,
   };
 }

@@ -4,6 +4,7 @@ import { ActivityHistory } from '../models/activity-history.model';
 import { ActivityWithMembership } from '../models/activity-with-membership.model';
 import { PlayerSearchDisplay } from '../models/player-search-display.model';
 import { gameInstanceKey } from '../utils/heatmap-filters';
+import { resolveClassFromLoadedCharacters } from '../utils/character-class-from-characters';
 import { PgcrBatchCharacter } from './activity-pgcr-batch.service';
 
 /**
@@ -28,10 +29,14 @@ export interface PgcrCharacterClassEnrichHost {
     startIdx: number
   ): Promise<ActivityHistory[]>;
   getFilteredActivitiesForDate(): ActivityWithMembership[];
+  /** Already-loaded character lists keyed by canonical account key (game|membershipType|membershipId). */
+  getCharactersByAccount?(): Record<string, readonly unknown[] | undefined>;
 }
 
 /**
- * Enrich activities with characterClass from PGCR cache/API.
+ * Enrich activities with characterClass.
+ * Uses the stored characterId and the already-loaded character list first, and only
+ * looks up PGCRs for activities whose character is not in that list.
  * Extracted from PlayerSearchComponent.enrichActivitiesWithCharacterClass.
  */
 @Injectable({ providedIn: 'root' })
@@ -44,20 +49,48 @@ export class PgcrCharacterClassEnrichService {
       if (!activities || activities.length === 0) return;
 
       const players = (host.getSelectedPlayers() || []).filter(Boolean);
+      const charactersByAccount = host.getCharactersByAccount?.() || {};
       const batchSize = host.getPgcrBatchSize();
+
+      const belongsTo = (a: ActivityHistory, player: PlayerSearchDisplay): boolean =>
+        !a.characterClass &&
+        (a as any).membershipId === player.membershipId &&
+        (!(a as any).game || (a as any).game === player.game) &&
+        ((a as any).membershipType == null ||
+          player.membershipType == null ||
+          Number((a as any).membershipType) === Number(player.membershipType));
+
+      const unresolvedFor = (player: PlayerSearchDisplay): ActivityHistory[] => {
+        const unresolved: ActivityHistory[] = [];
+        for (const a of activities) {
+          if (!belongsTo(a, player)) continue;
+          const cls = resolveClassFromLoadedCharacters(
+            a as any,
+            {
+              game: (player as any).game,
+              membershipType: player.membershipType,
+              membershipId: player.membershipId,
+            },
+            charactersByAccount
+          );
+          if (cls) {
+            (a as any).characterClass = cls;
+          } else {
+            unresolved.push(a);
+          }
+        }
+        return unresolved;
+      };
+
+      const pending = new Map<PlayerSearchDisplay, ActivityHistory[]>();
       let totalBatches = 0;
       for (const player of players) {
-        const actsForPlayer = activities.filter(
-          a =>
-            !a.characterClass &&
-            (a as any).membershipId === player.membershipId &&
-            (!(a as any).game || (a as any).game === player.game)
-        );
-        if (actsForPlayer.length > 0) {
-          totalBatches += Math.ceil(actsForPlayer.length / batchSize);
+        const unresolved = unresolvedFor(player);
+        pending.set(player, unresolved);
+        if (unresolved.length > 0) {
+          totalBatches += Math.ceil(unresolved.length / batchSize);
         }
       }
-      if (totalBatches === 0) return;
 
       // Do NOT write host.updateLoadingProgress here. Background class enrich used to
       // leave loadingProgress stuck on "PGCRs… N of N", which blocked
@@ -65,12 +98,7 @@ export class PgcrCharacterClassEnrichService {
       let currentBatch = 0;
 
       for (const player of players) {
-        const actsForPlayer = activities.filter(
-          a =>
-            !a.characterClass &&
-            (a as any).membershipId === player.membershipId &&
-            (!(a as any).game || (a as any).game === player.game)
-        );
+        const actsForPlayer = pending.get(player) || [];
         if (actsForPlayer.length === 0) continue;
 
         const character: PgcrBatchCharacter = {
