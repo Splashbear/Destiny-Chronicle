@@ -148,6 +148,22 @@ const INTEGER_COLUMN_TYPES = new Set([
  * comparison lets DuckDB skip row groups. TRY_CAST makes an out-of-range id match nothing instead
  * of throwing. Unknown types fall back to the old (slow but always correct) text comparison.
  */
+/** Strict digits-only instance id, short enough to be a BIGINT literal. */
+export function isDigitsOnlyInstanceId(instanceId: string): boolean {
+  return /^[0-9]{1,19}$/.test(instanceId);
+}
+
+/**
+ * D1 instance lookup predicate with the validated id written into the SQL.
+ * A bound parameter made DuckDB scan these D1 files about 4x slower, which pushed
+ * 12-player lookups past the 1,800 ms lookup timeout. Returns null unless the id is digits only,
+ * so nothing but digits can reach the SQL text.
+ */
+export function d1InstanceIdLiteralPredicate(instanceId: string): string | null {
+  if (!isDigitsOnlyInstanceId(instanceId)) return null;
+  return 'instance_id = ' + instanceId;
+}
+
 export function instanceIdPredicate(columnTypes: Map<string, string>): string {
   const type = (columnTypes.get('instance_id') || '').toUpperCase();
   if (INTEGER_COLUMN_TYPES.has(type)) return `instance_id = TRY_CAST(? AS ${type})`;
@@ -1387,6 +1403,8 @@ export class ArchiveService {
 
     const existing = new Set(filterExistingRoots(this.d1IndexRoots, 'D1 index root'));
     const band = d1PlayedWithBand(instanceId);
+    const d1IdPredicate = d1InstanceIdLiteralPredicate(instanceId);
+    if (!d1IdPredicate) return [];
     const byKey = new Map<string, LeanActivity>();
     const hashType = this.bucketHashType || 'VARCHAR';
 
@@ -1422,9 +1440,8 @@ export class ArchiveService {
              CAST(membership_id AS VARCHAR) AS membership_id,
              CAST((hash(CAST(membership_id AS ${hashType})) % 256) AS INTEGER) AS bucket
            FROM read_parquet(?)
-           WHERE CAST(instance_id AS BIGINT) = CAST(? AS BIGINT)`,
-          pwPath.replace(/\\/g, '/'),
-          instanceId
+           WHERE ${d1IdPredicate}`,
+          pwPath.replace(/\\/g, '/')
         );
         this.noteLookupStep({
           step: 'd1BandRead',
@@ -1498,7 +1515,7 @@ export class ArchiveService {
         const sql = `
           SELECT ${selectCols}
           FROM read_parquet([${listSql}], union_by_name = true)
-          WHERE CAST(instance_id AS BIGINT) = CAST(? AS BIGINT)
+          WHERE ${d1IdPredicate}
         `;
         const actStarted = Date.now();
         this.beginLookupStep({
@@ -1506,7 +1523,7 @@ export class ArchiveService {
           root: pathMod.basename(root),
           path: 'd1',
         });
-        const rows = await this.instanceDbAll(sql, instanceId);
+        const rows = await this.instanceDbAll(sql);
         this.noteLookupStep({
           step: 'd1BucketQuery',
           ms: Date.now() - actStarted,
