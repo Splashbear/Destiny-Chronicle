@@ -141,13 +141,6 @@ const INTEGER_COLUMN_TYPES = new Set([
   'UTINYINT', 'USMALLINT', 'UINTEGER', 'UBIGINT', 'UHUGEINT',
 ]);
 
-/**
- * WHERE fragment (one `?` = the instance id string) that compares `instance_id` in the column's
- * own type. `CAST(instance_id AS VARCHAR) = ?` cannot use parquet min/max statistics, so every
- * lookup scanned the whole file (measured ~40x slower on a 60M-row file once warm); a native
- * comparison lets DuckDB skip row groups. TRY_CAST makes an out-of-range id match nothing instead
- * of throwing. Unknown types fall back to the old (slow but always correct) text comparison.
- */
 /** Strict digits-only instance id, short enough to be a BIGINT literal. */
 export function isDigitsOnlyInstanceId(instanceId: string): boolean {
   return /^[0-9]{1,19}$/.test(instanceId);
@@ -164,6 +157,13 @@ export function d1InstanceIdLiteralPredicate(instanceId: string): string | null 
   return 'instance_id = ' + instanceId;
 }
 
+/**
+ * WHERE fragment (one `?` = the instance id string) that compares `instance_id` in the column's
+ * own type. `CAST(instance_id AS VARCHAR) = ?` cannot use parquet min/max statistics, so every
+ * lookup scanned the whole file (measured ~40x slower on a 60M-row file once warm); a native
+ * comparison lets DuckDB skip row groups. TRY_CAST makes an out-of-range id match nothing instead
+ * of throwing. Unknown types fall back to the old (slow but always correct) text comparison.
+ */
 export function instanceIdPredicate(columnTypes: Map<string, string>): string {
   const type = (columnTypes.get('instance_id') || '').toUpperCase();
   if (INTEGER_COLUMN_TYPES.has(type)) return `instance_id = TRY_CAST(? AS ${type})`;
