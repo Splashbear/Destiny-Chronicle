@@ -64,3 +64,53 @@ describe('rate limits', () => {
     expect(r.headers['retry-after']).toBeDefined();
   });
 });
+﻿
+describe('Firsts rate limits', () => {
+  const env = { ...process.env };
+  beforeEach(() => {
+    delete process.env.USAGE_LOG_DIR;
+    process.env.PGCR_RATE_PER_MIN = '2';
+    process.env.PGCR_GLOBAL_RATE_PER_MIN = '3';
+    delete process.env.FIRSTS_RATE_PER_MIN;
+    delete process.env.FIRSTS_GLOBAL_RATE_PER_MIN;
+  });
+  afterEach(() => { process.env = { ...env }; });
+  const mk = () => {
+    const app = express();
+    installApiGuard(app);
+    app.use((_q, s) => { s.json({ ok: true }); });
+    return app;
+  };
+
+  it('allows six accounts and their polling after the general limit is exhausted', async () => {
+    const app = mk();
+    const ip = '198.51.100.7';
+    for (let i = 0; i < 2; i++) expect((await request(app).get('/pgcr/1').set('CF-Connecting-IP', ip)).status).toBe(200);
+    expect((await request(app).get('/pgcr/1').set('CF-Connecting-IP', ip)).status).toBe(429);
+    for (let poll = 0; poll < 12; poll++) {
+      for (let account = 1; account <= 6; account++) {
+        const r = await request(app).get('/firsts/D2/2/' + account).set('CF-Connecting-IP', ip);
+        expect(r.status).toBe(200);
+      }
+    }
+    expect((await request(app).post('/firsts/D2/2/1').set('CF-Connecting-IP', ip)).status).toBe(429);
+  }, 30000);
+
+  it('caps Firsts requests per visitor and globally without consuming the general limit', async () => {
+    process.env.FIRSTS_RATE_PER_MIN = '2';
+    process.env.FIRSTS_GLOBAL_RATE_PER_MIN = '3';
+    const app = mk();
+    const get = (ip: string) => request(app).get('/firsts/D1/1/1').set('CF-Connecting-IP', ip);
+    expect((await get('203.0.113.1')).status).toBe(200);
+    expect((await get('203.0.113.1')).status).toBe(200);
+    const visitor = await get('203.0.113.1');
+    expect(visitor.status).toBe(429);
+    expect(visitor.headers['retry-after']).toBeDefined();
+    expect((await get('203.0.113.2')).status).toBe(200);
+    const global = await get('203.0.113.3');
+    expect(global.status).toBe(429);
+    expect(global.headers['retry-after']).toBeDefined();
+    expect((await request(app).get('/ping').set('CF-Connecting-IP', '203.0.113.1')).status).toBe(200);
+  });
+});
+
