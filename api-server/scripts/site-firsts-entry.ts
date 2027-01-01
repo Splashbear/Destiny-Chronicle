@@ -59,10 +59,15 @@ export async function runSiteFirsts(input: SiteRunInput) {
     const ch = String(light.characterId ?? '');
     if (!active.has(ch)) continue;
     const mt = Number(light.membershipType ?? 0);
-    if (input.membershipType > 0 && mt !== 0 && mt !== input.membershipType) continue;
+    // D2 Battle.net (4) rows belong to the same PC account now on Steam (3).
+    // Keep every row Bungie returns for this membershipId and game. Cross-save characters
+    // include rows recorded under other platforms, and D2 Battle.net rows are membershipType 4.
     const converted: any = convertLightActivityToHistory({ ...light, game: input.game });
     stored.push({
       ...converted,
+      // The site stores the account's membershipType on every history row (storeActivities),
+      // not the platform the activity was played on, so cross-save rows stay on this account.
+      membershipType: input.membershipType,
       membershipId: input.membershipId,
       characterId: ch,
       instanceId: converted.activityDetails?.instanceId,

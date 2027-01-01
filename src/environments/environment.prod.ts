@@ -44,7 +44,7 @@ export const environment = {
   /** Archive name-to-mid search. Keep false until name index gate passes. */
   enableArchiveNameSearch: false,
   /** Server-precomputed Guardian Firsts endpoint (GET /firsts/:game/:membershipType/:membershipId). Default OFF. */
-  enableServerFirsts: false,
+  enableServerFirsts: true,
   offlineMode: false,
   archiveRoot: ''
 }; 

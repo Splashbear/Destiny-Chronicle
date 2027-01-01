@@ -24,7 +24,7 @@ import {
   type CompactActivityDef,
 } from './firsts-activity-defs';
 
-export const FIRSTS_SUMMARY_VERSION = 1;
+export const FIRSTS_SUMMARY_VERSION = 3;
 
 export type FirstsGame = 'D1' | 'D2';
 export type PantheonEventId = 'legacy-pantheon' | 'mot-pantheon';
@@ -199,6 +199,21 @@ const KNOWN_DUNGEON_NAMES = [
   'duality', 'spire of the watcher', 'ghosts of the deep', "warlord's ruin",
   "vesper's host", 'sundered doctrine', 'equilibrium',
 ];
+
+/**
+ * SQL predicate for the membership types that belong to one account.
+ * Accounts stay distinct by platform + membershipId, with one exception: D2 PC
+ * games played on Battle.net before the October 2019 move to Steam are stored
+ * under membershipType 4 (Blizzard) with the same membershipId the account now
+ * has as type 3 (Steam). For a D2 Steam account, include those type 4 rows.
+ * Untyped archive rows (0/NULL) are included, matching the site.
+ */
+export function firstsMembershipTypeSql(game: FirstsGame, membershipType: number, col = 'membership_type'): string {
+  if (!(membershipType > 0)) return '';
+  const types = [membershipType];
+  if (game === 'D2' && membershipType === 3) types.push(4);
+  return ' AND (' + col + ' IN (' + types.join(', ') + ') OR ' + col + ' = 0 OR ' + col + ' IS NULL)';
+}
 
 export function summaryKey(game: FirstsGame, membershipType: number, membershipId: string): string {
   return game + '-' + membershipType + '-' + membershipId;

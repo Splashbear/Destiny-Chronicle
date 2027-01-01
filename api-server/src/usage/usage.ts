@@ -281,12 +281,18 @@ export function installApiGuard(app: Express): void {
   const maxSpanDays = envInt('PGCR_MAX_DATE_SPAN_DAYS', 5000);
   const maxInflight = envInt('PGCR_MAX_INFLIGHT', 4);
   const maxQueue = envInt('PGCR_MAX_QUEUE', 32);
-  const ratePerMin = envInt('PGCR_RATE_PER_MIN', 240);
+  const ratePerMin = envInt('PGCR_RATE_PER_MIN', 1500);
   const globalPerMin = envInt('PGCR_GLOBAL_RATE_PER_MIN', 3000);
+  // Firsts reads and 202 polling get their own bounded bucket, so a six-account
+  // load can still read Firsts after many archive requests.
+  const firstsRatePerMin = envInt('FIRSTS_RATE_PER_MIN', 300);
+  const firstsGlobalPerMin = envInt('FIRSTS_GLOBAL_RATE_PER_MIN', 3000);
   const timeoutMs = envInt('PGCR_REQUEST_TIMEOUT_MS', 120000);
   const busyMaxMs = envInt('PGCR_HEALTH_BUSY_MAX_MS', 180000);
   const hits = new Map<string, number[]>();
   const globalHits: number[] = [];
+  const firstsHits = new Map<string, number[]>();
+  const firstsGlobalHits: number[] = [];
   const waiters: LimiterWaiter[] = [];
   const activeStartedAt: number[] = [];
   const rt: LimiterRuntime = {
@@ -344,23 +350,29 @@ export function installApiGuard(app: Express): void {
     const key = clientKey(req);
     const now = Date.now();
     const windowStart = now - 60000;
-    while (globalHits.length && globalHits[0] <= windowStart) globalHits.shift();
-    if (globalHits.length >= globalPerMin) {
-      res.setHeader('Retry-After', String(retryAfterSec(globalHits[0], now)));
+    const isFirstsRead =
+      req.method === 'GET' && /^\/firsts\/[^/]+\/[^/]+\/[^/]+\/?$/.test(req.path);
+    const clientHits = isFirstsRead ? firstsHits : hits;
+    const totalHits = isFirstsRead ? firstsGlobalHits : globalHits;
+    const clientLimit = isFirstsRead ? firstsRatePerMin : ratePerMin;
+    const totalLimit = isFirstsRead ? firstsGlobalPerMin : globalPerMin;
+    while (totalHits.length && totalHits[0] <= windowStart) totalHits.shift();
+    if (totalHits.length >= totalLimit) {
+      res.setHeader('Retry-After', String(retryAfterSec(totalHits[0], now)));
       return res.status(429).json({ error: 'Server is busy, try again shortly' });
     }
-    const prev = (hits.get(key) || []).filter((t) => t > windowStart);
-    if (prev.length >= ratePerMin) {
-      hits.set(key, prev);
+    const prev = (clientHits.get(key) || []).filter((t) => t > windowStart);
+    if (prev.length >= clientLimit) {
+      clientHits.set(key, prev);
       res.setHeader('Retry-After', String(retryAfterSec(prev[0], now)));
       return res.status(429).json({ error: 'Rate limit exceeded' });
     }
     prev.push(now);
-    hits.set(key, prev);
-    globalHits.push(now);
-    if (hits.size > 5000) {
-      for (const [k, v] of hits) {
-        if (v.every((t) => t <= windowStart)) hits.delete(k);
+    clientHits.set(key, prev);
+    totalHits.push(now);
+    if (clientHits.size > 5000) {
+      for (const [k, v] of clientHits) {
+        if (v.every((t) => t <= windowStart)) clientHits.delete(k);
       }
     }
 

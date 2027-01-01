@@ -4,14 +4,18 @@
  *
  * Bundles the SITE's own Firsts code (ActivityDbService.getFirstCompletions via
  * collectPlayerFirstCompletionsDetailed, getDungeonSoloFirsts, getFlawlessRaidClears)
- * for Node with an in-memory IndexedDB, feeds it the live API activity feed converted
- * with the site's own convertLightActivityToHistory, plus paced PGCRs from the live API,
+ * for Node with an in-memory IndexedDB, feeds it Bungie activity history (the same
+ * source the real site loads, including D2 Battle.net-era rows stored as membershipType 4)
+ * and the live Bungie D2 manifest, converted with the site's own
+ * convertLightActivityToHistory, plus paced PGCRs from the API under test,
  * and compares its output field by field with the server's archive Firsts up to each
  * account's archive watermark.
  *
  * Usage:
  *   node scripts/compare-firsts-site.mjs --repo <repo root> --index <facts index dir> \
  *     --api http://127.0.0.1:3001 --accounts-file <json> [--firsts-api http://127.0.0.1:3099] [--esbuild <esbuild package dir>] [--bundle <prebuilt site bundle>]
+ *
+ * Bungie API key for the site side: BUNGIE_API_KEY, or the file named by BUNGIE_API_KEY_FILE.
  *
  * Accounts file: [{ label, game, membershipType, membershipId, activeCharacterIds: [...] }]
  * Read-only. Low priority. Paced PGCR fetches with retry on 429/503.
@@ -63,8 +67,15 @@ if (opt.bundle) {
 const site = require(bundle);
 
 const d1Defs = JSON.parse(fs.readFileSync(path.join(repo, 'src/assets/manifest/d1-activity-definitions.json'), 'utf8'));
-const d2Raw = JSON.parse(fs.readFileSync(path.join(repo, 'src/assets/activity-images/DestinyActivityDefinition.json'), 'utf8'));
-const d2Defs = d2Raw.DestinyActivityDefinition || d2Raw;
+// Live Bungie D2 manifest, the same definitions the site loads at runtime (the bundled
+// JSON is stale and lacks newer activities such as the 2026 Pantheon variants).
+const manifestMeta = await fetchJson('https://www.bungie.net/Platform/Destiny2/Manifest/', 60000);
+if (!manifestMeta.ok) throw new Error('Bungie manifest metadata failed: HTTP ' + manifestMeta.status);
+const d2ManifestPath = manifestMeta.data?.Response?.jsonWorldComponentContentPaths?.en?.DestinyActivityDefinition;
+if (!d2ManifestPath) throw new Error('Bungie manifest path missing');
+const d2Manifest = await fetchJson('https://www.bungie.net' + d2ManifestPath, 180000);
+if (!d2Manifest.ok) throw new Error('Bungie manifest download failed: HTTP ' + d2Manifest.status);
+const d2Defs = d2Manifest.data.DestinyActivityDefinition || d2Manifest.data;
 
 const accounts = JSON.parse(fs.readFileSync(opt['accounts-file'], 'utf8'));
 for (const a of accounts) {
@@ -90,6 +101,63 @@ async function fetchJson(url, timeoutMs = 60000, maxRetries = 6) {
     } finally { clearTimeout(timer); }
   }
   return { ok: false, status: 429 };
+}
+
+function bungieKey() {
+  if (process.env.BUNGIE_API_KEY) return process.env.BUNGIE_API_KEY.trim();
+  if (process.env.BUNGIE_API_KEY_FILE) return fs.readFileSync(process.env.BUNGIE_API_KEY_FILE, 'utf8').trim();
+  throw new Error('Bungie API key not configured (BUNGIE_API_KEY or BUNGIE_API_KEY_FILE)');
+}
+async function fetchBungie(url) {
+  const key = bungieKey();
+  for (let attempt = 0; attempt <= 6; attempt++) {
+    try {
+      const res = await fetch(url, { headers: { 'X-API-Key': key } });
+      if ((res.status === 429 || res.status >= 500) && attempt < 6) { await sleep(Math.min(1500 * (attempt + 1), 8000)); continue; }
+      const body = await res.json().catch(() => null);
+      if (!res.ok || !body || body.ErrorCode !== 1) {
+        if (body && /Privacy|NotFound/i.test(String(body.ErrorStatus || ''))) return { activities: [], privacy: true };
+        throw new Error('Bungie HTTP ' + res.status + ' ' + (body && body.ErrorStatus || ''));
+      }
+      return body.Response || {};
+    } catch (e) {
+      if (attempt < 6 && !(e && /Bungie HTTP/.test(String(e.message)))) { await sleep(1000 * (attempt + 1)); continue; }
+      throw e;
+    }
+  }
+  throw new Error('Bungie retries exhausted');
+}
+async function fetchBungieHistory(acct) {
+  const out = [];
+  for (const characterId of acct.activeCharacterIds.map(String)) {
+    for (let page = 0; page < 400; page++) {
+      const url = acct.game === 'D1'
+        ? 'https://www.bungie.net/d1/Platform/Destiny/Stats/ActivityHistory/' + acct.membershipType + '/' + encodeURIComponent(acct.membershipId) + '/' + encodeURIComponent(characterId) + '/?count=250&page=' + page + '&mode=0'
+        : 'https://www.bungie.net/Platform/Destiny2/' + acct.membershipType + '/Account/' + encodeURIComponent(acct.membershipId) + '/Character/' + encodeURIComponent(characterId) + '/Stats/Activities/?count=250&page=' + page + '&mode=0';
+      await sleep(Number(opt['history-delay-ms'] || 80));
+      const resp = await fetchBungie(url);
+      const acts = acct.game === 'D1' ? (resp?.data?.activities || resp?.activities || []) : (resp?.activities || []);
+      for (const a of acts) {
+        const d = a.activityDetails || {};
+        out.push({
+          period: a.period,
+          activityHash: d.referenceId ?? d.directorActivityHash,
+          instanceId: d.instanceId,
+          mode: d.mode,
+          completed: a.values?.completed?.basic?.value,
+          deaths: a.values?.deaths?.basic?.value,
+          kills: a.values?.kills?.basic?.value,
+          assists: a.values?.assists?.basic?.value,
+          durationSeconds: a.values?.timePlayedSeconds?.basic?.value ?? a.values?.activityDurationSeconds?.basic?.value,
+          membershipType: d.membershipType ?? acct.membershipType,
+          characterId,
+          game: acct.game,
+        });
+      }
+      if (acts.length < 250) break;
+    }
+  }
+  return out;
 }
 
 const results = [];
@@ -134,10 +202,8 @@ for (const acct of accounts) {
   }
   const wm = fullMode ? null : archive.summary.archiveWatermark;
 
-  const actUrl = apiBase + '/players/' + encodeURIComponent(acct.membershipId) + '/activities?game=' + encodeURIComponent(acct.game) + '&limit=100000';
-  const live = await fetchJson(actUrl, 120000);
-  if (!live.ok) throw new Error('activities failed for ' + acct.label + ': HTTP ' + live.status);
-  const acts = Array.isArray(live.data?.activities) ? live.data.activities : [];
+  // Site side: Bungie activity history per active character, as the real site loads it.
+  const acts = await fetchBungieHistory(acct);
 
   // Candidate instances for PGCR: every raid/dungeon-ish clear on active characters. Fetch all of them, paced.
   const active = new Set(acct.activeCharacterIds.map(String));
@@ -145,7 +211,8 @@ for (const acct of accounts) {
   for (const a of acts) {
     if (!active.has(String(a.characterId))) continue;
     const mt = Number(a.membershipType ?? 0);
-    if (acct.membershipType > 0 && mt !== 0 && mt !== acct.membershipType) continue;
+    // Keep every row Bungie returns for this membershipId and game. Cross-save characters
+    // include rows recorded under other platforms, and D2 Battle.net rows are membershipType 4.
     const c = a.completed;
     if (!(c === true || c === 1)) continue;
     if (a.instanceId != null) ids.add(String(a.instanceId));
@@ -270,7 +337,8 @@ for (const acct of accounts) {
   for (const a of acts) {
     if (!active.has(String(a.characterId))) continue;
     const mt = Number(a.membershipType ?? 0);
-    if (acct.membershipType > 0 && mt !== 0 && mt !== acct.membershipType) continue;
+    // Keep every row Bungie returns for this membershipId and game. Cross-save characters
+    // include rows recorded under other platforms, and D2 Battle.net rows are membershipType 4.
     if (wm && !(Date.parse(a.period) > Date.parse(wm))) continue;
     postRows++;
     seen.add(String(a.instanceId));
@@ -283,7 +351,8 @@ for (const acct of accounts) {
     mode: fullMode ? 'full-endpoint' : 'archive-only',
     archiveComputeMs: archive.meta.computeMs,
     fill: archive.summary.fill || null,
-    liveFeedRows: acts.length,
+    siteSource: 'bungie-activity-history',
+    bungieHistoryRows: acts.length,
     siteStoredRows: siteOut.storedRows,
     pgcr: { wanted: wanted.size, fetched: Object.keys(pgcrs).length, missing, throttled, siteMisses: siteOut.pgcrMisses.length },
     siteIncomplete: siteOut.incomplete,

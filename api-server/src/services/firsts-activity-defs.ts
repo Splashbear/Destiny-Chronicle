@@ -240,6 +240,78 @@ export const D2_ACTIVITY_FAMILY_MAP: Readonly<Record<string, string>> = {
 };
 
 export const D2_ACTIVITY_DEFS: Readonly<Record<string, CompactActivityDef>> = {
+  "43862588": {
+    "name": "Featured Encore: Morgeth: The Pantheon",
+    "typeHash": 2043403989,
+    "directMode": 4,
+    "modeTypes": [
+      4,
+      7
+    ]
+  },
+  "145874766": {
+    "name": "Featured Encore: Warpriest: The Pantheon",
+    "typeHash": 2043403989,
+    "directMode": 4,
+    "modeTypes": [
+      4,
+      7
+    ]
+  },
+  "206811036": {
+    "name": "Featured Encore: Insurrection Prime: The Pantheon",
+    "typeHash": 2043403989,
+    "directMode": 4,
+    "modeTypes": [
+      4,
+      7
+    ]
+  },
+  "747671496": {
+    "name": "Pantheon: Insurrection Prime Revolutionary: Customize",
+    "typeHash": 2043403989,
+    "directMode": 4,
+    "modeTypes": [
+      4,
+      7
+    ]
+  },
+  "796488315": {
+    "name": "Featured Reprise: Argos: The Pantheon",
+    "typeHash": 2043403989,
+    "directMode": 4,
+    "modeTypes": [
+      4,
+      7
+    ]
+  },
+  "1566552947": {
+    "name": "Featured Reprise: Calus: The Pantheon",
+    "typeHash": 2043403989,
+    "directMode": 4,
+    "modeTypes": [
+      4,
+      7
+    ]
+  },
+  "1953549041": {
+    "name": "Featured Reprise: Gahlran: The Pantheon",
+    "typeHash": 2043403989,
+    "directMode": 4,
+    "modeTypes": [
+      4,
+      7
+    ]
+  },
+  "3975235718": {
+    "name": "Featured Encore: Consecrated Mind: The Pantheon",
+    "typeHash": 2043403989,
+    "directMode": 4,
+    "modeTypes": [
+      4,
+      7
+    ]
+  },
   "89727599": {
     "name": "Leviathan",
     "typeHash": 2043403989,
