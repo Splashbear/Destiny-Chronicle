@@ -133,7 +133,7 @@ async function fetchBungieHistory(acct) {
     for (let page = 0; page < 400; page++) {
       const url = acct.game === 'D1'
         ? 'https://www.bungie.net/d1/Platform/Destiny/Stats/ActivityHistory/' + acct.membershipType + '/' + encodeURIComponent(acct.membershipId) + '/' + encodeURIComponent(characterId) + '/?count=250&page=' + page + '&mode=0'
-        : 'https://www.bungie.net/Platform/Destiny2/' + acct.membershipType + '/Account/' + encodeURIComponent(acct.membershipId) + '/' + encodeURIComponent(characterId) + '/Stats/Activities/?count=250&page=' + page + '&mode=0';
+        : 'https://www.bungie.net/Platform/Destiny2/' + acct.membershipType + '/Account/' + encodeURIComponent(acct.membershipId) + '/Character/' + encodeURIComponent(characterId) + '/Stats/Activities/?count=250&page=' + page + '&mode=0';
       await sleep(Number(opt['history-delay-ms'] || 80));
       const resp = await fetchBungie(url);
       const acts = acct.game === 'D1' ? (resp?.data?.activities || resp?.activities || []) : (resp?.activities || []);
