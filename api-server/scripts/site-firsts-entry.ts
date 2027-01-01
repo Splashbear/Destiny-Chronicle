@@ -59,7 +59,9 @@ export async function runSiteFirsts(input: SiteRunInput) {
     const ch = String(light.characterId ?? '');
     if (!active.has(ch)) continue;
     const mt = Number(light.membershipType ?? 0);
-    if (input.membershipType > 0 && mt !== 0 && mt !== input.membershipType) continue;
+    // D2 Battle.net (4) rows belong to the same PC account now on Steam (3).
+    const blizzardToSteam = input.game === 'D2' && input.membershipType === 3 && mt === 4;
+    if (input.membershipType > 0 && mt !== 0 && mt !== input.membershipType && !blizzardToSteam) continue;
     const converted: any = convertLightActivityToHistory({ ...light, game: input.game });
     stored.push({
       ...converted,

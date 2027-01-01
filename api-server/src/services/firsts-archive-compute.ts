@@ -17,8 +17,7 @@ import {
   readManifest,
   type FactsManifest,
 } from './firsts-facts-index';
-import {
-  FIRSTS_SUMMARY_VERSION,
+import { firstsMembershipTypeSql, FIRSTS_SUMMARY_VERSION,
   computeArchiveFirstsFromRows,
   platformNameFromMembershipType,
   summaryKey,
@@ -138,9 +137,7 @@ export async function computeAccountArchiveFirsts(
       // Match the account's membershipType, plus membership_type = 0/NULL (untyped archive rows),
       // matching ActivityDbService's platform filter.
       const typeClause =
-        membershipType > 0
-          ? ' AND (membership_type = ' + membershipType + ' OR membership_type = 0 OR membership_type IS NULL)'
-          : '';
+        firstsMembershipTypeSql(opts.game, membershipType);
       const sql =
         'SELECT game, CAST(instance_id AS VARCHAR) AS instance_id, ' +
         "strftime(period, '%Y-%m-%dT%H:%M:%S.000Z') AS period, " +
@@ -375,9 +372,7 @@ export async function readAccountArchiveRows(opts: {
     if (bucketFiles.length > 0) {
       const listSql = '[' + bucketFiles.map((f) => sqlStr(fwd(f))).join(', ') + ']';
       const mtFilter =
-        membershipType > 0
-          ? ' AND (membership_type = ' + membershipType + ' OR membership_type = 0 OR membership_type IS NULL)'
-          : '';
+        firstsMembershipTypeSql(opts.game, membershipType);
       const sql =
         'SELECT game, CAST(instance_id AS VARCHAR), ' +
         "strftime(period, '%Y-%m-%dT%H:%M:%S.000Z'), " +

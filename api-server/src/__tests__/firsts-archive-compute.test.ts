@@ -24,6 +24,7 @@ import {
   isHistoryActivityClear,
   isLocusOfWailingGrief,
   pantheonEventForActivity,
+  firstsMembershipTypeSql,
   platformNameFromMembershipType,
   summaryKey,
   type FactsIndexRow,
@@ -387,4 +388,30 @@ describe('computeAccountArchiveFirsts (DuckDB end-to-end)', () => {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   }, 60000);
+});
+describe('missing Firsts fixes', () => {
+  test('D2 Steam accounts include Battle.net-era membershipType 4 rows; other accounts stay platform-distinct', () => {
+    expect(firstsMembershipTypeSql('D2', 3)).toBe(' AND (membership_type IN (3, 4) OR membership_type = 0 OR membership_type IS NULL)');
+    expect(firstsMembershipTypeSql('D2', 2)).toBe(' AND (membership_type IN (2) OR membership_type = 0 OR membership_type IS NULL)');
+    expect(firstsMembershipTypeSql('D2', 4)).toBe(' AND (membership_type IN (4) OR membership_type = 0 OR membership_type IS NULL)');
+    expect(firstsMembershipTypeSql('D1', 3)).toBe(' AND (membership_type IN (3) OR membership_type = 0 OR membership_type IS NULL)');
+    expect(firstsMembershipTypeSql('D2', 1)).toBe(' AND (membership_type IN (1) OR membership_type = 0 OR membership_type IS NULL)');
+  });
+
+  test('2026 Pantheon variants missing from the bundled manifest count as raid Firsts', () => {
+    const variants: Array<[string, string]> = [
+      ['747671496', 'Pantheon: Insurrection Prime Revolutionary: Customize'],
+      ['1566552947', 'Featured Reprise: Calus: The Pantheon'],
+      ['206811036', 'Featured Encore: Insurrection Prime: The Pantheon'],
+      ['1953549041', 'Featured Reprise: Gahlran: The Pantheon'],
+      ['3975235718', 'Featured Encore: Consecrated Mind: The Pantheon'],
+    ];
+    const rows = variants.map(([h], i) =>
+      mkRow({ instanceId: String(900 + i), period: '2026-07-01T00:00:00.000Z', activityHash: h, mode: 4, membershipType: 2 })
+    );
+    const res = computeArchiveFirstsFromRows(rows, { game: 'D2', membershipType: 2, membershipId: '1001', activeCharacterIds: ['c1'] });
+    expect(res.firstCompletions.map((f) => f.referenceId).sort()).toEqual(variants.map(([h]) => h).sort());
+    for (const f of res.firstCompletions) expect(f.type).toBe('raid');
+    expect(FIRSTS_SUMMARY_VERSION).toBeGreaterThan(1);
+  });
 });
