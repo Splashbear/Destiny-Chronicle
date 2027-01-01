@@ -24,7 +24,7 @@ import {
   type CompactActivityDef,
 } from './firsts-activity-defs';
 
-export const FIRSTS_SUMMARY_VERSION = 2;
+export const FIRSTS_SUMMARY_VERSION = 3;
 
 export type FirstsGame = 'D1' | 'D2';
 export type PantheonEventId = 'legacy-pantheon' | 'mot-pantheon';

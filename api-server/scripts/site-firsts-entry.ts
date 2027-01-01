@@ -65,6 +65,9 @@ export async function runSiteFirsts(input: SiteRunInput) {
     const converted: any = convertLightActivityToHistory({ ...light, game: input.game });
     stored.push({
       ...converted,
+      // The site stores the account's membershipType on every history row (storeActivities),
+      // not the platform the activity was played on, so cross-save rows stay on this account.
+      membershipType: input.membershipType,
       membershipId: input.membershipId,
       characterId: ch,
       instanceId: converted.activityDetails?.instanceId,

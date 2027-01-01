@@ -1,3 +1,4 @@
+import { loadD2ActivityDefs } from './firsts-manifest';
 /**
  * Compute one account's archive Guardian Firsts from the Firsts facts index.
  *
@@ -174,7 +175,9 @@ export async function computeAccountArchiveFirsts(
 
     const activeList = activeCharacterIds;
 
+    const d2Defs = opts.game === 'D2' ? (await loadD2ActivityDefs()).defs : undefined;
     const computed = computeArchiveFirstsFromRows(rows, {
+      d2ActivityDefs: d2Defs,
       game: opts.game,
       membershipType,
       membershipId,

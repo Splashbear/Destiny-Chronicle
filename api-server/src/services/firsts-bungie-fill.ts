@@ -1,3 +1,4 @@
+import { loadD2ActivityDefs } from './firsts-manifest';
 /**
  * Server-side Guardian Firsts Bungie post-archive fill.
  *
@@ -653,7 +654,9 @@ export async function computeFullAccountFirsts(
   opts.onProgress?.({ stage: 'compute', updatedAt: new Date().toISOString() });
   const tRules = Date.now();
   const combined = [...arch.rows, ...bungieRows];
+  const d2Defs = opts.game === 'D2' ? (await loadD2ActivityDefs()).defs : undefined;
   const computed = computeArchiveFirstsFromRows(combined, {
+    d2ActivityDefs: d2Defs,
     game: opts.game,
     membershipType,
     membershipId,
